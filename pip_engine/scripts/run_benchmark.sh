@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# BENCHMARK CHUẨN (cố định, phiên bản 1): Tri-State vs Juhász vs GEOS vs slab trên 7 quốc gia Natural Earth (điểm đều + điểm sát biên),
+# đánh đổi theo res cho VNM, đa luồng 1–12 luồng cho cả bốn phương pháp (bench_mt, §14), và phần đo theo thước đo của Juhász
+# (juhasz_bench, §15: total latency theo pha, encode rate, vector / DGGS matched, join speedup; London đô thị + Brazil / Nam Phi toàn cầu).
+# Ghi results.csv + results_juhasz.csv + juhasz_map_*.csv + phase5_env.txt + juhasz_env.txt + bench_log.txt rồi sinh README.md + figures/.
+#   scripts/run_benchmark.sh [full|quick] [build_dir] [out_dir]
+# Cần ~/pip_data/{VNM,NOR,IDN,CHL,USA,RUS,CAN,BRA,ZAF,LON_URBAN}.txt (tools/export_ne.py; LON_URBAN từ ne_10m_urban_areas, xem §15).
+# Quy tắc đo: KHÔNG chạy việc nặng khác song song. Hồ sơ full ~21 phút trên laptop ở ~4 GHz (bench + bench_res ~5, bench_mt ~13,
+# juhasz_bench ~3); giữ máy cắm sạc, mở nắp suốt lượt đo.
+# Lượt mới GHI ĐÈ out_dir: muốn giữ lượt cũ thì chuyển các tệp *.csv / *_env.txt / bench_log.txt vào archive/<tên lượt>/ bên trong
+# docs/results/history.zip trước (vd. cd docs/results && zip -r history.zip archive/<tên lượt>).
+# Sau mỗi lượt: đối chiếu với phiên trước (canary không thấy tranh chấp bộ nhớ) và kiểm nhật ký System của Windows trong khoảng
+# «bench start» – «bench end» (Kernel-Power 42 / 105 / 506: ngủ, đổi nguồn điện, standby) — §14.4.
+set -euo pipefail
+PROFILE="${1:-full}"
+BUILD="${2:-}"; BUILD="${BUILD:-$HOME/pip_engine/build}"
+OUT="${3:-}"; OUT="${OUT:-/mnt/d/Code/T-DGGS-PiP/pip_engine/docs/results/benchmark}"
+HERE="$(cd "$(dirname "$0")/.." && pwd)"
+mkdir -p "$OUT"
+rm -f "$OUT/results.csv" "$OUT/results_juhasz.csv" "$OUT"/juhasz_map_*.csv
+{
+  date -u +"bench start %F %T UTC"
+  "$BUILD/phase5_bench" bench bench_res bench_mt --profile "$PROFILE" --out "$OUT/results.csv" --env "$OUT/phase5_env.txt"
+  echo
+  date -u +"juhasz_bench start %F %T UTC"
+  "$BUILD/juhasz_bench" --profile "$PROFILE" --out "$OUT/results_juhasz.csv" --dir "$OUT" --env "$OUT/juhasz_env.txt"
+  date -u +"bench end %F %T UTC"
+} 2>&1 | tee "$OUT/bench_log.txt"
+if [[ -f "$HOME/pip_venv/bin/activate" ]]; then source "$HOME/pip_venv/bin/activate"; fi
+python3 "$HERE/python/report_benchmark.py" --dir "$OUT"
+echo "Xong. Báo cáo: $OUT/README.md"

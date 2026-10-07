@@ -1,0 +1,17 @@
+# Phụ thuộc Python. Pha 5 (visualize_results.py / visualize_avx512.py): numpy, pandas, matplotlib.
+# Pha 6 (module pip_engine + pipeline.py + app.py + test): xem thêm pyproject.toml ([project.optional-dependencies]).
+numpy>=1.26
+pandas>=2.1
+matplotlib>=3.8
+# --- Pha 6 ---
+scikit-build-core>=0.10
+pybind11>=2.12
+pyarrow>=14
+prometheus-client>=0.20
+pyshp>=2.3
+streamlit>=1.35
+pydeck>=0.9
+pytest>=8
+shapely>=2.0
+plotly>=5.20   # app.py
+duckdb>=1.1   # app.py (kịch bản Pure SQL; cần mạng lần đầu để tải extension h3/spatial)

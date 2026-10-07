@@ -1,0 +1,215 @@
+// Pha 6: join nhiều đa giác (lõi của module Python). Mọi cặp phải trùng ground truth chính xác, kể cả đa giác chồng nhau,
+// đa giác có lỗ, ranh giới khúc, điểm NaN / ngoài miền, và khi gọi song song từ nhiều luồng.
+#include <gtest/gtest.h>
+
+#include <algorithm>
+#include <cmath>
+#include <limits>
+#include <stdexcept>
+#include <thread>
+#include <utility>
+#include <vector>
+
+#include "data_generator.hpp"
+#include "pip/core/accelerated_pip.hpp"
+#include "pip/engine/polygon_join.hpp"
+#include "test_util.hpp"
+
+using namespace pip;
+using namespace pip::gen;
+using pip_test::scaled;
+
+namespace {
+
+// Năm đa giác: hai đa giác fractal có lỗ chồng lên nhau, một đa giác sao có lỗ, một hình vuông nhỏ nằm trong lỗ của đa giác
+// khác và một đa giác sát kinh tuyến 180°.
+std::vector<Polygon> sample_polygons() {
+  std::vector<Polygon> v;
+  v.push_back(make_fractal_polygon(2000, 11, 106.0, 16.0, 3.0, 0.12, 2, 40));
+  v.push_back(make_fractal_polygon(1500, 12, 108.0, 17.0, 2.5, 0.15, 1, 30));
+  v.push_back(make_star_polygon(500, 13, 103.0, 13.0, 1.5, 0.3, 2, 16));
+  v.push_back(Polygon{{{{105.9, 15.9}, {106.1, 15.9}, {106.1, 16.1}, {105.9, 16.1}}}});
+  v.push_back(Polygon{{{{178.5, -17.5}, {180.0, -17.5}, {180.0, -16.0}, {178.5, -16.0}}}});
+  return v;
+}
+
+struct Pts {
+  std::vector<double> lon, lat;
+};
+
+Pts sample_points(const std::vector<Polygon>& polys, std::size_t n_uniform, std::size_t n_boundary) {
+  Pts p;
+  auto add = [&](const std::vector<Point>& v) {
+    for (const Point& q : v) {
+      p.lon.push_back(q.x);
+      p.lat.push_back(q.y);
+    }
+  };
+  add(make_uniform_points({100.0, 10.0, 112.0, 21.0}, n_uniform, 21));
+  add(make_uniform_points({178.0, -18.0, 180.0, -15.5}, n_uniform / 8, 22));
+  for (std::size_t i = 0; i < polys.size(); ++i) add(make_boundary_points(polys[i], n_boundary, 30 + i));
+  for (const Polygon& poly : polys)  // đỉnh chính xác (điểm nằm trên biên)
+    for (std::size_t k = 0; k < poly.rings[0].size(); k += 97) add({poly.rings[0][k]});
+  const double nan = std::numeric_limits<double>::quiet_NaN(), inf = std::numeric_limits<double>::infinity();
+  add({{nan, 16.0}, {106.0, nan}, {inf, 16.0}, {200.0, 16.0}, {-200.0, -17.0}, {106.0, 95.0}, {106.0, -95.0}});
+  return p;
+}
+
+using PairVec = std::vector<std::pair<std::int64_t, std::int32_t>>;
+
+PairVec sorted_pairs(const PolygonJoin::Pairs& pr) {
+  PairVec v;
+  for (std::size_t i = 0; i < pr.point.size(); ++i) v.emplace_back(pr.point[i], pr.poly[i]);
+  std::sort(v.begin(), v.end());
+  return v;
+}
+
+PairVec ground_truth(const std::vector<Polygon>& polys, const Pts& p) {
+  PairVec v;
+  for (std::size_t j = 0; j < polys.size(); ++j) {
+    const AcceleratedPip gt(polys[j]);
+    for (std::size_t i = 0; i < p.lon.size(); ++i) {
+      const double x = p.lon[i], y = p.lat[i];
+      if (!(x >= -180.0 && x <= 180.0 && y >= -90.0 && y <= 90.0)) continue;
+      if (gt.contains({x, y})) v.emplace_back(static_cast<std::int64_t>(i), static_cast<std::int32_t>(j));
+    }
+  }
+  std::sort(v.begin(), v.end());
+  return v;
+}
+
+}  // namespace
+
+TEST(PolygonJoin, MatchesExactGroundTruthAcrossChunksAndLayouts) {
+  const std::vector<Polygon> polys = sample_polygons();
+  const Pts p = sample_points(polys, static_cast<std::size_t>(scaled(200000)), static_cast<std::size_t>(scaled(20000)));
+  const PairVec expect = ground_truth(polys, p);
+  ASSERT_GT(expect.size(), 1000U);
+  for (StoreLayout layout : {StoreLayout::Fast, StoreLayout::Compact})
+    for (int res : {7, 9}) {
+      PolygonJoin::Options opt;
+      opt.layout = layout;
+      opt.chunk = 4099;             // khúc nhỏ, không chia hết số điểm: kiểm tra ranh giới khúc
+      opt.stats_sample_every = 1;   // thống kê mọi truy vấn: đường có QueryPath phải khớp đường nhanh ở mọi điểm
+      const PolygonJoin j(polys, res, opt);
+      PolygonJoin::Pairs got;
+      JoinMetrics m;
+      j.join(p.lon.data(), p.lat.data(), p.lon.size(), got, &m);
+      EXPECT_EQ(sorted_pairs(got), expect) << "layout=" << static_cast<int>(layout) << " res=" << res;
+      EXPECT_EQ(m.pairs, expect.size());
+      EXPECT_EQ(m.points, p.lon.size());
+      EXPECT_EQ(m.points_invalid, 7U);
+      EXPECT_EQ(m.sample_mismatch, 0U);
+      EXPECT_EQ(m.sampled, m.candidates);
+      EXPECT_EQ(m.path_count(QueryPath::BoxViolation), 0U);
+      EXPECT_LE(m.encoded, m.points - m.points_invalid);
+    }
+}
+
+TEST(PolygonJoin, ParallelBuildAndConcurrentJoinsAgree) {
+  const std::vector<Polygon> polys = sample_polygons();
+  const Pts p = sample_points(polys, static_cast<std::size_t>(scaled(100000)), static_cast<std::size_t>(scaled(5000)));
+  PolygonJoin::Options seq;
+  seq.build_threads = 1;
+  PolygonJoin::Options par;
+  par.build_threads = 4;
+  const PolygonJoin a(polys, 8, seq), b(polys, 8, par);
+  for (std::size_t i = 0; i < polys.size(); ++i) {
+    EXPECT_EQ(a.index(i).stats().n_interior, b.index(i).stats().n_interior);
+    EXPECT_EQ(a.index(i).stats().n_boundary, b.index(i).stats().n_boundary);
+  }
+  PolygonJoin::Pairs ref;
+  a.join(p.lon.data(), p.lat.data(), p.lon.size(), ref);
+  const PairVec expect = sorted_pairs(ref);
+  // Bốn luồng cùng join trên MỘT đối tượng (như Python nhả GIL): kết quả từng luồng phải giống hệt.
+  std::vector<PolygonJoin::Pairs> res(4);
+  std::vector<std::thread> th;
+  for (auto& r : res) th.emplace_back([&] { b.join(p.lon.data(), p.lat.data(), p.lon.size(), r); });
+  for (auto& t : th) t.join();
+  for (const auto& r : res) EXPECT_EQ(sorted_pairs(r), expect);
+}
+
+// §14: join chia khúc cho nhiều luồng rồi ghép theo thứ tự khúc => cặp, THỨ TỰ cặp và mọi bộ đếm (trừ thời gian) giống hệt bản một luồng.
+TEST(PolygonJoin, MultiThreadedJoinIsIdenticalIncludingOrder) {
+  const std::vector<Polygon> polys = sample_polygons();
+  const Pts p = sample_points(polys, static_cast<std::size_t>(scaled(200000)), static_cast<std::size_t>(scaled(5000)));
+  PolygonJoin::Options opt;
+  opt.chunk = 1000;  // nhiều khúc để có việc chia cho các luồng
+  const PolygonJoin j(polys, 8, opt);
+  PolygonJoin::Pairs ref;
+  JoinMetrics mref;
+  j.join(p.lon.data(), p.lat.data(), p.lon.size(), ref, &mref, 1U);
+  EXPECT_EQ(sorted_pairs(ref), ground_truth(polys, p));
+  for (unsigned t : {0U, 2U, 5U, 16U}) {
+    PolygonJoin::Pairs got;
+    got.point.push_back(-7);  // join chỉ THÊM vào out
+    got.poly.push_back(-7);
+    JoinMetrics m;
+    j.join(p.lon.data(), p.lat.data(), p.lon.size(), got, &m, t);
+    ASSERT_EQ(got.point.size(), ref.point.size() + 1) << "threads=" << t;
+    EXPECT_EQ(got.point[0], -7);
+    EXPECT_TRUE(std::equal(ref.point.begin(), ref.point.end(), got.point.begin() + 1)) << "threads=" << t;
+    EXPECT_TRUE(std::equal(ref.poly.begin(), ref.poly.end(), got.poly.begin() + 1)) << "threads=" << t;
+    EXPECT_EQ(m.calls, 1U);
+    EXPECT_EQ(m.points, mref.points);
+    EXPECT_EQ(m.points_invalid, mref.points_invalid);
+    EXPECT_EQ(m.candidates, mref.candidates);
+    EXPECT_EQ(m.pairs, mref.pairs);
+    EXPECT_EQ(m.encoded, mref.encoded);
+    EXPECT_EQ(m.encode_fallback, mref.encode_fallback);
+    EXPECT_EQ(m.sampled, mref.sampled);
+    EXPECT_EQ(m.sample_mismatch, 0U);
+    EXPECT_EQ(m.path, mref.path);
+  }
+  // Số luồng mặc định lấy từ Options::query_threads (0 = mọi luồng phần cứng); contains đa luồng cho mọi phương pháp.
+  PolygonJoin::Options all = opt;
+  all.query_threads = 0;
+  const PolygonJoin ja(polys, 8, all);
+  PolygonJoin::Pairs ga;
+  ja.join(p.lon.data(), p.lat.data(), p.lon.size(), ga);
+  EXPECT_EQ(ga.point, ref.point);
+  EXPECT_EQ(ga.poly, ref.poly);
+  const std::size_t n = p.lon.size();
+  std::vector<std::uint8_t> a(n), b(n);
+  for (std::size_t k = 0; k < j.size(); ++k)
+    for (PolygonJoin::Method meth : {PolygonJoin::Method::TriState, PolygonJoin::Method::Exact, PolygonJoin::Method::Juhasz}) {
+      j.contains(k, p.lon.data(), p.lat.data(), n, a.data(), meth, 1U);
+      j.contains(k, p.lon.data(), p.lat.data(), n, b.data(), meth, 0U);
+      EXPECT_EQ(a, b) << "đa giác " << k << ", phương pháp " << static_cast<int>(meth);
+    }
+}
+
+TEST(PolygonJoin, ContainsMethodsAndInvalidPoints) {
+  const std::vector<Polygon> polys = sample_polygons();
+  const Pts p = sample_points(polys, static_cast<std::size_t>(scaled(50000)), static_cast<std::size_t>(scaled(5000)));
+  const PolygonJoin j(polys, 9);
+  const std::size_t n = p.lon.size();
+  std::vector<std::uint8_t> tri(n), ex(n), juh(n);
+  std::size_t juh_diff = 0;
+  for (std::size_t k = 0; k < j.size(); ++k) {
+    j.contains(k, p.lon.data(), p.lat.data(), n, tri.data(), PolygonJoin::Method::TriState);
+    j.contains(k, p.lon.data(), p.lat.data(), n, ex.data(), PolygonJoin::Method::Exact);
+    j.contains(k, p.lon.data(), p.lat.data(), n, juh.data(), PolygonJoin::Method::Juhasz);
+    EXPECT_EQ(tri, ex) << "đa giác " << k;
+    for (std::size_t i = n - 7; i < n; ++i) EXPECT_EQ(juh[i], 0) << "điểm không hợp lệ không được thuộc đa giác (Juhász)";
+    for (std::size_t i = 0; i < n; ++i) juh_diff += juh[i] != ex[i];
+  }
+  EXPECT_GT(juh_diff, 0U) << "điểm bám biên phải làm lộ sai số của quy tắc tâm ô";
+  EXPECT_THROW(j.contains(j.size(), p.lon.data(), p.lat.data(), n, tri.data()), std::out_of_range);
+}
+
+TEST(PolygonJoin, EmptyInputAndInvalidPolygons) {
+  const PolygonJoin j(sample_polygons(), 7);
+  PolygonJoin::Pairs out;
+  JoinMetrics m;
+  j.join(nullptr, nullptr, 0, out, &m);
+  EXPECT_TRUE(out.point.empty());
+  EXPECT_EQ(m.calls, 1U);
+  EXPECT_EQ(m.points, 0U);
+  const double nan = std::numeric_limits<double>::quiet_NaN();
+  EXPECT_THROW(PolygonJoin({Polygon{}}, 7), std::invalid_argument);
+  EXPECT_THROW(PolygonJoin({Polygon{{{{0, 0}, {1, 0}}}}}, 7), std::invalid_argument);
+  EXPECT_THROW(PolygonJoin({Polygon{{{{0, 0}, {1, 0}, {nan, 1}}}}}, 7), std::invalid_argument);
+  EXPECT_THROW(PolygonJoin({Polygon{{{{0, 0}, {181, 0}, {0, 1}}}}}, 7), std::invalid_argument);
+  EXPECT_THROW(PolygonJoin(sample_polygons(), 16), std::invalid_argument);
+}

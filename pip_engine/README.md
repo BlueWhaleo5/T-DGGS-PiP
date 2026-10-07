@@ -1,0 +1,216 @@
+# Join điểm-trong-đa-giác chính xác trên lưới H3 ba trạng thái
+
+Đây là bản cài đặt bằng C++20 của bài báo *Exact Algebraic Point-in-Polygon Joins via Tri-State Discrete Global Grids and
+Succinct Bitwise Boundary Encoding*.
+
+Bài toán: có hàng triệu điểm (lon, lat) và một hoặc nhiều đa giác, cần biết điểm nào nằm trong đa giác nào. Kết quả phải đúng với
+mọi điểm, kể cả điểm nằm ngay trên cạnh hay trên đỉnh, và phải chạy nhanh hơn các thư viện hình học hay dùng.
+
+Ngoài phần lõi C++, repo còn có module Python, một pipeline ETL gắn Prometheus/Grafana, một dashboard Streamlit (bản đồ + so sánh theo kiểu demo của Juhász), và một bộ
+benchmark chạy bằng một lệnh để so với cách làm của Juhász, GEOS và slab SIMD.
+
+## Kết quả
+
+Đo trên laptop AMD Ryzen 5 PRO 7530U (AVX2, WSL2) với 7 quốc gia lấy từ Natural Earth. Số liệu chi tiết xem ở
+[`docs/results/benchmark/README.md`](docs/results/benchmark/README.md).
+
+- Không sai điểm nào trong 547 triệu điểm đã đo. Cách của Juhász sai 0.008–0.2% với điểm rải đều và 46–50% với điểm sát biên.
+- Nhanh hơn GEOS PreparedGeometry 2.4–14.2 lần (trung vị 8.4 lần) và nhanh hơn slab SIMD 2.1–12.2 lần (trung vị 3.5 lần), chạy một luồng.
+- So với Juhász: với điểm rải đều thì nhanh hơn khoảng 1.7 lần (trung vị). Với điểm sát biên thì gần ngang nhau (trung vị 1.09 lần), nhưng Juhász trả lời sai gần nửa số điểm.
+- Chạy 12 luồng được 144 triệu điểm/giây, gấp 5.4 lần chạy một luồng.
+- Đo theo cách của bài Juhász thì có hai trường hợp:
+  - Chỉ mục đã dựng sẵn: Tri-State nhanh hơn GEOS ở cả 14 cấu hình.
+  - Mỗi truy vấn phải dựng chỉ mục lại từ đầu: GEOS nhanh hơn ở cả 14 cấu hình, vì phần dựng chỉ mục tốn thời gian nhất.
+
+## Cách hoạt động
+
+Vùng dữ liệu được phủ bằng các ô lục giác H3 ở một độ phân giải (res). Lúc dựng chỉ mục, mỗi ô được xếp vào một trong ba loại:
+
+- Cin: ô nằm hẳn bên trong đa giác. Điểm nào rơi vào ô này thì chắc chắn nằm trong, không cần tính gì thêm.
+- Cout: ô nằm hẳn bên ngoài. Loại này không cần lưu; điểm rơi vào đây là nằm ngoài.
+- Cbound: ô bị đường biên cắt qua. Ô này giữ lại các cạnh của đa giác đi qua nó để xét từng điểm.
+
+Cạnh của ô H3 là cung tròn lớn, trong khi đa giác được coi là phẳng trong hệ (lon, lat). Vì vậy mỗi ô được nới rộng thêm một khoảng
+δ(res) trước khi xếp loại, để không xếp nhầm.
+
+Khi truy vấn, mỗi điểm đi qua các bước sau:
+
+1. Tính mã ô H3 của điểm bằng encoder vector hóa (AVX2).
+2. Tra mã ô trong bảng. Nếu là Cin hoặc Cout thì có kết quả luôn.
+3. Nếu là Cbound, thử mặt nạ 8×8 trong hộp bao của ô (Stage 1). Phần lớn điểm rải đều được quyết định ở bước này.
+4. Nếu chưa quyết định được, đếm số cạnh mà tia +y từ điểm cắt qua (Stage 2, chạy SIMD).
+5. Với vài điểm nằm quá sát cạnh, dùng `orient2d` chính xác của Shewchuk để không bị sai do làm tròn.
+
+Một số chỗ làm khác bài báo (giải thích và chứng minh trong [`docs/spec.md`](docs/spec.md)):
+
+- Ở ô biên, dùng `BBoxEdgeSet` thay vì cắt cạnh theo ô. Không cắt cạnh thì không sinh tọa độ mới, nên không có sai số làm tròn (§2).
+- Encoder H3 tự viết cho ra mã ô giống hệt `latLngToCell` của libh3 nhưng nhanh hơn 23–32 lần (§6, §15).
+- Bố cục bộ nhớ khác: bảng theo khối chữ số thay cho bảng băm từng ô, bản ghi ô biên 128 byte, xử lý theo lô có prefetch (§7–§8).
+- Các tối ưu thêm sau bài báo: đường dự phòng chính xác rẻ hơn, chia nhỏ ô biên có nhiều cạnh, kernel quét lai, LTO, chạy nhiều luồng (§12, §14).
+
+## Cấu trúc thư mục
+
+| Đường dẫn | Nội dung |
+|---|---|
+| `include/pip/core/` | Kiểu dữ liệu, `orient2d`, `BBoxEdgeSet`, SIMD, `parallel_chunks` |
+| `include/pip/dggs/`, `src/` | Encoder H3, δ(res), `TriStateIndex` (dựng chỉ mục và truy vấn) |
+| `include/pip/index/` | Bảng ô, kho ô biên, bitvector Rank/Select, kernel Stage 2 |
+| `include/pip/engine/` | `PolygonJoin` cho nhiều đa giác, và các cách làm khác để so sánh: Juhász, GEOS, slab, R-tree |
+| `bindings/` | Module pybind11 `pip_engine._core` |
+| `python/pip_engine/` | Gói Python và các hàm đọc đa giác (shapefile, GeoJSON, shapely, txt) |
+| `python/pipeline.py`, `python/app.py` | Pipeline ETL và dashboard Streamlit (5 kịch bản, xem mục «Pipeline, app và giám sát») |
+| `python/report_*.py`, `visualize_results.py`, `visualize_rerun.py` | Vẽ biểu đồ và viết báo cáo benchmark. Hai file `visualize_*` chứa phần định dạng biểu đồ mà các file report dùng lại |
+| `python/summarize_*.py`, `visualize_avx512.py` | Script tổng hợp của các thí nghiệm cũ (§10, §12, §14). Dữ liệu của chúng nằm trong `docs/results/history.zip` |
+| `tools/` | Chương trình đo (`phase5_bench`, `juhasz_bench`, các `*_probe`), script xuất dữ liệu Natural Earth, script sinh bảng hằng số cho encoder |
+| `benchmark/` | Sinh dữ liệu điểm để đo |
+| `tests/` | Test C++ (GoogleTest) và test Python (pytest) |
+| `scripts/` | Cài đặt, đồng bộ sang WSL, chạy benchmark, chạy kiểm tra |
+| `monitoring/` | Docker Compose cho Prometheus và Grafana |
+| `docs/spec.md` | Ghi chép kỹ thuật đầy đủ, mỗi giai đoạn một mục (§1–§15) |
+| `docs/results/` | Kết quả cuối (`benchmark/`) và dữ liệu cũ (`history.zip`) |
+
+Trong thư mục cha `T-DGGS-PiP/` có thêm: `data/natural_earth/` (shapefile gốc), `docs/` (file PDF bài báo và kế hoạch làm),
+`pip_engine_rs/` (bản viết lại bằng Rust để thử, không liên quan tới bản C++).
+
+## Cài đặt
+
+Dự án build và chạy trong WSL2 (Ubuntu 22.04 hoặc 24.04). Code gốc để trên ổ Windows, khi build thì chép sang `~/pip_engine`
+vì build hay đo trực tiếp trên `/mnt/d` vừa chậm vừa làm số đo kém tin cậy.
+
+Cần có: CPU hỗ trợ AVX2 (nếu có AVX-512 thì chương trình tự dùng), `g++-13`, `git`, Python 3.10 trở lên. libh3 4.1, GEOS 3.13
+và GoogleTest do CMake tự tải về.
+
+```bash
+bash scripts/setup_wsl.sh                 # tạo ~/pip_venv, cài cmake, ninja, pybind11, numpy, pandas, shapely
+bash scripts/sync_to_wsl.sh               # chép /mnt/d/Code/T-DGGS-PiP/pip_engine sang ~/pip_engine
+source ~/pip_venv/bin/activate            # phải có bước này, vì cmake chỉ được cài trong venv
+cd ~/pip_engine
+cmake -S . -B build -G Ninja -DCMAKE_CXX_COMPILER=g++-13 -DCMAKE_C_COMPILER=gcc-13
+cmake --build build -j
+```
+
+Các tùy chọn CMake:
+
+| Tùy chọn | Mặc định | Ý nghĩa |
+|---|---|---|
+| `PIP_ENABLE_LTO` | ON | Bật LTO khi build Release |
+| `PIP_WITH_GEOS` | ON | Build kèm GEOS để so sánh |
+| `PIP_BUILD_TESTS` | ON | Build test C++ |
+| `PIP_ENABLE_SANITIZERS` | OFF | Bật ASan và UBSan |
+| `PIP_BUILD_PYTHON` | OFF | Build module Python. Thường không cần bật tay vì `pip install` tự lo |
+
+Cài module Python:
+
+```bash
+pip install --no-build-isolation -e .          # chỉ build module, không kèm GEOS và test
+pip install -e ".[pipeline,app,test]"          # cài thêm thư viện cho pipeline, app và test
+```
+
+Các chương trình đo đọc đa giác từ `~/pip_data/<MÃ>.txt`. File có dạng: dòng đầu là số vòng, sau đó mỗi vòng gồm một dòng số đỉnh
+và các dòng `lon lat`. Tạo các file này bằng:
+
+```bash
+python tools/export_ne.py --shp ../data/natural_earth/ne_10m/ne_10m_admin_0_countries.shp --out ~/pip_data \
+    VNM NOR IDN CHL USA RUS CAN BRA ZAF
+python tools/export_ne.py --shp ../data/natural_earth/urban/ne_10m_urban_areas.shp --out ~/pip_data \
+    --at=-0.1276,51.5072 --name LON_URBAN
+```
+
+## Cách dùng
+
+C++, một đa giác:
+
+```cpp
+#include "pip/dggs/tri_state_grid.hpp"
+
+pip::Polygon poly = load_polygon_txt("VNM.txt");               // hàm trong tools/polygon_io.hpp
+auto idx = pip::TriStateIndex::build(poly, /*res=*/9);
+std::vector<std::uint8_t> out(n);
+idx.contains_batch(lon, lat, n, out.data());                    // out[i] = 1 nếu điểm i nằm trong
+idx.contains_batch_mt(lon, lat, n, out.data(), /*threads=*/0);  // như trên nhưng dùng mọi luồng, kết quả giống hệt
+```
+
+Đa giác có nhiều vòng được xét theo quy tắc chẵn-lẻ, nên lỗ và đa giác nhiều mảnh đều xử lý được. Khi cần join với nhiều đa giác
+thì dùng `pip::PolygonJoin` (`include/pip/engine/polygon_join.hpp`). Lớp này lọc điểm theo hộp bao, tính mã ô H3 cho mỗi điểm một
+lần, rồi trả về các cặp (điểm, đa giác).
+
+Python:
+
+```python
+import pip_engine as pe
+polys, names = pe.load_natural_earth("ne_50m_admin_0_countries.shp", ["VNM", "THA"])
+idx = pe.PolygonIndex.build(polys, res=8, names=names)
+pt_idx, poly_id = idx.join(lon, lat)      # lon, lat là mảng numpy float64; không bị sao chép
+idx.stats()                               # số điểm, số cặp, thời gian từng bước...
+```
+
+Muốn so kết quả trên một đa giác thì gọi `idx.contains(i, lon, lat, method=...)` với `method` là `"tristate"` (mặc định),
+`"exact"` (tính trực tiếp, dùng làm đáp án chuẩn) hoặc `"juhasz"` (cách xấp xỉ của Juhász). Danh sách hàm đầy đủ ở spec §11.2.
+
+Pipeline, app và giám sát:
+
+```bash
+python python/pipeline.py make-sample --out ~/pip_phase6/sample_points.parquet --n 2000000
+python python/pipeline.py run --points ~/pip_phase6/sample_points.parquet --res 8 --out joined.parquet
+streamlit run python/app.py               # dashboard kiểu Juhász; mở http://localhost:8501
+bash scripts/run_phase6_demo.sh           # bật Prometheus + Grafana (Docker) và cho pipeline chạy liên tục
+```
+
+Dashboard `python/app.py` so ST_Intersects, Juhász (tâm ô + hash-join) và Tri-State trên cùng đa giác và cùng tập điểm. Có năm kịch bản:
+On-the-Fly Global, On-the-Fly Urban, Pure SQL (một CTE DuckDB với extension `h3` và `spatial`), Pre-Indexed Level 1 và Level 2. Nguồn điểm
+có thể đổi sang «bám biên» hoặc tải file CSV / Parquet. Giao diện hiện chỉ số matched / missed / extra, thời gian theo pha
+(encode / cover / join) và bản đồ biên có ô phủ và ô gap. Cần `pip install -e ".[app]"` (streamlit, pydeck, plotly, shapely, duckdb);
+kịch bản Pure SQL cần mạng ở lần chạy đầu để DuckDB tải extension. Ở Level 1 và 2, Tri-State dùng
+`PolygonIndex.join(lon, lat, cells=...)` trên ô H3 đã mã hóa sẵn (cùng độ phân giải với chỉ mục) nên không mã hóa lại.
+
+**Cách trực quan hóa thứ hai: Grafana (giám sát thời gian thực).** Streamlit ở trên dùng để so sánh kết quả và xem bản đồ; Grafana dùng để
+theo dõi pipeline đang chạy liên tục. Pipeline xuất metric Prometheus ở `:8000/metrics`, Prometheus thu thập, Grafana hiển thị.
+
+```bash
+bash scripts/run_phase6_demo.sh [số giây=600] [res=8]   # chạy trong WSL; Ctrl+C để dừng pipeline
+# Grafana:    http://localhost:3000   (dashboard «pip_engine» là trang chủ, đã cấp sẵn; xem ẩn danh được, tài khoản admin/admin)
+# Prometheus: http://localhost:9090
+# Metric thô: http://localhost:8000/metrics
+docker compose -f monitoring/docker-compose.yml down     # tắt Prometheus + Grafana (thêm -v để xóa dữ liệu)
+```
+
+Dashboard `pip_engine` có 10 panel lấy từ các metric của pipeline (`pip_throughput_mpts`, `pip_latency_seconds`, `pip_etl_step_seconds`,
+`pip_rows_dropped`, `pip_sample_mismatch`, `pip_stage1_ratio`, ...): thông lượng, độ trễ theo lô, thời gian từng bước ETL, dòng bị loại
+theo lý do, tự kiểm tra (số mẫu lệch, mong đợi 0). Cần Docker (Docker Desktop trên Windows hoặc Docker Engine trong WSL). Cấu hình nằm ở
+`monitoring/`. Dùng Grafana khi muốn theo dõi pipeline chạy liên tục; dùng Streamlit khi muốn xem bản đồ và so sánh ba phương pháp trên
+cùng dữ liệu.
+
+## Kiểm tra
+
+| Lệnh | Nội dung |
+|---|---|
+| `build/pip_tests` | 96 test C++. Kiểm `orient2d`, kiểm encoder cho ra giống libh3, kiểm Tri-State khớp đáp án chuẩn ở mọi cấu hình, kiểm chạy nhiều luồng ra giống một luồng |
+| `pytest -q tests/python` | 16 test cho module Python, pipeline và app |
+| `bash scripts/run_verification.sh <tag>` | Chạy toàn bộ test với g++-13, clang-17 và ASan/UBSan, ghi kết quả ra `docs/results/<tag>_verification.txt`. Cần cấu hình sẵn `build/`, `build-clang/`, `build-asan/` |
+| `bash scripts/run_sde_tests.sh` | Chạy test phần AVX-512 bằng Intel SDE trên máy không có AVX-512. Chỉ để kiểm đúng sai, không dùng để đo tốc độ |
+
+## Benchmark
+
+```bash
+bash scripts/run_benchmark.sh             # khoảng 21 phút; bản rút gọn: bash scripts/run_benchmark.sh quick
+```
+
+Lệnh này đo lại từ đầu và ghi lại toàn bộ thư mục `docs/results/benchmark/` (file CSV, `README.md` và 8 biểu đồ). Kết quả cũ sẽ
+bị ghi đè. Nếu muốn giữ, hãy cho lượt cũ vào `archive/<tên lượt>/` trong `docs/results/history.zip` trước khi chạy.
+
+Lưu ý khi đo:
+
+- Không chạy việc nặng khác cùng lúc. Cắm sạc và để mở nắp máy trong suốt lúc đo.
+- Đo xong, mở nhật ký System của Windows và xem khoảng thời gian giữa dòng «bench start» và «bench end». Nếu có sự kiện
+  Kernel-Power 42, 105 hoặc 506 (máy ngủ, đổi nguồn điện, standby) thì phải đo lại.
+- Mỗi dòng kết quả có cột `canary_ghz` là xung nhịp CPU ước lượng lúc đo. Chỉ nên so các con số trong cùng một lượt đo.
+
+## Hạn chế
+
+- Đa giác được coi là phẳng trong hệ (lon, lat). Đa giác vắt qua kinh tuyến 180° hoặc chứa cực thì phải tách ra trước.
+- δ(res) được ước lượng bằng cách lấy mẫu rồi nhân 2 cho an toàn. Ô ngũ giác và ô nằm sát cạnh khối hai mươi mặt ít khi rơi vào
+  mẫu (spec §4).
+- Dựng chỉ mục mất 0.2–0.35 giây, trong đó riêng việc ước lượng δ mất khoảng 0.18 giây. Nếu chỉ truy vấn một lần rồi bỏ chỉ mục thì
+  GEOS vẫn nhanh hơn; Tri-State chỉ có lợi khi dựng một lần rồi dùng lại nhiều lần.
+- Phần lớn số liệu đo trên một laptop AMD. Thứ tự nhanh chậm giữa các cách làm đã được đo lại trên Xeon AVX-512 của AWS và vẫn giữ
+  nguyên (spec §10, §12.5).

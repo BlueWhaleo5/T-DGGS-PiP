@@ -1,0 +1,55 @@
+# --- Build outputs ---
+build/
+**/build/
+_skbuild/
+cmake-build-*/
+CMakeCache.txt
+CMakeFiles/
+compile_commands.json
+*.o
+*.obj
+*.a
+*.so
+*.pyd
+*.dll
+*.exe
+
+# --- Python ---
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+pip_venv/
+*.egg-info/
+dist/
+.ipynb_checkpoints/
+
+# --- Rust (pip_engine_rs) ---
+target/
+Cargo.lock.bak
+
+# --- Docker / monitoring runtime data ---
+monitoring/**/data/
+prometheus_data/
+grafana_data/
+
+# --- Data (regenerate with tools/export_ne.py and `pipeline.py make-sample`) ---
+data/
+*.parquet
+joined.parquet
+
+# --- Intel SDE and other downloaded tools ---
+sde-external-*/
+
+# --- Local editor / agent state ---
+.vscode/
+.claude/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db
+
+# --- Logs and temp ---
+*.log
+*.tmp

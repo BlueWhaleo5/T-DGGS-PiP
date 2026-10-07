@@ -1,0 +1,520 @@
+bắt đầu 2026-10-06 04:28:35 UTC, profile full
+### VNM — gcc
+rs_compare: engine C++ = g++ 13.3.0 | engine Rust = pip_rs 0.1.0 (rustc 1.99.0, LLVM 23.1.1)
+
+-- VNM (4141 đỉnh), res 9: dựng C++ 1.66s, 59534 khối, 42434 ô biên, 0 ô Fallback; chỉ mục C++ 8393728 B, Rust 8393728 B; bố cục bảng khối trùng
+  [uniform] 10000000 điểm: encoder khác 0 ô; sai so với ground truth: C++ 0, Rust 0; Rust khác C++ 0
+    st    cpp  T=1     24.49 Mpts/s  (40.84 ns/điểm)  sai=0  khác_C++=0  canary 3.94–3.98 GHz
+    st    rust T=1     24.44 Mpts/s  (40.92 ns/điểm)  sai=0  khác_C++=0  canary 3.94–3.98 GHz
+    mt    cpp  T=1     24.33 Mpts/s  (41.10 ns/điểm)  sai=0  khác_C++=0  canary 3.91–3.94 GHz
+    mt    rust T=1     24.51 Mpts/s  (40.80 ns/điểm)  sai=0  khác_C++=0  canary 3.91–3.94 GHz
+    mt    cpp  T=2     47.41 Mpts/s  (21.09 ns/điểm)  sai=0  khác_C++=0  canary 3.91–3.93 GHz
+    mt    rust T=2     50.17 Mpts/s  (19.93 ns/điểm)  sai=0  khác_C++=0  canary 3.91–3.93 GHz
+    mt    cpp  T=4     92.62 Mpts/s  (10.80 ns/điểm)  sai=0  khác_C++=0  canary 3.88–3.94 GHz
+    mt    rust T=4     94.63 Mpts/s  (10.57 ns/điểm)  sai=0  khác_C++=0  canary 3.88–3.94 GHz
+    mt    cpp  T=6    116.57 Mpts/s  (8.58 ns/điểm)  sai=0  khác_C++=0  canary 3.84–3.92 GHz
+    mt    rust T=6    115.59 Mpts/s  (8.65 ns/điểm)  sai=0  khác_C++=0  canary 3.84–3.92 GHz
+    mt    cpp  T=8    123.07 Mpts/s  (8.13 ns/điểm)  sai=0  khác_C++=0  canary 3.50–3.85 GHz
+    mt    rust T=8    129.61 Mpts/s  (7.72 ns/điểm)  sai=0  khác_C++=0  canary 3.50–3.85 GHz
+    mt    cpp  T=12   142.51 Mpts/s  (7.02 ns/điểm)  sai=0  khác_C++=0  canary 3.06–3.85 GHz  [!] xung nhịp đổi trong phép đo
+    mt    rust T=12   136.63 Mpts/s  (7.32 ns/điểm)  sai=0  khác_C++=0  canary 3.06–3.85 GHz  [!] xung nhịp đổi trong phép đo
+  [boundary] 1000000 điểm: encoder khác 0 ô; sai so với ground truth: C++ 0, Rust 0; Rust khác C++ 0
+    st    cpp  T=1     17.12 Mpts/s  (58.42 ns/điểm)  sai=0  khác_C++=0  canary 3.81–3.93 GHz
+    st    rust T=1     17.34 Mpts/s  (57.66 ns/điểm)  sai=0  khác_C++=0  canary 3.81–3.93 GHz
+    mt    cpp  T=1     17.56 Mpts/s  (56.96 ns/điểm)  sai=0  khác_C++=0  canary 3.90–3.92 GHz
+    mt    rust T=1     17.59 Mpts/s  (56.86 ns/điểm)  sai=0  khác_C++=0  canary 3.90–3.92 GHz
+    mt    cpp  T=2     34.26 Mpts/s  (29.19 ns/điểm)  sai=0  khác_C++=0  canary 3.90–3.93 GHz
+    mt    rust T=2     35.10 Mpts/s  (28.49 ns/điểm)  sai=0  khác_C++=0  canary 3.90–3.93 GHz
+    mt    cpp  T=4     62.72 Mpts/s  (15.94 ns/điểm)  sai=0  khác_C++=0  canary 3.88–3.93 GHz
+    mt    rust T=4     63.74 Mpts/s  (15.69 ns/điểm)  sai=0  khác_C++=0  canary 3.88–3.93 GHz
+    mt    cpp  T=6     87.04 Mpts/s  (11.49 ns/điểm)  sai=0  khác_C++=0  canary 3.94–3.94 GHz
+    mt    rust T=6     75.79 Mpts/s  (13.19 ns/điểm)  sai=0  khác_C++=0  canary 3.94–3.94 GHz
+    mt    cpp  T=8     87.55 Mpts/s  (11.42 ns/điểm)  sai=0  khác_C++=0  canary 3.77–3.85 GHz
+    mt    rust T=8     75.90 Mpts/s  (13.17 ns/điểm)  sai=0  khác_C++=0  canary 3.77–3.85 GHz
+    mt    cpp  T=12    74.86 Mpts/s  (13.36 ns/điểm)  sai=0  khác_C++=0  canary 3.73–3.91 GHz
+    mt    rust T=12    76.70 Mpts/s  (13.04 ns/điểm)  sai=0  khác_C++=0  canary 3.73–3.91 GHz
+### VNM — clang
+rs_compare: engine C++ = clang++ 17.0.6 (9ubuntu1) | engine Rust = pip_rs 0.1.0 (rustc 1.99.0, LLVM 23.1.1)
+
+-- VNM (4141 đỉnh), res 9: dựng C++ 1.62s, 59534 khối, 42434 ô biên, 0 ô Fallback; chỉ mục C++ 8393728 B, Rust 8393728 B; bố cục bảng khối trùng
+  [uniform] 10000000 điểm: encoder khác 0 ô; sai so với ground truth: C++ 0, Rust 0; Rust khác C++ 0
+    st    cpp  T=1     24.84 Mpts/s  (40.25 ns/điểm)  sai=0  khác_C++=0  canary 3.97–3.99 GHz
+    st    rust T=1     25.10 Mpts/s  (39.84 ns/điểm)  sai=0  khác_C++=0  canary 3.97–3.99 GHz
+  [boundary] 1000000 điểm: encoder khác 0 ô; sai so với ground truth: C++ 0, Rust 0; Rust khác C++ 0
+    st    cpp  T=1     18.06 Mpts/s  (55.36 ns/điểm)  sai=0  khác_C++=0  canary 3.85–3.98 GHz
+    st    rust T=1     18.08 Mpts/s  (55.32 ns/điểm)  sai=0  khác_C++=0  canary 3.85–3.98 GHz
+### VNM — native
+rs_compare: engine C++ = g++ 13.3.0 | engine Rust = pip_rs 0.1.0 (rustc 1.99.0, LLVM 23.1.1)
+
+-- VNM (4141 đỉnh), res 9: dựng C++ 1.50s, 59534 khối, 42434 ô biên, 0 ô Fallback; chỉ mục C++ 8393728 B, Rust 8393728 B; bố cục bảng khối trùng
+  [uniform] 10000000 điểm: encoder khác 0 ô; sai so với ground truth: C++ 0, Rust 0; Rust khác C++ 0
+    st    cpp  T=1     24.91 Mpts/s  (40.15 ns/điểm)  sai=0  khác_C++=0  canary 3.96–4.05 GHz
+    st    rust T=1     25.44 Mpts/s  (39.30 ns/điểm)  sai=0  khác_C++=0  canary 3.96–4.05 GHz
+  [boundary] 1000000 điểm: encoder khác 0 ô; sai so với ground truth: C++ 0, Rust 0; Rust khác C++ 0
+    st    cpp  T=1     18.08 Mpts/s  (55.32 ns/điểm)  sai=0  khác_C++=0  canary 3.88–3.93 GHz
+    st    rust T=1     18.49 Mpts/s  (54.07 ns/điểm)  sai=0  khác_C++=0  canary 3.88–3.93 GHz
+### VNM — lto
+rs_compare: engine C++ = g++ 13.3.0 | engine Rust = pip_rs 0.1.0 (rustc 1.99.0, LLVM 23.1.1)
+
+-- VNM (4141 đỉnh), res 9: dựng C++ 1.55s, 59534 khối, 42434 ô biên, 0 ô Fallback; chỉ mục C++ 8393728 B, Rust 8393728 B; bố cục bảng khối trùng
+  [uniform] 10000000 điểm: encoder khác 0 ô; sai so với ground truth: C++ 0, Rust 0; Rust khác C++ 0
+    st    cpp  T=1     25.79 Mpts/s  (38.77 ns/điểm)  sai=0  khác_C++=0  canary 3.94–3.98 GHz
+    st    rust T=1     25.09 Mpts/s  (39.85 ns/điểm)  sai=0  khác_C++=0  canary 3.94–3.98 GHz
+  [boundary] 1000000 điểm: encoder khác 0 ô; sai so với ground truth: C++ 0, Rust 0; Rust khác C++ 0
+    st    cpp  T=1     18.28 Mpts/s  (54.70 ns/điểm)  sai=0  khác_C++=0  canary 3.95–3.96 GHz
+    st    rust T=1     17.73 Mpts/s  (56.41 ns/điểm)  sai=0  khác_C++=0  canary 3.95–3.96 GHz
+### VNM — rsnolto
+rs_compare: engine C++ = g++ 13.3.0 | engine Rust = pip_rs 0.1.0 (rustc 1.99.0, LLVM 23.1.1)
+
+-- VNM (4141 đỉnh), res 9: dựng C++ 1.54s, 59534 khối, 42434 ô biên, 0 ô Fallback; chỉ mục C++ 8393728 B, Rust 8393728 B; bố cục bảng khối trùng
+  [uniform] 10000000 điểm: encoder khác 0 ô; sai so với ground truth: C++ 0, Rust 0; Rust khác C++ 0
+    st    cpp  T=1     24.50 Mpts/s  (40.82 ns/điểm)  sai=0  khác_C++=0  canary 4.01–4.02 GHz
+    st    rust T=1     25.95 Mpts/s  (38.54 ns/điểm)  sai=0  khác_C++=0  canary 4.01–4.02 GHz
+  [boundary] 1000000 điểm: encoder khác 0 ô; sai so với ground truth: C++ 0, Rust 0; Rust khác C++ 0
+    st    cpp  T=1     17.18 Mpts/s  (58.19 ns/điểm)  sai=0  khác_C++=0  canary 3.59–3.99 GHz
+    st    rust T=1     17.90 Mpts/s  (55.86 ns/điểm)  sai=0  khác_C++=0  canary 3.59–3.99 GHz
+### NOR — clang
+rs_compare: engine C++ = clang++ 17.0.6 (9ubuntu1) | engine Rust = pip_rs 0.1.0 (rustc 1.99.0, LLVM 23.1.1)
+
+-- NOR (15697 đỉnh), res 9: dựng C++ 4.24s, 109980 khối, 161568 ô biên, 0 ô Fallback; chỉ mục C++ 26341120 B, Rust 26341120 B; bố cục bảng khối trùng
+  [uniform] 10000000 điểm: encoder khác 0 ô; sai so với ground truth: C++ 0, Rust 0; Rust khác C++ 0
+    st    cpp  T=1     23.75 Mpts/s  (42.11 ns/điểm)  sai=0  khác_C++=0  canary 3.97–3.99 GHz
+    st    rust T=1     24.17 Mpts/s  (41.37 ns/điểm)  sai=0  khác_C++=0  canary 3.97–3.99 GHz
+  [boundary] 1000000 điểm: encoder khác 0 ô; sai so với ground truth: C++ 0, Rust 0; Rust khác C++ 0
+    st    cpp  T=1     12.37 Mpts/s  (80.87 ns/điểm)  sai=0  khác_C++=0  canary 3.92–3.97 GHz
+    st    rust T=1     12.56 Mpts/s  (79.59 ns/điểm)  sai=0  khác_C++=0  canary 3.92–3.97 GHz
+### NOR — native
+rs_compare: engine C++ = g++ 13.3.0 | engine Rust = pip_rs 0.1.0 (rustc 1.99.0, LLVM 23.1.1)
+
+-- NOR (15697 đỉnh), res 9: dựng C++ 4.28s, 109980 khối, 161568 ô biên, 0 ô Fallback; chỉ mục C++ 26341120 B, Rust 26341120 B; bố cục bảng khối trùng
+  [uniform] 10000000 điểm: encoder khác 0 ô; sai so với ground truth: C++ 0, Rust 0; Rust khác C++ 0
+    st    cpp  T=1     23.92 Mpts/s  (41.81 ns/điểm)  sai=0  khác_C++=0  canary 3.85–3.90 GHz
+    st    rust T=1     24.38 Mpts/s  (41.02 ns/điểm)  sai=0  khác_C++=0  canary 3.85–3.90 GHz
+  [boundary] 1000000 điểm: encoder khác 0 ô; sai so với ground truth: C++ 0, Rust 0; Rust khác C++ 0
+    st    cpp  T=1     12.35 Mpts/s  (80.97 ns/điểm)  sai=0  khác_C++=0  canary 3.93–3.95 GHz
+    st    rust T=1     12.43 Mpts/s  (80.44 ns/điểm)  sai=0  khác_C++=0  canary 3.93–3.95 GHz
+### NOR — lto
+rs_compare: engine C++ = g++ 13.3.0 | engine Rust = pip_rs 0.1.0 (rustc 1.99.0, LLVM 23.1.1)
+
+-- NOR (15697 đỉnh), res 9: dựng C++ 4.31s, 109980 khối, 161568 ô biên, 0 ô Fallback; chỉ mục C++ 26341120 B, Rust 26341120 B; bố cục bảng khối trùng
+  [uniform] 10000000 điểm: encoder khác 0 ô; sai so với ground truth: C++ 0, Rust 0; Rust khác C++ 0
+    st    cpp  T=1     25.29 Mpts/s  (39.54 ns/điểm)  sai=0  khác_C++=0  canary 3.95–3.99 GHz
+    st    rust T=1     24.59 Mpts/s  (40.67 ns/điểm)  sai=0  khác_C++=0  canary 3.95–3.99 GHz
+  [boundary] 1000000 điểm: encoder khác 0 ô; sai so với ground truth: C++ 0, Rust 0; Rust khác C++ 0
+    st    cpp  T=1     12.57 Mpts/s  (79.52 ns/điểm)  sai=0  khác_C++=0  canary 3.99–4.03 GHz
+    st    rust T=1     12.95 Mpts/s  (77.25 ns/điểm)  sai=0  khác_C++=0  canary 3.99–4.03 GHz
+### NOR — rsnolto
+rs_compare: engine C++ = g++ 13.3.0 | engine Rust = pip_rs 0.1.0 (rustc 1.99.0, LLVM 23.1.1)
+
+-- NOR (15697 đỉnh), res 9: dựng C++ 4.37s, 109980 khối, 161568 ô biên, 0 ô Fallback; chỉ mục C++ 26341120 B, Rust 26341120 B; bố cục bảng khối trùng
+  [uniform] 10000000 điểm: encoder khác 0 ô; sai so với ground truth: C++ 0, Rust 0; Rust khác C++ 0
+    st    cpp  T=1     22.88 Mpts/s  (43.70 ns/điểm)  sai=0  khác_C++=0  canary 3.81–3.92 GHz
+    st    rust T=1     23.84 Mpts/s  (41.94 ns/điểm)  sai=0  khác_C++=0  canary 3.81–3.92 GHz
+  [boundary] 1000000 điểm: encoder khác 0 ô; sai so với ground truth: C++ 0, Rust 0; Rust khác C++ 0
+    st    cpp  T=1     12.21 Mpts/s  (81.89 ns/điểm)  sai=0  khác_C++=0  canary 3.93–3.97 GHz
+    st    rust T=1     12.99 Mpts/s  (76.97 ns/điểm)  sai=0  khác_C++=0  canary 3.93–3.97 GHz
+### NOR — gcc
+rs_compare: engine C++ = g++ 13.3.0 | engine Rust = pip_rs 0.1.0 (rustc 1.99.0, LLVM 23.1.1)
+
+-- NOR (15697 đỉnh), res 9: dựng C++ 4.18s, 109980 khối, 161568 ô biên, 0 ô Fallback; chỉ mục C++ 26341120 B, Rust 26341120 B; bố cục bảng khối trùng
+  [uniform] 10000000 điểm: encoder khác 0 ô; sai so với ground truth: C++ 0, Rust 0; Rust khác C++ 0
+    st    cpp  T=1     22.58 Mpts/s  (44.29 ns/điểm)  sai=0  khác_C++=0  canary 3.93–4.04 GHz
+    st    rust T=1     24.07 Mpts/s  (41.54 ns/điểm)  sai=0  khác_C++=0  canary 3.93–4.04 GHz
+    mt    cpp  T=1     22.57 Mpts/s  (44.31 ns/điểm)  sai=0  khác_C++=0  canary 3.95–4.01 GHz
+    mt    rust T=1     24.17 Mpts/s  (41.38 ns/điểm)  sai=0  khác_C++=0  canary 3.95–4.01 GHz
+    mt    cpp  T=2     46.63 Mpts/s  (21.44 ns/điểm)  sai=0  khác_C++=0  canary 3.92–3.94 GHz
+    mt    rust T=2     48.58 Mpts/s  (20.59 ns/điểm)  sai=0  khác_C++=0  canary 3.92–3.94 GHz
+    mt    cpp  T=4     84.14 Mpts/s  (11.89 ns/điểm)  sai=0  khác_C++=0  canary 3.82–3.94 GHz
+    mt    rust T=4     88.54 Mpts/s  (11.29 ns/điểm)  sai=0  khác_C++=0  canary 3.82–3.94 GHz
+    mt    cpp  T=6    101.02 Mpts/s  (9.90 ns/điểm)  sai=0  khác_C++=0  canary 3.74–3.87 GHz
+    mt    rust T=6    106.28 Mpts/s  (9.41 ns/điểm)  sai=0  khác_C++=0  canary 3.74–3.87 GHz
+    mt    cpp  T=8     95.93 Mpts/s  (10.42 ns/điểm)  sai=0  khác_C++=0  canary 3.19–3.56 GHz
+    mt    rust T=8    105.14 Mpts/s  (9.51 ns/điểm)  sai=0  khác_C++=0  canary 3.19–3.56 GHz
+    mt    cpp  T=12   115.47 Mpts/s  (8.66 ns/điểm)  sai=0  khác_C++=0  canary 3.16–3.56 GHz
+    mt    rust T=12   117.30 Mpts/s  (8.53 ns/điểm)  sai=0  khác_C++=0  canary 3.16–3.56 GHz
+  [boundary] 1000000 điểm: encoder khác 0 ô; sai so với ground truth: C++ 0, Rust 0; Rust khác C++ 0
+    st    cpp  T=1     11.40 Mpts/s  (87.73 ns/điểm)  sai=0  khác_C++=0  canary 3.86–3.87 GHz
+    st    rust T=1     11.50 Mpts/s  (86.95 ns/điểm)  sai=0  khác_C++=0  canary 3.86–3.87 GHz
+    mt    cpp  T=1     12.04 Mpts/s  (83.05 ns/điểm)  sai=0  khác_C++=0  canary 3.68–3.88 GHz
+    mt    rust T=1     11.74 Mpts/s  (85.19 ns/điểm)  sai=0  khác_C++=0  canary 3.68–3.88 GHz
+    mt    cpp  T=2     25.12 Mpts/s  (39.82 ns/điểm)  sai=0  khác_C++=0  canary 3.90–3.92 GHz
+    mt    rust T=2     24.89 Mpts/s  (40.18 ns/điểm)  sai=0  khác_C++=0  canary 3.90–3.92 GHz
+    mt    cpp  T=4     46.81 Mpts/s  (21.36 ns/điểm)  sai=0  khác_C++=0  canary 3.84–3.92 GHz
+    mt    rust T=4     45.02 Mpts/s  (22.21 ns/điểm)  sai=0  khác_C++=0  canary 3.84–3.92 GHz
+    mt    cpp  T=6     59.99 Mpts/s  (16.67 ns/điểm)  sai=0  khác_C++=0  canary 3.86–3.93 GHz
+    mt    rust T=6     56.37 Mpts/s  (17.74 ns/điểm)  sai=0  khác_C++=0  canary 3.86–3.93 GHz
+    mt    cpp  T=8     59.01 Mpts/s  (16.95 ns/điểm)  sai=0  khác_C++=0  canary 3.58–3.89 GHz
+    mt    rust T=8     59.33 Mpts/s  (16.85 ns/điểm)  sai=0  khác_C++=0  canary 3.58–3.89 GHz
+    mt    cpp  T=12    65.90 Mpts/s  (15.18 ns/điểm)  sai=0  khác_C++=0  canary 3.78–3.84 GHz
+    mt    rust T=12    64.03 Mpts/s  (15.62 ns/điểm)  sai=0  khác_C++=0  canary 3.78–3.84 GHz
+### IDN — native
+rs_compare: engine C++ = g++ 13.3.0 | engine Rust = pip_rs 0.1.0 (rustc 1.99.0, LLVM 23.1.1)
+
+-- IDN (19301 đỉnh), res 8: dựng C++ 2.20s, 54643 khối, 92601 ô biên, 0 ô Fallback; chỉ mục C++ 15052544 B, Rust 15052544 B; bố cục bảng khối trùng
+  [uniform] 10000000 điểm: encoder khác 0 ô; sai so với ground truth: C++ 0, Rust 0; Rust khác C++ 0
+    st    cpp  T=1     23.22 Mpts/s  (43.06 ns/điểm)  sai=0  khác_C++=0  canary 3.94–4.01 GHz
+    st    rust T=1     24.97 Mpts/s  (40.04 ns/điểm)  sai=0  khác_C++=0  canary 3.94–4.01 GHz
+  [boundary] 1000000 điểm: encoder khác 0 ô; sai so với ground truth: C++ 0, Rust 0; Rust khác C++ 0
+    st    cpp  T=1     15.19 Mpts/s  (65.85 ns/điểm)  sai=0  khác_C++=0  canary 3.94–3.94 GHz
+    st    rust T=1     16.87 Mpts/s  (59.26 ns/điểm)  sai=0  khác_C++=0  canary 3.94–3.94 GHz
+### IDN — lto
+rs_compare: engine C++ = g++ 13.3.0 | engine Rust = pip_rs 0.1.0 (rustc 1.99.0, LLVM 23.1.1)
+
+-- IDN (19301 đỉnh), res 8: dựng C++ 2.13s, 54643 khối, 92601 ô biên, 0 ô Fallback; chỉ mục C++ 15052544 B, Rust 15052544 B; bố cục bảng khối trùng
+  [uniform] 10000000 điểm: encoder khác 0 ô; sai so với ground truth: C++ 0, Rust 0; Rust khác C++ 0
+    st    cpp  T=1     25.70 Mpts/s  (38.91 ns/điểm)  sai=0  khác_C++=0  canary 3.95–3.99 GHz
+    st    rust T=1     24.41 Mpts/s  (40.97 ns/điểm)  sai=0  khác_C++=0  canary 3.95–3.99 GHz
+  [boundary] 1000000 điểm: encoder khác 0 ô; sai so với ground truth: C++ 0, Rust 0; Rust khác C++ 0
+    st    cpp  T=1     16.03 Mpts/s  (62.39 ns/điểm)  sai=0  khác_C++=0  canary 3.90–3.97 GHz
+    st    rust T=1     15.89 Mpts/s  (62.95 ns/điểm)  sai=0  khác_C++=0  canary 3.90–3.97 GHz
+### IDN — rsnolto
+rs_compare: engine C++ = g++ 13.3.0 | engine Rust = pip_rs 0.1.0 (rustc 1.99.0, LLVM 23.1.1)
+
+-- IDN (19301 đỉnh), res 8: dựng C++ 2.17s, 54643 khối, 92601 ô biên, 0 ô Fallback; chỉ mục C++ 15052544 B, Rust 15052544 B; bố cục bảng khối trùng
+  [uniform] 10000000 điểm: encoder khác 0 ô; sai so với ground truth: C++ 0, Rust 0; Rust khác C++ 0
+    st    cpp  T=1     22.54 Mpts/s  (44.36 ns/điểm)  sai=0  khác_C++=0  canary 3.94–3.96 GHz
+    st    rust T=1     23.00 Mpts/s  (43.48 ns/điểm)  sai=0  khác_C++=0  canary 3.94–3.96 GHz
+  [boundary] 1000000 điểm: encoder khác 0 ô; sai so với ground truth: C++ 0, Rust 0; Rust khác C++ 0
+    st    cpp  T=1     14.73 Mpts/s  (67.88 ns/điểm)  sai=0  khác_C++=0  canary 3.89–3.94 GHz
+    st    rust T=1     16.23 Mpts/s  (61.60 ns/điểm)  sai=0  khác_C++=0  canary 3.89–3.94 GHz
+### IDN — gcc
+rs_compare: engine C++ = g++ 13.3.0 | engine Rust = pip_rs 0.1.0 (rustc 1.99.0, LLVM 23.1.1)
+
+-- IDN (19301 đỉnh), res 8: dựng C++ 2.18s, 54643 khối, 92601 ô biên, 0 ô Fallback; chỉ mục C++ 15052544 B, Rust 15052544 B; bố cục bảng khối trùng
+  [uniform] 10000000 điểm: encoder khác 0 ô; sai so với ground truth: C++ 0, Rust 0; Rust khác C++ 0
+    st    cpp  T=1     22.97 Mpts/s  (43.53 ns/điểm)  sai=0  khác_C++=0  canary 3.92–3.97 GHz
+    st    rust T=1     23.39 Mpts/s  (42.75 ns/điểm)  sai=0  khác_C++=0  canary 3.92–3.97 GHz
+    mt    cpp  T=1     22.46 Mpts/s  (44.52 ns/điểm)  sai=0  khác_C++=0  canary 3.94–3.98 GHz
+    mt    rust T=1     22.73 Mpts/s  (44.00 ns/điểm)  sai=0  khác_C++=0  canary 3.94–3.98 GHz
+    mt    cpp  T=2     47.35 Mpts/s  (21.12 ns/điểm)  sai=0  khác_C++=0  canary 3.88–3.94 GHz
+    mt    rust T=2     47.85 Mpts/s  (20.90 ns/điểm)  sai=0  khác_C++=0  canary 3.88–3.94 GHz
+    mt    cpp  T=4     82.61 Mpts/s  (12.10 ns/điểm)  sai=0  khác_C++=0  canary 3.79–3.91 GHz
+    mt    rust T=4     88.18 Mpts/s  (11.34 ns/điểm)  sai=0  khác_C++=0  canary 3.79–3.91 GHz
+    mt    cpp  T=6    100.32 Mpts/s  (9.97 ns/điểm)  sai=0  khác_C++=0  canary 3.47–3.81 GHz
+    mt    rust T=6     96.13 Mpts/s  (10.40 ns/điểm)  sai=0  khác_C++=0  canary 3.47–3.81 GHz
+    mt    cpp  T=8    109.73 Mpts/s  (9.11 ns/điểm)  sai=0  khác_C++=0  canary 3.30–3.86 GHz  [!] xung nhịp đổi trong phép đo
+    mt    rust T=8    114.74 Mpts/s  (8.72 ns/điểm)  sai=0  khác_C++=0  canary 3.30–3.86 GHz  [!] xung nhịp đổi trong phép đo
+    mt    cpp  T=12   138.93 Mpts/s  (7.20 ns/điểm)  sai=0  khác_C++=0  canary 3.32–3.88 GHz  [!] xung nhịp đổi trong phép đo
+    mt    rust T=12   135.61 Mpts/s  (7.37 ns/điểm)  sai=0  khác_C++=0  canary 3.32–3.88 GHz  [!] xung nhịp đổi trong phép đo
+  [boundary] 1000000 điểm: encoder khác 0 ô; sai so với ground truth: C++ 0, Rust 0; Rust khác C++ 0
+    st    cpp  T=1     15.50 Mpts/s  (64.53 ns/điểm)  sai=0  khác_C++=0  canary 3.91–3.97 GHz
+    st    rust T=1     16.16 Mpts/s  (61.87 ns/điểm)  sai=0  khác_C++=0  canary 3.91–3.97 GHz
+    mt    cpp  T=1     15.07 Mpts/s  (66.36 ns/điểm)  sai=0  khác_C++=0  canary 3.97–4.00 GHz
+    mt    rust T=1     16.32 Mpts/s  (61.28 ns/điểm)  sai=0  khác_C++=0  canary 3.97–4.00 GHz
+    mt    cpp  T=2     29.97 Mpts/s  (33.36 ns/điểm)  sai=0  khác_C++=0  canary 3.87–3.94 GHz
+    mt    rust T=2     31.32 Mpts/s  (31.93 ns/điểm)  sai=0  khác_C++=0  canary 3.87–3.94 GHz
+    mt    cpp  T=4     53.52 Mpts/s  (18.69 ns/điểm)  sai=0  khác_C++=0  canary 3.89–3.94 GHz
+    mt    rust T=4     56.30 Mpts/s  (17.76 ns/điểm)  sai=0  khác_C++=0  canary 3.89–3.94 GHz
+    mt    cpp  T=6     76.98 Mpts/s  (12.99 ns/điểm)  sai=0  khác_C++=0  canary 3.88–3.96 GHz
+    mt    rust T=6     70.21 Mpts/s  (14.24 ns/điểm)  sai=0  khác_C++=0  canary 3.88–3.96 GHz
+    mt    cpp  T=8     75.10 Mpts/s  (13.32 ns/điểm)  sai=0  khác_C++=0  canary 3.84–3.89 GHz
+    mt    rust T=8     74.14 Mpts/s  (13.49 ns/điểm)  sai=0  khác_C++=0  canary 3.84–3.89 GHz
+    mt    cpp  T=12    76.43 Mpts/s  (13.08 ns/điểm)  sai=0  khác_C++=0  canary 3.76–3.94 GHz
+    mt    rust T=12    77.49 Mpts/s  (12.90 ns/điểm)  sai=0  khác_C++=0  canary 3.76–3.94 GHz
+### IDN — clang
+rs_compare: engine C++ = clang++ 17.0.6 (9ubuntu1) | engine Rust = pip_rs 0.1.0 (rustc 1.99.0, LLVM 23.1.1)
+
+-- IDN (19301 đỉnh), res 8: dựng C++ 2.13s, 54643 khối, 92601 ô biên, 0 ô Fallback; chỉ mục C++ 15052544 B, Rust 15052544 B; bố cục bảng khối trùng
+  [uniform] 10000000 điểm: encoder khác 0 ô; sai so với ground truth: C++ 0, Rust 0; Rust khác C++ 0
+    st    cpp  T=1     23.90 Mpts/s  (41.84 ns/điểm)  sai=0  khác_C++=0  canary 3.98–4.00 GHz
+    st    rust T=1     23.33 Mpts/s  (42.86 ns/điểm)  sai=0  khác_C++=0  canary 3.98–4.00 GHz
+  [boundary] 1000000 điểm: encoder khác 0 ô; sai so với ground truth: C++ 0, Rust 0; Rust khác C++ 0
+    st    cpp  T=1     16.25 Mpts/s  (61.53 ns/điểm)  sai=0  khác_C++=0  canary 3.89–4.01 GHz
+    st    rust T=1     15.18 Mpts/s  (65.90 ns/điểm)  sai=0  khác_C++=0  canary 3.89–4.01 GHz
+### CHL — lto
+rs_compare: engine C++ = g++ 13.3.0 | engine Rust = pip_rs 0.1.0 (rustc 1.99.0, LLVM 23.1.1)
+
+-- CHL (17034 đỉnh), res 8: dựng C++ 1.63s, 25201 khối, 67358 ô biên, 0 ô Fallback; chỉ mục C++ 10508800 B, Rust 10508800 B; bố cục bảng khối trùng
+  [uniform] 10000000 điểm: encoder khác 0 ô; sai so với ground truth: C++ 0, Rust 0; Rust khác C++ 0
+    st    cpp  T=1     26.79 Mpts/s  (37.33 ns/điểm)  sai=0  khác_C++=0  canary 3.91–3.99 GHz
+    st    rust T=1     25.49 Mpts/s  (39.23 ns/điểm)  sai=0  khác_C++=0  canary 3.91–3.99 GHz
+  [boundary] 1000000 điểm: encoder khác 0 ô; sai so với ground truth: C++ 0, Rust 0; Rust khác C++ 0
+    st    cpp  T=1     16.72 Mpts/s  (59.81 ns/điểm)  sai=0  khác_C++=0  canary 3.85–3.90 GHz
+    st    rust T=1     16.44 Mpts/s  (60.83 ns/điểm)  sai=0  khác_C++=0  canary 3.85–3.90 GHz
+### CHL — rsnolto
+rs_compare: engine C++ = g++ 13.3.0 | engine Rust = pip_rs 0.1.0 (rustc 1.99.0, LLVM 23.1.1)
+
+-- CHL (17034 đỉnh), res 8: dựng C++ 1.68s, 25201 khối, 67358 ô biên, 0 ô Fallback; chỉ mục C++ 10508800 B, Rust 10508800 B; bố cục bảng khối trùng
+  [uniform] 10000000 điểm: encoder khác 0 ô; sai so với ground truth: C++ 0, Rust 0; Rust khác C++ 0
+    st    cpp  T=1     26.51 Mpts/s  (37.72 ns/điểm)  sai=0  khác_C++=0  canary 3.96–4.02 GHz
+    st    rust T=1     27.46 Mpts/s  (36.41 ns/điểm)  sai=0  khác_C++=0  canary 3.96–4.02 GHz
+  [boundary] 1000000 điểm: encoder khác 0 ô; sai so với ground truth: C++ 0, Rust 0; Rust khác C++ 0
+    st    cpp  T=1     16.48 Mpts/s  (60.67 ns/điểm)  sai=0  khác_C++=0  canary 3.94–3.99 GHz
+    st    rust T=1     17.08 Mpts/s  (58.55 ns/điểm)  sai=0  khác_C++=0  canary 3.94–3.99 GHz
+### CHL — gcc
+rs_compare: engine C++ = g++ 13.3.0 | engine Rust = pip_rs 0.1.0 (rustc 1.99.0, LLVM 23.1.1)
+
+-- CHL (17034 đỉnh), res 8: dựng C++ 1.66s, 25201 khối, 67358 ô biên, 0 ô Fallback; chỉ mục C++ 10508800 B, Rust 10508800 B; bố cục bảng khối trùng
+  [uniform] 10000000 điểm: encoder khác 0 ô; sai so với ground truth: C++ 0, Rust 0; Rust khác C++ 0
+    st    cpp  T=1     26.14 Mpts/s  (38.25 ns/điểm)  sai=0  khác_C++=0  canary 3.90–3.98 GHz
+    st    rust T=1     26.50 Mpts/s  (37.73 ns/điểm)  sai=0  khác_C++=0  canary 3.90–3.98 GHz
+    mt    cpp  T=1     26.36 Mpts/s  (37.93 ns/điểm)  sai=0  khác_C++=0  canary 3.99–3.99 GHz
+    mt    rust T=1     26.86 Mpts/s  (37.24 ns/điểm)  sai=0  khác_C++=0  canary 3.99–3.99 GHz
+    mt    cpp  T=2     52.08 Mpts/s  (19.20 ns/điểm)  sai=0  khác_C++=0  canary 3.93–3.99 GHz
+    mt    rust T=2     53.63 Mpts/s  (18.65 ns/điểm)  sai=0  khác_C++=0  canary 3.93–3.99 GHz
+    mt    cpp  T=4     95.05 Mpts/s  (10.52 ns/điểm)  sai=0  khác_C++=0  canary 3.92–3.93 GHz
+    mt    rust T=4     96.51 Mpts/s  (10.36 ns/điểm)  sai=0  khác_C++=0  canary 3.92–3.93 GHz
+    mt    cpp  T=6    120.77 Mpts/s  (8.28 ns/điểm)  sai=0  khác_C++=0  canary 3.89–3.89 GHz
+    mt    rust T=6    120.52 Mpts/s  (8.30 ns/điểm)  sai=0  khác_C++=0  canary 3.89–3.89 GHz
+    mt    cpp  T=8    131.18 Mpts/s  (7.62 ns/điểm)  sai=0  khác_C++=0  canary 3.88–3.88 GHz
+    mt    rust T=8    130.98 Mpts/s  (7.63 ns/điểm)  sai=0  khác_C++=0  canary 3.88–3.88 GHz
+    mt    cpp  T=12   147.98 Mpts/s  (6.76 ns/điểm)  sai=0  khác_C++=0  canary 2.86–3.80 GHz  [!] xung nhịp đổi trong phép đo
+    mt    rust T=12   116.90 Mpts/s  (8.55 ns/điểm)  sai=0  khác_C++=0  canary 2.86–3.80 GHz  [!] xung nhịp đổi trong phép đo
+  [boundary] 1000000 điểm: encoder khác 0 ô; sai so với ground truth: C++ 0, Rust 0; Rust khác C++ 0
+    st    cpp  T=1     16.31 Mpts/s  (61.33 ns/điểm)  sai=0  khác_C++=0  canary 3.91–3.96 GHz
+    st    rust T=1     16.76 Mpts/s  (59.66 ns/điểm)  sai=0  khác_C++=0  canary 3.91–3.96 GHz
+    mt    cpp  T=1     16.43 Mpts/s  (60.88 ns/điểm)  sai=0  khác_C++=0  canary 3.56–3.97 GHz
+    mt    rust T=1     16.58 Mpts/s  (60.32 ns/điểm)  sai=0  khác_C++=0  canary 3.56–3.97 GHz
+    mt    cpp  T=2     32.41 Mpts/s  (30.85 ns/điểm)  sai=0  khác_C++=0  canary 3.90–3.95 GHz
+    mt    rust T=2     32.86 Mpts/s  (30.43 ns/điểm)  sai=0  khác_C++=0  canary 3.90–3.95 GHz
+    mt    cpp  T=4     58.13 Mpts/s  (17.20 ns/điểm)  sai=0  khác_C++=0  canary 3.93–3.96 GHz
+    mt    rust T=4     58.54 Mpts/s  (17.08 ns/điểm)  sai=0  khác_C++=0  canary 3.93–3.96 GHz
+    mt    cpp  T=6     75.25 Mpts/s  (13.29 ns/điểm)  sai=0  khác_C++=0  canary 3.94–3.96 GHz
+    mt    rust T=6     74.74 Mpts/s  (13.38 ns/điểm)  sai=0  khác_C++=0  canary 3.94–3.96 GHz
+    mt    cpp  T=8     74.26 Mpts/s  (13.47 ns/điểm)  sai=0  khác_C++=0  canary 3.82–3.88 GHz
+    mt    rust T=8     79.41 Mpts/s  (12.59 ns/điểm)  sai=0  khác_C++=0  canary 3.82–3.88 GHz
+    mt    cpp  T=12    78.67 Mpts/s  (12.71 ns/điểm)  sai=0  khác_C++=0  canary 3.87–3.92 GHz
+    mt    rust T=12    82.11 Mpts/s  (12.18 ns/điểm)  sai=0  khác_C++=0  canary 3.87–3.92 GHz
+### CHL — clang
+rs_compare: engine C++ = clang++ 17.0.6 (9ubuntu1) | engine Rust = pip_rs 0.1.0 (rustc 1.99.0, LLVM 23.1.1)
+
+-- CHL (17034 đỉnh), res 8: dựng C++ 1.68s, 25201 khối, 67358 ô biên, 0 ô Fallback; chỉ mục C++ 10508800 B, Rust 10508800 B; bố cục bảng khối trùng
+  [uniform] 10000000 điểm: encoder khác 0 ô; sai so với ground truth: C++ 0, Rust 0; Rust khác C++ 0
+    st    cpp  T=1     25.84 Mpts/s  (38.71 ns/điểm)  sai=0  khác_C++=0  canary 3.99–4.00 GHz
+    st    rust T=1     26.44 Mpts/s  (37.82 ns/điểm)  sai=0  khác_C++=0  canary 3.99–4.00 GHz
+  [boundary] 1000000 điểm: encoder khác 0 ô; sai so với ground truth: C++ 0, Rust 0; Rust khác C++ 0
+    st    cpp  T=1     16.73 Mpts/s  (59.77 ns/điểm)  sai=0  khác_C++=0  canary 3.92–3.96 GHz
+    st    rust T=1     16.75 Mpts/s  (59.71 ns/điểm)  sai=0  khác_C++=0  canary 3.92–3.96 GHz
+### CHL — native
+rs_compare: engine C++ = g++ 13.3.0 | engine Rust = pip_rs 0.1.0 (rustc 1.99.0, LLVM 23.1.1)
+
+-- CHL (17034 đỉnh), res 8: dựng C++ 1.65s, 25201 khối, 67358 ô biên, 0 ô Fallback; chỉ mục C++ 10508800 B, Rust 10508800 B; bố cục bảng khối trùng
+  [uniform] 10000000 điểm: encoder khác 0 ô; sai so với ground truth: C++ 0, Rust 0; Rust khác C++ 0
+    st    cpp  T=1     26.39 Mpts/s  (37.90 ns/điểm)  sai=0  khác_C++=0  canary 3.95–3.99 GHz
+    st    rust T=1     26.70 Mpts/s  (37.46 ns/điểm)  sai=0  khác_C++=0  canary 3.95–3.99 GHz
+  [boundary] 1000000 điểm: encoder khác 0 ô; sai so với ground truth: C++ 0, Rust 0; Rust khác C++ 0
+    st    cpp  T=1     16.80 Mpts/s  (59.54 ns/điểm)  sai=0  khác_C++=0  canary 3.95–4.05 GHz
+    st    rust T=1     17.29 Mpts/s  (57.84 ns/điểm)  sai=0  khác_C++=0  canary 3.95–4.05 GHz
+### USA — rsnolto
+rs_compare: engine C++ = g++ 13.3.0 | engine Rust = pip_rs 0.1.0 (rustc 1.99.0, LLVM 23.1.1)
+
+-- USA (35637 đỉnh), res 6: dựng C++ 0.56s, 5905 khối, 15212 ô biên, 0 ô Fallback; chỉ mục C++ 4583552 B, Rust 4583552 B; bố cục bảng khối trùng
+  [uniform] 10000000 điểm: encoder khác 0 ô; sai so với ground truth: C++ 0, Rust 0; Rust khác C++ 0
+    st    cpp  T=1     26.41 Mpts/s  (37.87 ns/điểm)  sai=0  khác_C++=0  canary 3.93–4.00 GHz
+    st    rust T=1     27.55 Mpts/s  (36.29 ns/điểm)  sai=0  khác_C++=0  canary 3.93–4.00 GHz
+  [boundary] 1000000 điểm: encoder khác 0 ô; sai so với ground truth: C++ 0, Rust 0; Rust khác C++ 0
+    st    cpp  T=1     14.01 Mpts/s  (71.37 ns/điểm)  sai=0  khác_C++=0  canary 3.88–3.93 GHz
+    st    rust T=1     14.78 Mpts/s  (67.64 ns/điểm)  sai=0  khác_C++=0  canary 3.88–3.93 GHz
+### USA — gcc
+rs_compare: engine C++ = g++ 13.3.0 | engine Rust = pip_rs 0.1.0 (rustc 1.99.0, LLVM 23.1.1)
+
+-- USA (35637 đỉnh), res 6: dựng C++ 0.58s, 5905 khối, 15212 ô biên, 0 ô Fallback; chỉ mục C++ 4583552 B, Rust 4583552 B; bố cục bảng khối trùng
+  [uniform] 10000000 điểm: encoder khác 0 ô; sai so với ground truth: C++ 0, Rust 0; Rust khác C++ 0
+    st    cpp  T=1     26.51 Mpts/s  (37.73 ns/điểm)  sai=0  khác_C++=0  canary 3.95–4.00 GHz
+    st    rust T=1     27.22 Mpts/s  (36.74 ns/điểm)  sai=0  khác_C++=0  canary 3.95–4.00 GHz
+    mt    cpp  T=1     26.51 Mpts/s  (37.72 ns/điểm)  sai=0  khác_C++=0  canary 3.96–4.01 GHz
+    mt    rust T=1     27.59 Mpts/s  (36.24 ns/điểm)  sai=0  khác_C++=0  canary 3.96–4.01 GHz
+    mt    cpp  T=2     49.82 Mpts/s  (20.07 ns/điểm)  sai=0  khác_C++=0  canary 3.94–3.96 GHz
+    mt    rust T=2     54.24 Mpts/s  (18.44 ns/điểm)  sai=0  khác_C++=0  canary 3.94–3.96 GHz
+    mt    cpp  T=4     94.57 Mpts/s  (10.57 ns/điểm)  sai=0  khác_C++=0  canary 3.87–3.89 GHz
+    mt    rust T=4     97.76 Mpts/s  (10.23 ns/điểm)  sai=0  khác_C++=0  canary 3.87–3.89 GHz
+    mt    cpp  T=6    115.17 Mpts/s  (8.68 ns/điểm)  sai=0  khác_C++=0  canary 3.75–3.87 GHz
+    mt    rust T=6    118.79 Mpts/s  (8.42 ns/điểm)  sai=0  khác_C++=0  canary 3.75–3.87 GHz
+    mt    cpp  T=8    132.78 Mpts/s  (7.53 ns/điểm)  sai=0  khác_C++=0  canary 3.46–3.83 GHz
+    mt    rust T=8    135.12 Mpts/s  (7.40 ns/điểm)  sai=0  khác_C++=0  canary 3.46–3.83 GHz
+    mt    cpp  T=12   146.03 Mpts/s  (6.85 ns/điểm)  sai=0  khác_C++=0  canary 3.24–3.75 GHz  [!] xung nhịp đổi trong phép đo
+    mt    rust T=12   142.49 Mpts/s  (7.02 ns/điểm)  sai=0  khác_C++=0  canary 3.24–3.75 GHz  [!] xung nhịp đổi trong phép đo
+  [boundary] 1000000 điểm: encoder khác 0 ô; sai so với ground truth: C++ 0, Rust 0; Rust khác C++ 0
+    st    cpp  T=1     13.97 Mpts/s  (71.60 ns/điểm)  sai=0  khác_C++=0  canary 3.88–3.89 GHz
+    st    rust T=1     14.39 Mpts/s  (69.50 ns/điểm)  sai=0  khác_C++=0  canary 3.88–3.89 GHz
+    mt    cpp  T=1     14.12 Mpts/s  (70.84 ns/điểm)  sai=0  khác_C++=0  canary 3.90–3.97 GHz
+    mt    rust T=1     14.60 Mpts/s  (68.49 ns/điểm)  sai=0  khác_C++=0  canary 3.90–3.97 GHz
+    mt    cpp  T=2     27.46 Mpts/s  (36.42 ns/điểm)  sai=0  khác_C++=0  canary 3.89–3.92 GHz
+    mt    rust T=2     28.29 Mpts/s  (35.35 ns/điểm)  sai=0  khác_C++=0  canary 3.89–3.92 GHz
+    mt    cpp  T=4     47.45 Mpts/s  (21.07 ns/điểm)  sai=0  khác_C++=0  canary 3.87–3.90 GHz
+    mt    rust T=4     48.86 Mpts/s  (20.46 ns/điểm)  sai=0  khác_C++=0  canary 3.87–3.90 GHz
+    mt    cpp  T=6     63.43 Mpts/s  (15.76 ns/điểm)  sai=0  khác_C++=0  canary 3.89–3.92 GHz
+    mt    rust T=6     58.51 Mpts/s  (17.09 ns/điểm)  sai=0  khác_C++=0  canary 3.89–3.92 GHz
+    mt    cpp  T=8     58.38 Mpts/s  (17.13 ns/điểm)  sai=0  khác_C++=0  canary 3.88–3.90 GHz
+    mt    rust T=8     58.18 Mpts/s  (17.19 ns/điểm)  sai=0  khác_C++=0  canary 3.88–3.90 GHz
+    mt    cpp  T=12    58.62 Mpts/s  (17.06 ns/điểm)  sai=0  khác_C++=0  canary 3.59–3.84 GHz
+    mt    rust T=12    55.57 Mpts/s  (17.99 ns/điểm)  sai=0  khác_C++=0  canary 3.59–3.84 GHz
+### USA — clang
+rs_compare: engine C++ = clang++ 17.0.6 (9ubuntu1) | engine Rust = pip_rs 0.1.0 (rustc 1.99.0, LLVM 23.1.1)
+
+-- USA (35637 đỉnh), res 6: dựng C++ 0.58s, 5905 khối, 15212 ô biên, 0 ô Fallback; chỉ mục C++ 4583552 B, Rust 4583552 B; bố cục bảng khối trùng
+  [uniform] 10000000 điểm: encoder khác 0 ô; sai so với ground truth: C++ 0, Rust 0; Rust khác C++ 0
+    st    cpp  T=1     24.41 Mpts/s  (40.96 ns/điểm)  sai=0  khác_C++=0  canary 3.96–3.96 GHz
+    st    rust T=1     27.37 Mpts/s  (36.53 ns/điểm)  sai=0  khác_C++=0  canary 3.96–3.96 GHz
+  [boundary] 1000000 điểm: encoder khác 0 ô; sai so với ground truth: C++ 0, Rust 0; Rust khác C++ 0
+    st    cpp  T=1     13.40 Mpts/s  (74.62 ns/điểm)  sai=0  khác_C++=0  canary 3.87–3.94 GHz
+    st    rust T=1     14.49 Mpts/s  (69.02 ns/điểm)  sai=0  khác_C++=0  canary 3.87–3.94 GHz
+### USA — native
+rs_compare: engine C++ = g++ 13.3.0 | engine Rust = pip_rs 0.1.0 (rustc 1.99.0, LLVM 23.1.1)
+
+-- USA (35637 đỉnh), res 6: dựng C++ 0.62s, 5905 khối, 15212 ô biên, 0 ô Fallback; chỉ mục C++ 4583552 B, Rust 4583552 B; bố cục bảng khối trùng
+  [uniform] 10000000 điểm: encoder khác 0 ô; sai so với ground truth: C++ 0, Rust 0; Rust khác C++ 0
+    st    cpp  T=1     26.04 Mpts/s  (38.40 ns/điểm)  sai=0  khác_C++=0  canary 3.86–3.96 GHz
+    st    rust T=1     27.02 Mpts/s  (37.01 ns/điểm)  sai=0  khác_C++=0  canary 3.86–3.96 GHz
+  [boundary] 1000000 điểm: encoder khác 0 ô; sai so với ground truth: C++ 0, Rust 0; Rust khác C++ 0
+    st    cpp  T=1     13.95 Mpts/s  (71.71 ns/điểm)  sai=0  khác_C++=0  canary 3.93–3.93 GHz
+    st    rust T=1     14.96 Mpts/s  (66.82 ns/điểm)  sai=0  khác_C++=0  canary 3.93–3.93 GHz
+### USA — lto
+rs_compare: engine C++ = g++ 13.3.0 | engine Rust = pip_rs 0.1.0 (rustc 1.99.0, LLVM 23.1.1)
+
+-- USA (35637 đỉnh), res 6: dựng C++ 0.56s, 5905 khối, 15212 ô biên, 0 ô Fallback; chỉ mục C++ 4583552 B, Rust 4583552 B; bố cục bảng khối trùng
+  [uniform] 10000000 điểm: encoder khác 0 ô; sai so với ground truth: C++ 0, Rust 0; Rust khác C++ 0
+    st    cpp  T=1     28.01 Mpts/s  (35.70 ns/điểm)  sai=0  khác_C++=0  canary 3.95–3.96 GHz
+    st    rust T=1     26.54 Mpts/s  (37.68 ns/điểm)  sai=0  khác_C++=0  canary 3.95–3.96 GHz
+  [boundary] 1000000 điểm: encoder khác 0 ô; sai so với ground truth: C++ 0, Rust 0; Rust khác C++ 0
+    st    cpp  T=1     13.29 Mpts/s  (75.24 ns/điểm)  sai=0  khác_C++=0  canary 3.86–3.87 GHz
+    st    rust T=1     13.52 Mpts/s  (73.98 ns/điểm)  sai=0  khác_C++=0  canary 3.86–3.87 GHz
+### RUS — gcc
+rs_compare: engine C++ = g++ 13.3.0 | engine Rust = pip_rs 0.1.0 (rustc 1.99.0, LLVM 23.1.1)
+
+-- RUS (36542 đỉnh), res 6: dựng C++ 0.72s, 10244 khối, 20365 ô biên, 106 ô Fallback; chỉ mục C++ 5501696 B, Rust 5501696 B; bố cục bảng khối trùng
+  [uniform] 10000000 điểm: encoder khác 0 ô; sai so với ground truth: C++ 0, Rust 0; Rust khác C++ 0
+    st    cpp  T=1     24.18 Mpts/s  (41.36 ns/điểm)  sai=0  khác_C++=0  canary 3.88–3.93 GHz
+    st    rust T=1     25.21 Mpts/s  (39.66 ns/điểm)  sai=0  khác_C++=0  canary 3.88–3.93 GHz
+    mt    cpp  T=1     25.00 Mpts/s  (40.00 ns/điểm)  sai=0  khác_C++=0  canary 3.86–3.93 GHz
+    mt    rust T=1     26.03 Mpts/s  (38.42 ns/điểm)  sai=0  khác_C++=0  canary 3.86–3.93 GHz
+    mt    cpp  T=2     49.15 Mpts/s  (20.34 ns/điểm)  sai=0  khác_C++=0  canary 3.87–3.95 GHz
+    mt    rust T=2     50.40 Mpts/s  (19.84 ns/điểm)  sai=0  khác_C++=0  canary 3.87–3.95 GHz
+    mt    cpp  T=4     90.10 Mpts/s  (11.10 ns/điểm)  sai=0  khác_C++=0  canary 3.91–3.92 GHz
+    mt    rust T=4     92.91 Mpts/s  (10.76 ns/điểm)  sai=0  khác_C++=0  canary 3.91–3.92 GHz
+    mt    cpp  T=6    109.32 Mpts/s  (9.15 ns/điểm)  sai=0  khác_C++=0  canary 3.66–3.90 GHz
+    mt    rust T=6    111.59 Mpts/s  (8.96 ns/điểm)  sai=0  khác_C++=0  canary 3.66–3.90 GHz
+    mt    cpp  T=8    126.02 Mpts/s  (7.94 ns/điểm)  sai=0  khác_C++=0  canary 3.41–3.88 GHz
+    mt    rust T=8    121.97 Mpts/s  (8.20 ns/điểm)  sai=0  khác_C++=0  canary 3.41–3.88 GHz
+    mt    cpp  T=12   143.77 Mpts/s  (6.96 ns/điểm)  sai=0  khác_C++=0  canary 3.13–3.84 GHz  [!] xung nhịp đổi trong phép đo
+    mt    rust T=12   136.17 Mpts/s  (7.34 ns/điểm)  sai=0  khác_C++=0  canary 3.13–3.84 GHz  [!] xung nhịp đổi trong phép đo
+  [boundary] 1000000 điểm: encoder khác 0 ô; sai so với ground truth: C++ 0, Rust 0; Rust khác C++ 0
+    st    cpp  T=1     14.49 Mpts/s  (69.02 ns/điểm)  sai=0  khác_C++=0  canary 3.92–3.98 GHz
+    st    rust T=1     14.80 Mpts/s  (67.55 ns/điểm)  sai=0  khác_C++=0  canary 3.92–3.98 GHz
+    mt    cpp  T=1     14.29 Mpts/s  (69.96 ns/điểm)  sai=0  khác_C++=0  canary 3.94–3.98 GHz
+    mt    rust T=1     14.57 Mpts/s  (68.63 ns/điểm)  sai=0  khác_C++=0  canary 3.94–3.98 GHz
+    mt    cpp  T=2     27.50 Mpts/s  (36.36 ns/điểm)  sai=0  khác_C++=0  canary 3.91–3.92 GHz
+    mt    rust T=2     29.30 Mpts/s  (34.12 ns/điểm)  sai=0  khác_C++=0  canary 3.91–3.92 GHz
+    mt    cpp  T=4     40.48 Mpts/s  (24.70 ns/điểm)  sai=0  khác_C++=0  canary 3.85–3.85 GHz
+    mt    rust T=4     43.00 Mpts/s  (23.26 ns/điểm)  sai=0  khác_C++=0  canary 3.85–3.85 GHz
+    mt    cpp  T=6     50.02 Mpts/s  (19.99 ns/điểm)  sai=0  khác_C++=0  canary 3.25–3.76 GHz  [!] xung nhịp đổi trong phép đo
+    mt    rust T=6     51.77 Mpts/s  (19.32 ns/điểm)  sai=0  khác_C++=0  canary 3.25–3.76 GHz  [!] xung nhịp đổi trong phép đo
+    mt    cpp  T=8     48.07 Mpts/s  (20.80 ns/điểm)  sai=0  khác_C++=0  canary 3.77–3.79 GHz
+    mt    rust T=8     46.88 Mpts/s  (21.33 ns/điểm)  sai=0  khác_C++=0  canary 3.77–3.79 GHz
+    mt    cpp  T=12    49.62 Mpts/s  (20.16 ns/điểm)  sai=0  khác_C++=0  canary 3.62–3.85 GHz
+    mt    rust T=12    52.25 Mpts/s  (19.14 ns/điểm)  sai=0  khác_C++=0  canary 3.62–3.85 GHz
+### RUS — clang
+rs_compare: engine C++ = clang++ 17.0.6 (9ubuntu1) | engine Rust = pip_rs 0.1.0 (rustc 1.99.0, LLVM 23.1.1)
+
+-- RUS (36542 đỉnh), res 6: dựng C++ 0.73s, 10244 khối, 20365 ô biên, 106 ô Fallback; chỉ mục C++ 5501696 B, Rust 5501696 B; bố cục bảng khối trùng
+  [uniform] 10000000 điểm: encoder khác 0 ô; sai so với ground truth: C++ 0, Rust 0; Rust khác C++ 0
+    st    cpp  T=1     25.63 Mpts/s  (39.01 ns/điểm)  sai=0  khác_C++=0  canary 3.91–3.98 GHz
+    st    rust T=1     26.15 Mpts/s  (38.24 ns/điểm)  sai=0  khác_C++=0  canary 3.91–3.98 GHz
+  [boundary] 1000000 điểm: encoder khác 0 ô; sai so với ground truth: C++ 0, Rust 0; Rust khác C++ 0
+    st    cpp  T=1     14.57 Mpts/s  (68.63 ns/điểm)  sai=0  khác_C++=0  canary 3.86–3.92 GHz
+    st    rust T=1     14.76 Mpts/s  (67.76 ns/điểm)  sai=0  khác_C++=0  canary 3.86–3.92 GHz
+### RUS — native
+rs_compare: engine C++ = g++ 13.3.0 | engine Rust = pip_rs 0.1.0 (rustc 1.99.0, LLVM 23.1.1)
+
+-- RUS (36542 đỉnh), res 6: dựng C++ 0.72s, 10244 khối, 20365 ô biên, 106 ô Fallback; chỉ mục C++ 5501696 B, Rust 5501696 B; bố cục bảng khối trùng
+  [uniform] 10000000 điểm: encoder khác 0 ô; sai so với ground truth: C++ 0, Rust 0; Rust khác C++ 0
+    st    cpp  T=1     24.86 Mpts/s  (40.22 ns/điểm)  sai=0  khác_C++=0  canary 3.87–3.95 GHz
+    st    rust T=1     26.10 Mpts/s  (38.31 ns/điểm)  sai=0  khác_C++=0  canary 3.87–3.95 GHz
+  [boundary] 1000000 điểm: encoder khác 0 ô; sai so với ground truth: C++ 0, Rust 0; Rust khác C++ 0
+    st    cpp  T=1     14.11 Mpts/s  (70.88 ns/điểm)  sai=0  khác_C++=0  canary 3.88–3.94 GHz
+    st    rust T=1     15.32 Mpts/s  (65.29 ns/điểm)  sai=0  khác_C++=0  canary 3.88–3.94 GHz
+### RUS — lto
+rs_compare: engine C++ = g++ 13.3.0 | engine Rust = pip_rs 0.1.0 (rustc 1.99.0, LLVM 23.1.1)
+
+-- RUS (36542 đỉnh), res 6: dựng C++ 0.72s, 10244 khối, 20365 ô biên, 106 ô Fallback; chỉ mục C++ 5501696 B, Rust 5501696 B; bố cục bảng khối trùng
+  [uniform] 10000000 điểm: encoder khác 0 ô; sai so với ground truth: C++ 0, Rust 0; Rust khác C++ 0
+    st    cpp  T=1     26.87 Mpts/s  (37.21 ns/điểm)  sai=0  khác_C++=0  canary 3.89–3.98 GHz
+    st    rust T=1     25.97 Mpts/s  (38.51 ns/điểm)  sai=0  khác_C++=0  canary 3.89–3.98 GHz
+  [boundary] 1000000 điểm: encoder khác 0 ô; sai so với ground truth: C++ 0, Rust 0; Rust khác C++ 0
+    st    cpp  T=1     15.00 Mpts/s  (66.65 ns/điểm)  sai=0  khác_C++=0  canary 3.92–3.94 GHz
+    st    rust T=1     14.75 Mpts/s  (67.81 ns/điểm)  sai=0  khác_C++=0  canary 3.92–3.94 GHz
+### RUS — rsnolto
+rs_compare: engine C++ = g++ 13.3.0 | engine Rust = pip_rs 0.1.0 (rustc 1.99.0, LLVM 23.1.1)
+
+-- RUS (36542 đỉnh), res 6: dựng C++ 0.72s, 10244 khối, 20365 ô biên, 106 ô Fallback; chỉ mục C++ 5501696 B, Rust 5501696 B; bố cục bảng khối trùng
+  [uniform] 10000000 điểm: encoder khác 0 ô; sai so với ground truth: C++ 0, Rust 0; Rust khác C++ 0
+    st    cpp  T=1     24.82 Mpts/s  (40.30 ns/điểm)  sai=0  khác_C++=0  canary 3.90–3.92 GHz
+    st    rust T=1     26.22 Mpts/s  (38.13 ns/điểm)  sai=0  khác_C++=0  canary 3.90–3.92 GHz
+  [boundary] 1000000 điểm: encoder khác 0 ô; sai so với ground truth: C++ 0, Rust 0; Rust khác C++ 0
+    st    cpp  T=1     13.30 Mpts/s  (75.16 ns/điểm)  sai=0  khác_C++=0  canary 3.75–3.90 GHz
+    st    rust T=1     14.60 Mpts/s  (68.48 ns/điểm)  sai=0  khác_C++=0  canary 3.75–3.90 GHz
+### CAN — clang
+rs_compare: engine C++ = clang++ 17.0.6 (9ubuntu1) | engine Rust = pip_rs 0.1.0 (rustc 1.99.0, LLVM 23.1.1)
+
+-- CAN (67781 đỉnh), res 8: dựng C++ 8.97s, 271488 khối, 240664 ô biên, 0 ô Fallback; chỉ mục C++ 47162048 B, Rust 47162048 B; bố cục bảng khối trùng
+  [uniform] 10000000 điểm: encoder khác 0 ô; sai so với ground truth: C++ 0, Rust 0; Rust khác C++ 0
+    st    cpp  T=1     13.87 Mpts/s  (72.11 ns/điểm)  sai=0  khác_C++=0  canary 3.92–4.00 GHz
+    st    rust T=1     14.70 Mpts/s  (68.01 ns/điểm)  sai=0  khác_C++=0  canary 3.92–4.00 GHz
+  [boundary] 1000000 điểm: encoder khác 0 ô; sai so với ground truth: C++ 0, Rust 0; Rust khác C++ 0
+    st    cpp  T=1     10.93 Mpts/s  (91.49 ns/điểm)  sai=0  khác_C++=0  canary 3.93–3.95 GHz
+    st    rust T=1     10.66 Mpts/s  (93.83 ns/điểm)  sai=0  khác_C++=0  canary 3.93–3.95 GHz
+### CAN — native
+rs_compare: engine C++ = g++ 13.3.0 | engine Rust = pip_rs 0.1.0 (rustc 1.99.0, LLVM 23.1.1)
+
+-- CAN (67781 đỉnh), res 8: dựng C++ 8.89s, 271488 khối, 240664 ô biên, 0 ô Fallback; chỉ mục C++ 47162048 B, Rust 47162048 B; bố cục bảng khối trùng
+  [uniform] 10000000 điểm: encoder khác 0 ô; sai so với ground truth: C++ 0, Rust 0; Rust khác C++ 0
+    st    cpp  T=1     14.96 Mpts/s  (66.82 ns/điểm)  sai=0  khác_C++=0  canary 3.89–3.95 GHz
+    st    rust T=1     14.85 Mpts/s  (67.33 ns/điểm)  sai=0  khác_C++=0  canary 3.89–3.95 GHz
+  [boundary] 1000000 điểm: encoder khác 0 ô; sai so với ground truth: C++ 0, Rust 0; Rust khác C++ 0
+    st    cpp  T=1     11.94 Mpts/s  (83.75 ns/điểm)  sai=0  khác_C++=0  canary 3.96–3.99 GHz
+    st    rust T=1     12.30 Mpts/s  (81.30 ns/điểm)  sai=0  khác_C++=0  canary 3.96–3.99 GHz
+### CAN — lto
+rs_compare: engine C++ = g++ 13.3.0 | engine Rust = pip_rs 0.1.0 (rustc 1.99.0, LLVM 23.1.1)
+
+-- CAN (67781 đỉnh), res 8: dựng C++ 8.66s, 271488 khối, 240664 ô biên, 0 ô Fallback; chỉ mục C++ 47162048 B, Rust 47162048 B; bố cục bảng khối trùng
+  [uniform] 10000000 điểm: encoder khác 0 ô; sai so với ground truth: C++ 0, Rust 0; Rust khác C++ 0
+    st    cpp  T=1     15.72 Mpts/s  (63.61 ns/điểm)  sai=0  khác_C++=0  canary 3.99–4.01 GHz
+    st    rust T=1     15.71 Mpts/s  (63.66 ns/điểm)  sai=0  khác_C++=0  canary 3.99–4.01 GHz
+  [boundary] 1000000 điểm: encoder khác 0 ô; sai so với ground truth: C++ 0, Rust 0; Rust khác C++ 0
+    st    cpp  T=1     10.82 Mpts/s  (92.38 ns/điểm)  sai=0  khác_C++=0  canary 3.86–3.88 GHz
+    st    rust T=1     11.21 Mpts/s  (89.18 ns/điểm)  sai=0  khác_C++=0  canary 3.86–3.88 GHz
+### CAN — rsnolto
+rs_compare: engine C++ = g++ 13.3.0 | engine Rust = pip_rs 0.1.0 (rustc 1.99.0, LLVM 23.1.1)
+
+-- CAN (67781 đỉnh), res 8: dựng C++ 8.11s, 271488 khối, 240664 ô biên, 0 ô Fallback; chỉ mục C++ 47162048 B, Rust 47162048 B; bố cục bảng khối trùng
+  [uniform] 10000000 điểm: encoder khác 0 ô; sai so với ground truth: C++ 0, Rust 0; Rust khác C++ 0
+    st    cpp  T=1     13.44 Mpts/s  (74.41 ns/điểm)  sai=0  khác_C++=0  canary 3.98–4.02 GHz
+    st    rust T=1     16.03 Mpts/s  (62.40 ns/điểm)  sai=0  khác_C++=0  canary 3.98–4.02 GHz
+  [boundary] 1000000 điểm: encoder khác 0 ô; sai so với ground truth: C++ 0, Rust 0; Rust khác C++ 0
+    st    cpp  T=1     10.94 Mpts/s  (91.37 ns/điểm)  sai=0  khác_C++=0  canary 3.93–3.98 GHz
+    st    rust T=1     12.22 Mpts/s  (81.86 ns/điểm)  sai=0  khác_C++=0  canary 3.93–3.98 GHz
+### CAN — gcc
+rs_compare: engine C++ = g++ 13.3.0 | engine Rust = pip_rs 0.1.0 (rustc 1.99.0, LLVM 23.1.1)
+
+-- CAN (67781 đỉnh), res 8: dựng C++ 8.08s, 271488 khối, 240664 ô biên, 0 ô Fallback; chỉ mục C++ 47162048 B, Rust 47162048 B; bố cục bảng khối trùng
+  [uniform] 10000000 điểm: encoder khác 0 ô; sai so với ground truth: C++ 0, Rust 0; Rust khác C++ 0
+    st    cpp  T=1     14.84 Mpts/s  (67.39 ns/điểm)  sai=0  khác_C++=0  canary 3.88–3.96 GHz
+    st    rust T=1     15.64 Mpts/s  (63.95 ns/điểm)  sai=0  khác_C++=0  canary 3.88–3.96 GHz
+    mt    cpp  T=1     15.01 Mpts/s  (66.64 ns/điểm)  sai=0  khác_C++=0  canary 3.94–3.96 GHz
+    mt    rust T=1     15.85 Mpts/s  (63.11 ns/điểm)  sai=0  khác_C++=0  canary 3.94–3.96 GHz
+    mt    cpp  T=2     30.29 Mpts/s  (33.01 ns/điểm)  sai=0  khác_C++=0  canary 3.91–3.92 GHz
+    mt    rust T=2     33.26 Mpts/s  (30.07 ns/điểm)  sai=0  khác_C++=0  canary 3.91–3.92 GHz
+    mt    cpp  T=4     62.99 Mpts/s  (15.88 ns/điểm)  sai=0  khác_C++=0  canary 3.32–3.92 GHz  [!] xung nhịp đổi trong phép đo
+    mt    rust T=4     63.71 Mpts/s  (15.70 ns/điểm)  sai=0  khác_C++=0  canary 3.32–3.92 GHz  [!] xung nhịp đổi trong phép đo
+    mt    cpp  T=6     69.32 Mpts/s  (14.43 ns/điểm)  sai=0  khác_C++=0  canary 3.06–3.75 GHz  [!] xung nhịp đổi trong phép đo
+    mt    rust T=6     73.69 Mpts/s  (13.57 ns/điểm)  sai=0  khác_C++=0  canary 3.06–3.75 GHz  [!] xung nhịp đổi trong phép đo
+    mt    cpp  T=8     87.85 Mpts/s  (11.38 ns/điểm)  sai=0  khác_C++=0  canary 3.39–3.93 GHz  [!] xung nhịp đổi trong phép đo
+    mt    rust T=8     90.07 Mpts/s  (11.10 ns/điểm)  sai=0  khác_C++=0  canary 3.39–3.93 GHz  [!] xung nhịp đổi trong phép đo
+    mt    cpp  T=12    96.47 Mpts/s  (10.37 ns/điểm)  sai=0  khác_C++=0  canary 3.37–3.80 GHz
+    mt    rust T=12   101.15 Mpts/s  (9.89 ns/điểm)  sai=0  khác_C++=0  canary 3.37–3.80 GHz
+  [boundary] 1000000 điểm: encoder khác 0 ô; sai so với ground truth: C++ 0, Rust 0; Rust khác C++ 0
+    st    cpp  T=1     10.71 Mpts/s  (93.38 ns/điểm)  sai=0  khác_C++=0  canary 3.94–3.95 GHz
+    st    rust T=1     11.75 Mpts/s  (85.08 ns/điểm)  sai=0  khác_C++=0  canary 3.94–3.95 GHz
+    mt    cpp  T=1     10.48 Mpts/s  (95.41 ns/điểm)  sai=0  khác_C++=0  canary 3.91–3.93 GHz
+    mt    rust T=1     10.97 Mpts/s  (91.19 ns/điểm)  sai=0  khác_C++=0  canary 3.91–3.93 GHz
+    mt    cpp  T=2     20.80 Mpts/s  (48.07 ns/điểm)  sai=0  khác_C++=0  canary 3.91–3.94 GHz
+    mt    rust T=2     22.85 Mpts/s  (43.75 ns/điểm)  sai=0  khác_C++=0  canary 3.91–3.94 GHz
+    mt    cpp  T=4     41.98 Mpts/s  (23.82 ns/điểm)  sai=0  khác_C++=0  canary 3.89–3.92 GHz
+    mt    rust T=4     43.05 Mpts/s  (23.23 ns/điểm)  sai=0  khác_C++=0  canary 3.89–3.92 GHz
+    mt    cpp  T=6     53.31 Mpts/s  (18.76 ns/điểm)  sai=0  khác_C++=0  canary 3.89–3.91 GHz
+    mt    rust T=6     56.65 Mpts/s  (17.65 ns/điểm)  sai=0  khác_C++=0  canary 3.89–3.91 GHz
+    mt    cpp  T=8     54.62 Mpts/s  (18.31 ns/điểm)  sai=0  khác_C++=0  canary 3.85–3.88 GHz
+    mt    rust T=8     55.20 Mpts/s  (18.12 ns/điểm)  sai=0  khác_C++=0  canary 3.85–3.88 GHz
+    mt    cpp  T=12    58.67 Mpts/s  (17.04 ns/điểm)  sai=0  khác_C++=0  canary 3.80–3.90 GHz
+    mt    rust T=12    58.71 Mpts/s  (17.03 ns/điểm)  sai=0  khác_C++=0  canary 3.80–3.90 GHz
+kết thúc 2026-10-06 04:36:48 UTC

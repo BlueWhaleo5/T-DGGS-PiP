@@ -1,0 +1,17 @@
+Môi trường benchmark Pha 5
+model name	: AMD Ryzen 5 PRO 7530U with Radeon Graphics
+flags (avx*): avx avx2 
+TSC (đo): 2.00848 GHz
+xung nhịp lõi ước lượng lúc bắt đầu (canary imul+add): 3.97923 GHz (mỗi hàng của results.csv có canary_ghz riêng)
+avx2_supported=1 avx512_supported=0
+đường chính xác cho lane không chắc (s2::ExactFallback): adaptive
+lưới con mặc định (§12.2): G = 4, ô > 64 cạnh
+hướng 2 mặc định (§12.4): tầng C = lean, kernel quét = hybrid
+tristate_phase5 (e1/e3/e4/e7, cùng chỉ mục): lưới con 0, tầng C = call, kernel quét = skip, đường chính xác = expansion (engine Pha 4–6)
+bench_mt (§14): chia khúc động parallel_chunks, khúc 16384 điểm, cho MỌI phương pháp; GEOS mỗi luồng một bản PreparedGeometry + context riêng
+GEOS 3.13.1-CAPI-1.19.2
+compiler: 13.3.0
+hardware_concurrency (chỉ ground truth đa luồng): 12
+kernel: 6.6.87.2-microsoft-standard-WSL2
+os: "Ubuntu 24.04.3 LTS"
+cpu cores/siblings (mỗi socket): 6/12  microcode: 0xffffffff

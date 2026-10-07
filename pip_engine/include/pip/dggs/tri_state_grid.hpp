@@ -1,0 +1,200 @@
+#pragma once
+#include <cstdint>
+#include <limits>
+#include <memory>
+#include <vector>
+
+#include "pip/core/accelerated_pip.hpp"
+#include "pip/core/bbox_edge_set.hpp"
+#include "pip/core/parallel.hpp"
+#include "pip/core/stage_profile.hpp"
+#include "pip/core/types.hpp"
+#include "pip/dggs/h3_encoder.hpp"
+#include "pip/dggs/query_types.hpp"
+#include "pip/index/boundary_cell.hpp"
+#include "pip/index/boundary_store.hpp"
+#include "pip/index/cell_block_table.hpp"
+#include "pip/index/cell_hash.hpp"
+#include "pip/index/fast_boundary_store.hpp"
+
+namespace pip {
+
+struct BuildStats {
+  int res = 0;
+  double delta_deg = 0.0;
+  std::size_t n_interior = 0, n_boundary = 0, n_fallback = 0;
+  std::size_t n_blocks = 0;  // số khối chữ số trong bảng trạng thái ô
+  double build_seconds = 0.0;
+};
+
+// Bố cục kho ô biên: Compact = Pha 3 (nhỏ nhất, chỉ mục Rank/Select/CSR); Fast = Pha 4 (bản ghi 128 byte nhúng 2 cạnh,
+// ít trượt cache hơn, tốn bộ nhớ hơn). Cả hai cho KẾT QUẢ GIỐNG HỆT (đều bằng ground truth).
+enum class StoreLayout : std::uint8_t { Compact, Fast };
+
+// Cách xử lý lô điểm: Simple = vòng lặp từng điểm có prefetch bảng khối trước 12 điểm (đúng như Pha 3);
+// Staged = pipeline nhiều tầng theo khúc 256 điểm (encode → prefetch bảng khối → tra bảng + prefetch bản ghi ô →
+// Stage 1/2 → prefetch SoA → Stage 2 SIMD), che độ trễ bộ nhớ của mọi tầng.
+enum class BatchMode : std::uint8_t { Simple, Staged };
+
+struct TriStateOptions {
+  double delta_deg = -1.0;          // < 0: ước lượng tự động bằng estimate_delta_deg(res)
+  StoreLayout layout = StoreLayout::Compact;
+  BoundaryStore::Options store{};   // Compact: sơ đồ offset (Succinct/CSR) và đệm khe cạnh
+  FastBoundaryStore::Options fast{};  // Fast: mức SIMD của kernel quét cạnh, bật/tắt Stage 1
+  BatchMode batch = BatchMode::Staged;
+  EncoderBackend encoder_backend = EncoderBackend::Auto;     // backend của encoder vector hóa (Auto = rộng nhất khả dụng)
+  DigitAssembly encoder_digits = DigitAssembly::Vector;      // cách ghép chữ số (Libh3 / Fast = Pha 2 / Vector = Pha 4)
+  bool retain_reference = false;    // giữ BoundaryCell dạng AoS (kiểm thử, chẩn đoán, reflatten)
+};
+
+struct TriStateMemory {
+  std::size_t blocks = 0;    // bảng khối chữ số: trạng thái Cin/Cbound + chỉ số ô biên
+  std::size_t fallback = 0;  // tập ô Fallback (hiếm)
+  BoundaryStore::Memory store;   // Compact: chi tiết đầy đủ; Fast: recs = bản ghi 128 byte, edges = SoA cạnh
+  FastBoundaryStore::Memory fast;  // chỉ có ý nghĩa với layout Fast
+  std::size_t total() const { return blocks + fallback + store.total(); }
+};
+
+class TriStateIndex {
+ public:
+  static constexpr std::size_t kNoBoundary = std::numeric_limits<std::size_t>::max();
+
+  // delta_deg < 0: ước lượng tự động bằng estimate_delta_deg(res).
+  static TriStateIndex build(const Polygon& poly, int res, double delta_deg = -1.0);
+  static TriStateIndex build(const Polygon& poly, int res, const TriStateOptions& opt);
+
+  // Vị từ đầy đủ: bảng khối -> Stage 1 -> Stage 2. Boundary-inclusive, bằng ground truth.
+  // Phiên bản một điểm dùng latLngToCell của libh3.
+  bool contains(Point p, QueryPath* path = nullptr) const;
+
+  // Như contains() nhưng nhận sẵn cell id của p (0 = encode lỗi -> kiểm tra exact toàn đa giác).
+  bool contains_cell(Point p, CellId cell, QueryPath* path = nullptr) const;
+
+  // Theo lô. use_vec_encoder = true: encoder vector hóa (Pha 2/4), false: latLngToCell của libh3.
+  // Hai đường cho KẾT QUẢ GIỐNG HỆT; khác nhau duy nhất về tốc độ. out[i] = 1 nếu điểm i thuộc đa giác.
+  void contains_batch(const double* lon_deg, const double* lat_deg, std::size_t n, std::uint8_t* out,
+                      QueryPath* paths = nullptr, bool use_vec_encoder = true, EncodeStats* stats = nullptr) const;
+  void contains_batch(const Point* pts, std::size_t n, std::uint8_t* out, QueryPath* paths = nullptr,
+                      bool use_vec_encoder = true, EncodeStats* stats = nullptr) const;
+
+  // Như contains_batch (encoder vector hóa) nhưng chia cho `threads` luồng (0 = mọi luồng phần cứng) theo khúc `chunk` điểm, cân tải
+  // động (parallel_chunks, §14). Kết quả giống hệt contains_batch. Lô không quá một khúc chạy thẳng trên luồng gọi.
+  void contains_batch_mt(const double* lon_deg, const double* lat_deg, std::size_t n, std::uint8_t* out, unsigned threads = 0,
+                         std::size_t chunk = kParallelChunk) const;
+
+  // Như contains_batch nhưng nhận sẵn cell id của từng điểm (đo riêng phần chỉ mục, không tính encoder).
+  void contains_batch_cells(const double* lon_deg, const double* lat_deg, const CellId* cells, std::size_t n,
+                            std::uint8_t* out, QueryPath* paths = nullptr) const;
+
+  // Như contains_batch (encoder vector hóa; cells != nullptr: như contains_batch_cells) qua pipeline Staged, đồng thời cộng dồn thời
+  // gian từng tầng vào prof (§12.3). Kết quả giống hệt contains_batch. Yêu cầu layout Fast (ném std::logic_error nếu không).
+  void contains_batch_profiled(const double* lon_deg, const double* lat_deg, std::size_t n, std::uint8_t* out, StageProfile& prof,
+                               const CellId* cells = nullptr) const;
+
+  CellState state_of(CellId c) const;
+  void prefetch_cell(CellId c) const { blocks_.prefetch(codec_.key(c)); }  // chẩn đoán/đo hiệu năng
+  // Chỉ số k của ô biên trong BoundaryStore (kNoBoundary nếu c không phải ô biên). k = rank_base + popcount.
+  std::size_t boundary_index_of(CellId c) const;
+  bool boundary_box(CellId c, BBox& out) const;
+
+  // Duyệt mọi ô Cin / mọi ô biên (f(CellId[, k])), dùng để dựng baseline Juhász và kiểm thử.
+  template <class F>
+  void for_each_interior_cell(F&& f) const {
+    blocks_.for_each([&](const CellBlockTable::Entry& e) {
+      std::uint64_t bits = e.in_mask & CellBlockTable::kLocalMask;
+      while (bits != 0) {
+        f(codec_.cell(e.key, static_cast<unsigned>(__builtin_ctzll(bits))));
+        bits &= bits - 1;
+      }
+    });
+  }
+  template <class F>
+  void for_each_boundary_cell(F&& f) const {
+    blocks_.for_each([&](const CellBlockTable::Entry& e) {
+      std::uint64_t bits = e.bnd_mask;
+      while (bits != 0) {
+        const unsigned local = static_cast<unsigned>(__builtin_ctzll(bits));
+        const std::size_t k = e.rank_base + static_cast<std::size_t>(__builtin_popcountll(e.bnd_mask & ((std::uint64_t{1} << local) - 1)));
+        f(codec_.cell(e.key, local), k);
+        bits &= bits - 1;
+      }
+    });
+  }
+
+  // Duyệt các khối chữ số (f(const CellBlockTable::Entry&)) và kích thước bảng khối: dùng cho đo đạc/đối chứng.
+  template <class F>
+  void for_each_block(F&& f) const {
+    blocks_.for_each(f);
+  }
+  std::size_t block_table_bytes() const { return blocks_.bytes(); }
+  CellId block_key(CellId c) const { return codec_.key(c); }
+
+  StoreLayout layout() const { return layout_; }
+  // store(): chỉ hợp lệ khi layout() == Compact; fast_store(): chỉ hợp lệ khi layout() == Fast.
+  const BoundaryStore& store() const { return store_; }
+  const FastBoundaryStore& fast_store() const { return fast_; }
+  std::size_t boundary_count() const { return layout_ == StoreLayout::Fast ? fast_.size() : store_.size(); }
+  bool boundary_center_in(std::size_t k) const {
+    return layout_ == StoreLayout::Fast ? fast_.rec(k).center_in != 0 : store_.rec(k).center_in != 0;
+  }
+  const H3VecEncoder& encoder() const { return *enc_; }
+  const TriStateOptions& options() const { return opts_; }
+  void set_batch_mode(BatchMode m) { opts_.batch = m; }  // đổi cách xử lý lô (không cần dựng lại chỉ mục)
+  // Công tắc hướng 2 (§12.4) của bố cục Fast, đổi tại chỗ: không dựng lại, bố cục bộ nhớ giữ nguyên (đo A/B chỉ khác đường mã).
+  void set_head_path(HeadPath h) {
+    fast_.set_head_path(h);
+    opts_.fast.head = h;
+  }
+  void set_scan_kernel(s2::ScanKernel k) {
+    fast_.set_scan_kernel(k);
+    opts_.fast.scan = k;
+  }
+  // Đổi encoder (backend / cách ghép chữ số) mà không dựng lại chỉ mục: dùng cho ablation.
+  void set_encoder(EncoderBackend b, DigitAssembly d) {
+    enc_ = std::make_unique<H3VecEncoder>(res_, b, d);
+    opts_.encoder_backend = b;
+    opts_.encoder_digits = d;
+  }
+  // Rỗng nếu dựng không có retain_reference.
+  const std::vector<BoundaryCell>& boundary_cells() const { return reference_; }
+  // Dựng lại kho Compact / Fast với tùy chọn khác từ bản tham chiếu (yêu cầu retain_reference).
+  void reflatten(const BoundaryStore::Options& opt);
+  void reflatten(const FastBoundaryStore::Options& opt);
+
+  const BuildStats& stats() const { return stats_; }
+  const AcceleratedPip& exact() const { return *pip_; }
+  const Polygon& polygon() const { return *poly_; }
+  const CellBlockCodec& codec() const { return codec_; }
+  int res() const { return res_; }
+  TriStateMemory memory_report() const;
+
+ private:
+  const Polygon* poly_ = nullptr;
+  std::unique_ptr<AcceleratedPip> pip_;
+  std::unique_ptr<H3VecEncoder> enc_;
+  CellBlockCodec codec_;
+  CellBlockTable blocks_;
+  CellHash fallback_{16};
+  BoundaryStore store_;
+  FastBoundaryStore fast_;
+  std::vector<BoundaryCell> reference_;
+  BuildStats stats_;
+  TriStateOptions opts_;
+  StoreLayout layout_ = StoreLayout::Compact;
+  int res_ = 0;
+
+  // pre != nullptr: dùng cell id có sẵn thay vì encode. kProf: cộng dồn thời gian từng tầng vào *prof (chỉ khi paths == nullptr).
+  // kHead: đường của tầng C (HeadPath, §12.4; Lean chỉ khi kFast và paths == nullptr).
+  template <bool kFast, bool kProf = false, HeadPath kHead = HeadPath::Inline>
+  void batch_staged(const double* lon, const double* lat, std::size_t n, std::uint8_t* out, QueryPath* paths,
+                    bool use_vec_encoder, EncodeStats* stats, const CellId* pre, StageProfile* prof = nullptr) const;
+  void batch_simple(const double* lon, const double* lat, std::size_t n, std::uint8_t* out, QueryPath* paths,
+                    bool use_vec_encoder, EncodeStats* stats, const CellId* pre) const;
+  void dispatch_batch(const double* lon, const double* lat, std::size_t n, std::uint8_t* out, QueryPath* paths,
+                      bool use_vec_encoder, EncodeStats* stats, const CellId* pre) const;
+  BoundaryStore::Result query_boundary(std::size_t k, Point p, QueryPath* path) const {
+    return layout_ == StoreLayout::Fast ? fast_.query(k, p, path) : store_.query(k, p, path);
+  }
+};
+
+}  // namespace pip

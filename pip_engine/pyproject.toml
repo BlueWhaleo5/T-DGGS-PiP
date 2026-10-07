@@ -1,0 +1,37 @@
+# Module Python pip_engine (Pha 6). Trong WSL:
+#   source ~/pip_venv/bin/activate
+#   pip install --no-build-isolation -e .          # dùng scikit-build-core + pybind11 đã có trong venv (nhanh, không cần mạng)
+#   pip install -e ".[pipeline,app,test]"         # hoặc để pip tự lấy công cụ build + phụ thuộc tùy chọn
+# Chỉ build target _core (không GEOS, không test C++); thư mục build cố định để build lại nhanh.
+[build-system]
+requires = ["scikit-build-core>=0.10", "pybind11>=2.12"]
+build-backend = "scikit_build_core.build"
+
+[project]
+name = "pip-engine"
+version = "0.6.0"
+description = "Exact point-in-polygon joins on a Tri-State H3 index (C++20 engine, AVX2/AVX-512 kernels)"
+requires-python = ">=3.10"
+dependencies = ["numpy>=1.24"]
+
+[project.optional-dependencies]
+pipeline = ["pandas>=2.0", "pyarrow>=14", "prometheus-client>=0.20", "pyshp>=2.3"]
+app = ["streamlit>=1.35", "pydeck>=0.9", "pandas>=2.0", "pyshp>=2.3", "plotly>=5.20", "shapely>=2.0", "duckdb>=1.1"]
+test = ["pytest>=8", "shapely>=2.0"]
+
+[tool.scikit-build]
+minimum-version = "build-system.requires"
+cmake.version = ">=3.25"
+cmake.build-type = "Release"
+build-dir = "build/py/{wheel_tag}"
+build.targets = ["_core"]
+install.components = ["python"]
+wheel.packages = ["python/pip_engine"]
+
+[tool.scikit-build.cmake.define]
+PIP_BUILD_PYTHON = "ON"
+PIP_BUILD_TESTS = "OFF"
+PIP_WITH_GEOS = "OFF"
+
+[tool.pytest.ini_options]
+testpaths = ["tests/python"]

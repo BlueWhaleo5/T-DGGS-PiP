@@ -1,0 +1,1694 @@
+# Đặc tả Pha 0 — Tri-State DGGS PiP Join (H3)
+
+Tài liệu này chốt các điểm bài báo còn thiếu/sai. Mọi thứ ở đây có test tương ứng trong `tests/`. Kế hoạch tổng: `../../docs/implementation suggest.md`.
+
+> **Về đường dẫn `docs/results/…` (2026-10-07).** `docs/results/` chỉ còn kết quả cuối (`benchmark/`). Mọi tệp kết quả khác nêu trong
+> tài liệu này (Pha 2–6, A/B §12–§14, AVX-512 AWS, `archive/`) được nén nguyên vẹn vào `docs/results/history.zip`, giữ **đúng đường dẫn
+> tương đối**. Muốn xem lại: giải nén tại `docs/results/` (vd. `unzip history.zip 'opt2_ab/*'`). Các script cũ ghi ra các đường dẫn đó
+> vẫn chạy bình thường (tự tạo lại thư mục).
+
+## 1. Ngữ nghĩa
+
+- Hình học: **phẳng trong (lon, lat) độ**; x = lon, y = lat. Đa giác chứa antimeridian/cực phải được tách trước.
+- Đa giác = tập vòng, quy tắc **chẵn-lẻ** trên mọi vòng (lỗ, multipolygon tự nhiên). Vòng đóng ngầm.
+- **Boundary-inclusive:** điểm nằm trên cạnh hoặc đỉnh ⇒ inside.
+- **Ground truth** (`point_in_polygon_exact`): tia +y; cạnh có đầu trái (x0,y0), đầu phải (x1,y1), x0<x1 được tính khi
+  `x0 ≤ px < x1` **và** `orient2d(đầu trái, đầu phải, p) < 0` (p nằm dưới cạnh). Quy tắc nửa mở xử lý đỉnh và cạnh đứng. `orient2d` là dấu **chính xác** (bộ lọc dấu phẩy động + số học khai triển Shewchuk), không phụ thuộc FMA phần cứng.
+- Cần build với `-ffp-contract=off` (đã đặt trong CMake) để a·b+c không bị gộp thành FMA.
+
+Kiểm chứng: `test_exact_predicates` (so với số nguyên 128-bit trên 300k bộ ba, gồm gần-thẳng-hàng và thẳng-hàng tuyệt đối), `test_ground_truth` (so với crossing-number số nguyên độc lập trên 4000 đa giác ngẫu nhiên × lưới đầy đủ), `tools/validate_ground_truth.py` (so với shapely/GEOS `covers`, 1M điểm gồm điểm bám biên: **0 khác biệt**).
+
+## 2. Quyết định tại ô biên: `BBoxEdgeSet` (thay cho "clip cạnh + top_state")
+
+Bài báo chỉ đếm giao cắt với cạnh *trong ô*, bỏ sót các cạnh nằm trên ô. Hai phương án đã cân nhắc và bị loại:
+- Clip cạnh theo bbox: tạo đầu mút mới có sai số làm tròn ⇒ mất tính exact.
+- `top_state` tính từ hoành độ giao cắt cạnh trên bbox: các hoành độ này là số làm tròn ⇒ cùng vấn đề.
+
+**Phương án chọn (chứng minh ngắn).** Cho hộp B=[xmin,xmax]×[ymin,ymax] (bbox của ô, đã nới δ, xem §4) và p∈B. Tổng parity của tia +y là parity số cạnh e thỏa `x0 ≤ px < x1` và p dưới e. Chia cạnh theo **bbox của cạnh**:
+
+1. *Trong danh sách* — bbox cạnh giao B: lưu **nguyên tọa độ gốc**, kiểm tra đầy đủ bằng `orient2d` chính xác (không clip ⇒ không làm tròn).
+2. *Ngoài danh sách* — bbox cạnh rời B. Với px∈[xmin,xmax], cạnh phải nằm hẳn **trên** B (`ey_min > ymax`; luôn tính vì y_e > ymax ≥ py) hoặc hẳn **dưới** B (`ey_max < ymin`; không bao giờ tính vì y_e < ymin ≤ py), hoặc ngoài cột x (không tính).
+3. Với cạnh hẳn trên B, đóng góp tại px là `[x0 ≤ px ∧ px < x1] = [x0 ≤ px] ⊕ [x1 ≤ px]` (vì x0<x1). Do đó tổng đóng góp của mọi cạnh loại 2 là hàm bậc thang:
+   `U(px) = u0 ⊕ parity(#{b ∈ breakpoints : b ≤ px})`,
+   với `u0` = parity tại px = xmin và `breakpoints` = các x0, x1 ∈ (xmin, xmax] của cạnh hẳn trên B. Mọi giá trị là **tọa độ đỉnh gốc**, không có số làm tròn.
+
+Kết quả: `contains(p) = on_boundary(p) ∨ (U(px) ⊕ parity(cạnh trong danh sách))` và bằng đúng ground truth. Điểm kiểm: `test_bbox_edge_set` (3000 đa giác số nguyên ngẫu nhiên × lưới bước 0.5 phủ cả biên hộp ⇒ >100k điểm, mọi ca hòa; và đa giác hình sao 2000 đỉnh với hộp ngẫu nhiên quanh điểm bám biên).
+
+Hệ quả cho SIMD (Pha 4): Stage 2 gồm (a) kernel slab 8 cạnh/khối trên danh sách cạnh như bài báo, và (b) đếm `breakpoints ≤ px` (`cmp_le` + `popcnt`) cùng XOR với `u0`. Lane có `|y_eval − py| ≤ tol` rơi về `orient2d` chính xác.
+
+### 2.4 Độ phình của breakpoints — đã giải quyết (Pha 1)
+
+**Cận chứng minh được: sau triệt tiêu theo cặp, `#breakpoints ≤ 2K`** (K = số cạnh trong danh sách của ô).
+Lý do: mỗi đỉnh V của vòng, có hoành độ v ∈ (xmin, xmax], đóng góp một toggle tại v cho *mỗi* cạnh "hẳn phía trên" không đứng liền kề V. Nếu cả hai cạnh kề V đều hẳn-phía-trên (đi tiếp đơn điệu hoặc quay đầu tại cực trị x), hai toggle cùng giá trị v tự hủy. Cạnh đứng không tạo toggle nhưng mang cùng x sang đỉnh kế tiếp nên chuỗi vẫn tự hủy. Một toggle chỉ sống sót tại đỉnh mà cạnh kia thuộc *danh sách* (đường biên đi xuống vào hộp); cạnh kia không thể là "hẳn phía dưới" (đỉnh chung không thể vừa y > ymax vừa y < ymin) và không thể bị loại vì lệch dải x (vì v ∈ (xmin,xmax]). Mỗi cạnh trong danh sách có 2 đầu mút ⇒ tối đa 2K toggle sống sót. Vòng nằm trọn phía trên hộp triệt tiêu hoàn toàn.
+
+Hệ quả: độ phức tạp của phần đa giác nằm phía trên ô **không** ảnh hưởng đến bộ nhớ hay thời gian của ô. Kiểm chứng:
+- Test tính chất `B ≤ 2K` trên 3000 đa giác số nguyên toàn ca hòa và 3000 hộp quanh điểm bám biên của đa giác 2000 đỉnh.
+- Test đối kháng `AdversarialCombStaysBounded`: lược 3000 răng làm phình **11,998** breakpoint thô, sau triệt tiêu còn **0**.
+- Dữ liệu thật Natural Earth 10m (xem bảng dưới): breakpoint thô trung bình lên tới 143/ô (Canada, res 6), tối đa 627; sau triệt tiêu trung bình ≤ 0.58, tối đa 5; **0% ô có > 8 breakpoint**.
+
+| Đa giác | Đỉnh | res | Ô biên | K trung bình | BP thô TB (max) | BP sau TB (max) | Giảm | BP / bộ nhớ ô biên |
+|---|---|---|---|---|---|---|---|---|
+| VNM | 4,141 | 7 | 5,453 | 2.33 | 23.8 (150) | 0.40 (3) | 98.3% | 1.0% |
+| VNM | 4,141 | 9 | 42,434 | 1.24 | 3.6 (36) | 0.13 (3) | 96.4% | 0.3% |
+| NOR | 15,697 | 7 | 20,796 | 2.34 | 43.8 (287) | 0.44 (3) | 99.0% | 1.1% |
+| NOR | 15,697 | 9 | 161,568 | 1.22 | 6.5 (82) | 0.16 (2) | 97.6% | 0.4% |
+| IDN | 19,301 | 8 | 92,601 | 1.34 | 5.5 (51) | 0.19 (3) | 96.5% | 0.5% |
+| CHL | 17,034 | 8 | 67,358 | 1.44 | 35.5 (189) | 0.27 (3) | 99.2% | 0.7% |
+| CAN | 67,781 | 6 | 26,822 | 5.03 | 142.8 (627) | 0.58 (5) | 99.6% | 1.2% |
+| CAN | 67,781 | 8 | 240,664 | 1.50 | 21.4 (129) | 0.27 (3) | 98.8% | 0.7% |
+| RUS | 36,542 | 6 | 20,365 | 3.81 | — | 0.49 (4) | 98.9% | — |
+| USA | 35,637 | 6 | 15,212 | 4.81 | — | 0.58 (5) | 98.9% | — |
+
+**Nơi bộ nhớ thật sự nằm** (không phải breakpoints): (1) **bảng băm ô Cin** — Canada res 8 có 12.6M ô Cin, 403 MB, gấp ~5× toàn bộ cạnh ô biên (77 MB); (2) **nhân bản cạnh** — mỗi cạnh gốc xuất hiện trong 2–12.7 ô (tăng theo res; ở res 9, 12.6×). Hai điểm này mới là câu trả lời cho RQ3 và là hướng tối ưu (xem §5).
+
+## 3. Stage 1 (mặt nạ 64-bit)
+
+Lưới con 8×8 áp lên **bbox của ô** (không phải lên hexagon):
+`u=⌊8(px−xmin)/(xmax−xmin)⌋`, `v=⌊8(py−ymin)/(ymax−ymin)⌋` (kẹp [0,7]), `idx=(v<<3)|u`.
+`M_in`/`M_out`: hình chữ nhật con nằm hoàn toàn trong/ngoài đa giác (kiểm chính xác). Đúng với mọi điểm được gán vào ô vì không phụ thuộc hình dạng hexagon. Tỉ lệ 88–92% là giả thuyết cần đo.
+
+**Đã đo (Pha 1):** trên điểm phân bố đều trong MBR, Stage 1 phân định **83.9–89.5%** số điểm rơi vào ô biên (VNM 86–87%, NOR 87–90%, IDN 86%, CHL 89%, CAN 84–86%) — khá sát tuyên bố 88–92% của bài. Trên điểm *bám biên* (lệch ≤ 0.1° tới 1e-14°), chỉ còn **5.6–7.5%** vì chúng cố ý rơi vào tiểu ô bị biên chạm: con số của bài chỉ đúng với phân bố điểm đều. Tiểu ô được nới một biên an toàn m = max(1e-9·cạnh hộp, 1e-12) về phía tiểu ô láng giềng (không nới ra ngoài hộp) để chịu sai số làm tròn của chỉ số u,v.
+
+## 4. δ — chênh lệch ô H3 (geodesic) và đa giác phẳng
+
+Cạnh ô H3 là cung tròn lớn; Build coi ô là đa giác phẳng nối các đỉnh. Cần δ(res) để phân loại bảo thủ: `Cin` chỉ khi hexagon **nới δ** nằm hoàn toàn trong đa giác; `Cout` chỉ khi hexagon nới δ không giao; còn lại `Cbound`. `estimate_delta_deg` (đã có) đo trên ô ngẫu nhiên, nhân hệ số an toàn 2:
+
+| res | δ (độ) | ≈ mét |
+|---|---|---|
+| 6 | 4.4e-4 | 49.5 |
+| 7 | 6.5e-5 | 7.2 |
+| 8 | 9.1e-6 | 1.0 |
+| 9 | 1.3e-6 | 0.15 |
+| 10 | 1.8e-7 | 0.021 |
+
+Giới hạn đã biết: lấy mẫu ngẫu nhiên ít chạm ô cắt cạnh khối nhị thập diện (cạnh ô có đỉnh phụ) và ô ngũ giác, ô gần cực. Kiểm chứng cuối cùng ở Pha 1: phân loại Tri-State so với `latLngToCell` của libh3 trên hàng triệu điểm (mọi điểm thuộc ô `Cin` phải inside, `Cout` phải outside theo ground truth).
+
+## 5. Còn mở cho các pha sau
+
+- ~~Rasterization bảo toàn và gán nhãn thành phần liên thông (Pha 1)~~ — đã làm; xem `TriStateIndex::build`.
+- ~~Giảm bảng băm Cin~~ — đã làm bằng bảng khối chữ số (§7.4, 14–26×); nhân bản cạnh 5–12× là vốn có (§7.7).
+- ~~Encoder vector hóa: đa thức bậc 13, guard band, fallback libh3 (Pha 2)~~ — đã làm; xem §6.
+- ~~Vector hóa vòng lặp chữ số H3 theo nhiều điểm~~ — đã làm (§8.1): ~1 ns/cấp/điểm thay vì ~8; kernel mặt/gather chưa tối ưu thêm (front end 34 ns/điểm là điểm nghẽn còn lại).
+- ~~Rank/Select + SoA pad (Pha 3)~~ — đã làm; xem §7.
+- ~~SIMD AVX2/AVX-512 cho Stage 2 trên SoA, nhúng ≤ 2 cạnh vào bản ghi ô, pipeline prefetch (Pha 4)~~ — đã làm (§8.2–8.5); AVX-512 chỉ kiểm đúng bằng SDE.
+- ~~Đo AVX-512 trên máy Intel thật (Pha 5b); benchmark RQ1–RQ4 đầy đủ gồm R-tree/GEOS (Pha 5)~~ — đã làm (§9, §10); còn lại: đa luồng.
+
+## 6. Encoder H3 vector hóa (Pha 2)
+
+Mã: `include/pip/dggs/h3_encoder{,_kernel,_testing}.hpp`, `src/h3_encoder{,_avx2}.cpp`, `include/pip/core/simd_{scalar,avx2}.hpp`. Hằng số sinh tự động bởi `tools/gen_poly_coeffs.py` (Chebyshev) và `tools/gen_h3_tables.py` (bảng mặt, đọc thẳng từ `faceijk.c` của libh3). **Kết quả luôn trùng `latLngToCell` của libh3 từng bit**; mỗi điểm hoặc được kernel quyết định chắc chắn, hoặc được giao cho libh3.
+
+### 6.1 Rút gọn toán học: bỏ acos / atan2 / tan
+libh3 tính: mặt gần nhất `f` (20 khoảng cách), `r = acos(1 − sqd/2)`, `θ = α' − atan2(cos φ₂ sin Δλ, …)`, `R = tan r / U · √7^res`, `x = R cos θ`, `y = R sin θ`. Với `v = (cos φ cos λ, cos φ sin λ, sin φ)`, `d = v·c_f`, `h = sin r` và `A = atan2(v·e_f, v·n_f)` (bắc `n_f`, đông `e_f` tại tâm mặt), ta có `cos A = (v·n)/h`, `sin A = (v·e)/h`, `tan r = h/d`, nên
+
+```
+x = S_res · (v·P_f) / (v·c_f)        P_f = cos α' · n_f + sin α' · e_f
+y = S_res · (v·Q_f) / (v·c_f)        Q_f = sin α' · n_f − cos α' · e_f      (α' = α_f, hoặc α_f − AP7 khi res lẻ)
+S_res = √7^res / RES0_U_GNOMONIC
+```
+Chỉ còn lượng giác ở bước `v` (sin/cos của φ và λ) → Cody-Waite + đa thức Chebyshev. `P_f, Q_f` sinh bằng mpmath (60 chữ số) từ bảng của libh3; kiểm tra `|c·P|, |c·Q|, |P·Q| ≤ 1.1e-16`. Sau đó làm tròn về tâm lục giác bằng tọa độ lập phương (không rẽ nhánh) và tính khoảng cách tới biên lục giác `(1 − max|uᵢ|)/2` với `u₁ = Δq−Δr, u₂ = Δr−Δs, u₃ = Δs−Δq`.
+
+### 6.2 sin/cos: Cody-Waite + Chebyshev
+`x = k·π/2 + r`, `k = round(2x/π)`, `r = x − k·Hi − k·Mid − k·Lo` (ba hằng số double của π/2, dùng FMA; sai số biểu diễn 5.6e-50), `t = r²`, `sin r = r + r·t·P(t)`, `cos r = 1 − t/2 + t²·P(t)`, rồi quay về góc phần tư `k mod 4` bằng blend (không rẽ nhánh). Sai số cắt cụt trên |r| ≤ 0.79 theo số hệ số của P(t) (đo bằng mpmath với hệ số đã làm tròn về double):
+
+| bậc theo r | sin | cos |
+|---|---|---|
+| 7 (**bài báo**) | 1.0e-8 | 8.1e-10 (bậc 8) |
+| 9 / 10 | 1.4e-11 | 9.5e-13 |
+| 11 / 12 | 1.4e-14 | 8.2e-16 |
+| **13 / 14 (dùng)** | **1.5e-17** | **9.3e-19** |
+
+Sàn thực tế 4.5e-18 là do làm tròn hệ số về double. Đo thực trên 3,000,452 góc (gồm sát bội π/2, ±π/4, giá trị rất nhỏ) so với `sinl/cosl`: **max |lỗi| = 1.698e-16 = 1.53 u**; backend scalar và AVX2 **giống nhau từng bit**.
+
+### 6.3 Biên bảo vệ (guard band) — tại sao kết quả luôn trùng libh3
+Điểm có hex2d cách biên ô hex nhỏ hơn `ε` bị đánh cờ và giao cho libh3, với
+`ε = u·S·(Ka + Kb / sin r)`, `u = 2⁻⁵³`, `Ka = 256`, `Kb = 16`, `S = S_res`.
+- **Ka** phủ sai số của hai bên: đa thức, tích vô hướng, `√7` nhân lặp `res` lần của libh3, làm tròn trong `_hex2dToCoordIJK` (dùng `long double` ở vài chỗ).
+- **Kb/sin r** phủ việc libh3 tính `r = acos(1 − sqd/2)`: `1 − sqd/2` làm tròn về 1.0 nên sai số tuyệt đối của r là `~u/sin r` (gần tâm mặt libh3 còn trả (0,0) khi r < 1e-16 hoặc r lượng tử theo bước 1.5e-8 rad). Kernel của ta không bị khuếch đại này.
+- Hai mặt có `v·c` chênh nhau < 1e-12 coi là hòa → libh3. Góc ngoài |8| rad hoặc không hữu hạn → libh3.
+
+**Đo thực tế biên an toàn** (so `hex2d` của ta với `_geoToHex2d` của libh3, 1.9M điểm mỗi res ∈ {0,1,2,5,6,8,9,12,14,15}, có 40% quanh tâm mặt tới 1e-13 rad):
+
+| vùng | max lệch / ε | an toàn |
+|---|---|---|
+| gần tâm mặt (cơ chế Kb) | 0.0625 | **16×** (đúng bằng Kb: lệch tối đa = 1 u của acos) |
+| xa tâm mặt (cơ chế Ka) | 0.032–0.041 | **25–31×** (lệch ≈ 8–10 u·S) |
+| mọi điểm khác mặt libh3 | — | 0 điểm mà không bị cờ "hòa mặt" |
+
+**Tỉ lệ fallback** (20M điểm đều trên cầu, chỉ front end): **0** từ res 0 đến 11; res 12: 5e-8, res 13: 1e-7, res 14: 3e-7, res 15: 7e-7 — tăng theo `S_res` (×√7 mỗi cấp) đúng mô hình.
+
+### 6.4 Ghép chữ số bằng số nguyên thuần
+Sau khi có (mặt, i, j, k), `_faceIjkToH3` của libh3 dựng chữ số từng cấp bằng `lroundl((3i−j)/7.0L)` rồi chuẩn hóa nhiều nhánh: **đây là 55–72% thời gian `latLngToCell`** (bài báo không nhắc tới). Bản viết lại (`fast_face_ijk_to_h3`) dùng:
+- `lround(x/7.0)` = `floor((x+3)/7)` cho x nguyên (x/7 không bao giờ rơi đúng .5 vì 7 lẻ → không cần quy tắc làm tròn nửa);
+- chuẩn hóa ijk = trừ min(i,j,k) (mỗi bước chuẩn hóa của libh3 là dịch cả ba thành phần); chữ số = `4i + 2j + k` của vector đơn vị;
+- xoay ô gốc bằng bảng tra 9 bit (3 chữ số) × 6; **ô gốc ngũ giác dùng nguyên các hàm xoay của libh3** (`_h3RotatePent60ccw`, …) để giữ đúng ngữ nghĩa "k-axes bị xóa".
+Kiểm chứng: **6,048,000** phép ghép (điểm ngẫu nhiên, quanh 12 ô ngũ giác, quanh tâm mặt, đầu vào tổng hợp cả ngoài miền) giống hệt `_faceIjkToH3`.
+
+### 6.5 Kết quả hiệu năng (AMD Ryzen 5 PRO 7530U, WSL2, g++-13 -O3, 2M điểm, tốt nhất của 2 lượt)
+Điểm phân bố đều trên cầu (`docs/results/phase2_encoder.csv`, `…_report.txt`); mọi dòng **0 điểm lệch libh3**.
+
+| res | libh3 toàn bộ | libh3 lượng giác+chiếu | kernel AVX2 của ta | ×  | libh3 ghép chữ số | ghép số nhanh | ×  | **encode toàn bộ (AVX2 + số nhanh)** | **tăng tốc** |
+|---|---|---|---|---|---|---|---|---|---|
+| 3  | 515 ns | 291 ns | 16.4 ns | 17.8× | 204 ns | 35.6 ns | 5.7× | **54.8 ns (18.3 Mpts/s)** | **9.4×** |
+| 6  | 729 ns | 295 ns | 16.9 ns | 17.5× | 407 ns | 59.8 ns | 6.8× | **80.5 ns (12.4 Mpts/s)** | **9.1×** |
+| 9  | 948 ns | 325 ns | 16.1 ns | 20.1× | 620 ns | 85.9 ns | 7.2× | **112 ns (8.9 Mpts/s)** | **8.4×** |
+| 12 | 1163 ns | 335 ns | 16.2 ns | 20.7× | 792 ns | 110 ns | 7.2× | **134 ns (7.5 Mpts/s)** | **8.7×** |
+| 15 | 1382 ns | 351 ns | 16.6 ns | 21.2× | 994 ns | 138 ns | 7.2× | **161 ns (6.2 Mpts/s)** | **8.6×** |
+
+- Chỉ thay lượng giác (giữ chữ số libh3): tăng tốc toàn bộ chỉ **1.4–2.3×** — bằng chứng nút thắt thật là ghép chữ số.
+- Điểm trong hộp Việt Nam (cùng mặt, ít sai nhánh): 7.2–8.4×. Backend scalar + số nhanh: 1.6–3.5× (std::fma mềm khi không có -mfma; chỉ là đường dự phòng).
+- **Tuyên bố "gấp 4–6× so với libm" của bài báo** chỉ liên quan phần lượng giác; ở đây phần đó nhanh **12–21×** (AVX2, 4 lane), nhưng nếu không viết lại phần ghép chữ số thì lợi ích toàn bộ chỉ 1.4–2.3×.
+- Còn lại sau tối ưu: chữ số 70–85% thời gian encode (≈8 ns/cấp, chuỗi phụ thuộc theo cấp) → vector hóa theo nhiều điểm là việc của Pha 4.
+
+**Đầu-cuối trên đa giác Natural Earth** (`phase1_report`, theo lô, 1M điểm đều trong MBR; kết quả của hai encoder lệch 0):
+
+| đa giác | res | Tri-State libh3 → vec | tăng tốc | Juhász libh3 → vec | tăng tốc |
+|---|---|---|---|---|---|
+| VNM | 9 | 1.01 → 4.33 Mpts/s | 4.3× | 1.06 → 5.01 | 4.7× |
+| NOR | 9 | 1.00 → 4.68 | 4.7× | 1.00 → 4.80 | 4.8× |
+| IDN | 8 | 1.11 → 5.23 | 4.7× | 1.14 → 5.84 | 5.1× |
+
+Trên điểm bám biên Tri-State chỉ đạt 1.5–2.2 Mpts/s vì 88–93% điểm phải qua Stage 2 (hình học chính xác) — chi phí đã chuyển từ encoder sang Stage 2.
+
+### 6.6 Đính chính so với bài báo (mục 4)
+| Bài báo | Thực tế |
+|---|---|
+| sin bậc 7 đạt sai số < 1e-11 | bậc 7 chỉ đạt **1.0e-8**; cần bậc 13 (sin) / 14 (cos) để ≤ 1.5e-17 |
+| thu hẹp `k = round(4θ/π)`, `r ∈ [−π/4, π/4]` | với `k·π/4` thì |r| ≤ π/8; ta dùng phần tư `k·π/2` (|r| ≤ π/4) cho gọn |
+| ô H3 res 15 cách nhau ≈ 1e-6 rad | 0.5 m ≈ 8e-8 rad |
+| `_mm512_reduce_max_pd` + blend chọn mặt | dùng vòng 20 mặt với max/blend và theo dõi mặt thứ hai để phát hiện hòa |
+| tăng tốc 4–6× nhờ bỏ libm | phần lượng giác 12–21×, nhưng bỏ sót chi phí ghép chữ số (55–72% libh3) |
+
+## 7. Chỉ mục phẳng: Rank/Select, SoA, bảng khối chữ số (Pha 3)
+
+Mã: `include/pip/index/{succinct_bitvec,boundary_store,flat_soa,cell_block_table,boundary_cell}.hpp`, `src/{succinct_bitvec,boundary_store}.cpp`, `include/pip/dggs/{tri_state_grid,query_types}.hpp`. Công cụ đo: `tools/phase3_report.cpp`; số liệu thô: `docs/results/phase3_flat_index*.{csv,txt}`. **Kết quả join không đổi** (ô Cin/Cbound giữ nguyên tuyệt đối so với Pha 1, 0 điểm lệch ground truth ở mọi bố cục).
+
+### 7.1 Bitvector Rank/Select (`SuccinctBitVector`)
+- **Rank1**: thư mục hai cấp kiểu Jacobson: u32 cộng dồn mỗi siêu khối 8192 bit + u16 tương đối mỗi khối 1024 bit (1.95% độ dài), rồi popcount tối đa 16 từ. O(1).
+- **Select1**: mẫu mỗi 2048 bit 1 (u32 chỉ số khối, ≤ 1.56%) + tìm nhị phân trên các khối giữa hai mẫu + chọn bit trong từ (`pdep` khi có BMI2, nếu không SWAR + bảng tra, không rẽ nhánh). **Jacobson chỉ cho Rank; Select O(1) thật sự cần cấu trúc riêng** (Clark/Vigna). Bản này là O(log số khối giữa hai mẫu) — thực tế ≤ 3–4 bước khi mật độ bit 1 không quá thưa — nên "Select O(1)" trong bài báo chỉ đúng theo nghĩa đó.
+- **Phụ trợ đo thực**: 2.1% (mật độ bit 1 = 0.11), 2.4%, 2.7%, 3.5% (toàn bit 1) độ dài trong test; **2.5–3.0%** trên chỉ mục thật (Natural Earth) — dưới ngưỡng 5% (o(L) ≤ 0.05L) của bài.
+- Kiểm chứng: 957,763 phép chọn bit trong từ (portable = BMI2 = ngây thơ); rank1 cho **mọi** i và select1 cho **mọi** k trên 16 độ dài × 7 mật độ (kể cả biên 0, 63..65, 1023..1025, 8191..8193); vùng thưa xen cụm; tổng tiền tố khớp giữa hai sơ đồ (`RunOffsets`).
+
+### 7.2 Dòng bit Euler B và offset
+Mỗi ô biên k có `P_k` khe cạnh (sau đệm). `B = 1 0^{P_0} 1 0^{P_1} … 1 0^{P_{n-1}} 1`, nên `offset(k) = select1(B, k) − k = P_0 + … + P_{k−1}` trỏ thẳng vào mảng SoA. Cùng cách cho mảng breakpoints. Chỉ tốn **một** phép select mỗi truy vấn Stage 2 (số cạnh thật K nằm trong bản ghi ô, và breakpoints chỉ tra khi `n_bp > 0`, ~85% ô không có). Biến thể `RunOffsets::Scheme::Csr` (mảng u32) dùng để so sánh.
+
+### 7.3 Kho phẳng `BoundaryStore`
+- `BoundaryRec` **64 byte** (một dòng cache) cho mỗi ô: hộp (4 double), mặt nạ Stage 1 (2×u64), K, số breakpoint, u0, center_in.
+- **SoA 5 mảng căn 64 byte**: `X0, Y0, X1, Y1, M`. Năm mảng của bài báo là `X0, Y0, Xstart, Xend, M` với `Xstart ≡ X0` (đầu trái) — mảng thừa này được thay bằng `Y1` vì vị từ chính xác phải dùng **đúng** tọa độ gốc đầu mút phải (`y0 + m·(x1−x0)` bị làm tròn nên không thay được). Vẫn 5 double = **40 byte/cạnh** (không phải 32 byte như Định lý 2 của bài).
+- Khe đệm (khi `slot_pad > 1`) có sentinel `x0 = +∞, x1 = −∞` để mặt nạ hợp lệ `x0 ≤ px < x1` luôn sai; mỗi ô bắt đầu ở khe bội của `slot_pad` (căn 64 byte khi `slot_pad = 8`).
+- Không còn con trỏ: bản cũ mỗi ô có hai `std::vector` (con trỏ heap, +16 byte quản lý mỗi khối cấp phát).
+- **Danh sách cạnh của ô** nay là các cạnh **giao đoạn–hộp chính xác** (trước: bbox cạnh giao hộp). Cạnh không chạm hộp nằm hẳn trên hoặc hẳn dưới hộp trong dải x (đoạn thẳng liên thông tránh hộp lồi nên không đổi phía; phía xác định bằng một `orient2d` với điểm `(max(x0, xmin), ymax)`), nên chứng minh ở §2 và cận `B ≤ 2K` vẫn đúng. Hiệu quả: tổng danh sách giảm **1.5–7%** trên dữ liệu thật (cạnh ngắn hơn ô nên ít khác biệt), nhưng 2.4× trên test tổng hợp có hộp lớn.
+
+### 7.4 Bảng khối chữ số (thay bảng băm từng ô)
+Id H3 gồm các chữ số 3 bit (0..6). Hai chữ số cuối xác định một ô trong khối 7×7 = 49 ô cùng "ông" ở res−2. Một bản ghi 32 byte cho cả khối: `key` (id bỏ hai chữ số cuối), `in_mask` (49 bit Cin; bit 63 = khối có ô Fallback), `bnd_mask` (49 bit ô biên), `rank_base` (số ô biên ở các khối trước theo thứ tự id).
+- **Một lần tra bảng** cho cả trạng thái lẫn chỉ số ô biên: `k = rank_base + popcount(bnd_mask & ((1 << i) − 1))` (Rank trên mặt nạ). Sắp xếp id tăng dần ⇒ các ô cùng khối liền nhau và theo thứ tự ô con ⇒ k đúng thứ tự.
+- Vùng trong gần như đặc (**41–47 ô Cin mỗi khối**) nên tốn **~1.3 byte/ô Cin** (bản ghi 32 byte / tải 0.55 / ~46 ô mỗi khối) thay vì ~32 byte/ô (bảng băm 12 byte/ô, tải ≤ 0.7, kích thước lũy thừa của hai ⇒ tải thực chỉ ~38%; Canada 12.6M ô → 402.65 MB, nay 15.80 MB). Bảng dùng địa chỉ mở, `fastrange` (dung lượng bất kỳ) và `compact()` về tải ~0.55 sau khi dựng.
+- Dựng nhanh hơn: ghi thẳng vào bảng khối (vừa là tập "đã thăm"), bỏ cấp phát `std::vector` mỗi lần gọi `gridDisk` (12.6 triệu lần với Canada). **Thời gian dựng giảm 2.8–4.5×** (số liệu Pha 1 và Pha 3 đo ở hai phiên khác nhau): Canada res 8 36.8 s → 8.2 s; NOR 9 14.5 → 4.2 s; IDN 8 7.5 → 2.0 s; VNM 9 6.1 → 1.6 s; CHL 8 5.0 → 1.6 s; RUS 6 2.1 → 0.7 s; USA 6 1.6 → 0.6 s.
+- `contains_batch` prefetch bảng khối trước 12 điểm.
+
+### 7.5 Kết quả: bộ nhớ (MB), res như cột "res"
+"Pha 2" là ước lượng từ chính dữ liệu này (bảng băm 12 byte/ô, tải ≤ 0.7, lũy thừa 2; ô biên AoS với vector heap, danh sách cạnh đã tính theo điều kiện mới).
+
+| đa giác | res | Pha 2 | **Pha 3 (succinct, pad 1)** | giảm | pad 8 (khối SIMD) | bảng băm → bảng khối |
+|---|---|---|---|---|---|---|
+| VNM | 9 | 58.13 | **8.19** | 7.1× | 19.86 | 50.33 → 3.46 (14.5×) |
+| NOR | 9 | 130.46 | **24.42** | 5.3× | 68.85 | 100.66 → 6.40 (15.7×) |
+| IDN | 8 | 67.95 | **14.12** | 4.8× | 39.00 | 50.33 → 3.18 (15.8×) |
+| CHL | 8 | 38.26 | **9.66** | 4.0× | 27.56 | 25.17 → 1.47 (17.1×) |
+| USA | 6 | 10.96 | **4.28** | 2.6× | 6.99 | 6.29 → 0.34 (18.5×) |
+| RUS | 6 | 18.17 | **5.05** | 3.6× | 8.95 | 12.58 → 0.60 (21.0×) |
+| CAN | 8 | 449.66 | **45.43** | **9.9×** | 109.01 | 402.65 → 15.80 (25.5×) |
+
+Thành phần của bố cục succinct/pad 1: bảng khối 8–42%, bản ghi ô 23–45%, mảng cạnh 24–67%, breakpoints ≤ 1.5%, **offset Rank/Select chỉ 0.22–0.33%**. Offset Rank/Select nhỏ hơn CSR 17× (Canada 0.11 MB so với 1.93 MB; ~3.8 bit/ô so với 64 bit/ô) nhưng đó chỉ là ~4% tổng bộ nhớ.
+
+### 7.6 Kết quả: thông lượng (Mpts/s, 1M điểm, AVX2, một luồng)
+Đầu-cuối = encoder vector hóa + chỉ mục; chỉ-mục = cell id tính sẵn. Điểm đều trong MBR / điểm bám biên (88–93% qua Stage 2).
+
+| đa giác | đều, đầu-cuối | đều, chỉ-mục | bám biên, đầu-cuối: succinct / CSR | bám biên, chỉ-mục: succinct / CSR |
+|---|---|---|---|---|
+| VNM 9 | 7.72 | 37.6 | 4.01 / 5.40 | 9.5 / 12.9 |
+| NOR 9 | 7.04 | 40.9 | 2.64 / 3.09 | 5.5 / 4.7 |
+| IDN 8 | 8.37 | 37.7 | 3.68 / 3.48 | 5.6 / 9.6 |
+| CHL 8 | 8.63 | 42.6 | 4.51 / 4.67 | 8.1 / 9.1 |
+| USA 6 | 9.90 | 50.5 | 3.99 / 5.13 | 5.8 / 8.7 |
+| RUS 6 | 9.17 | 42.2 | 4.43 / 4.98 | 5.9 / 9.2 |
+| CAN 8 | 7.14 | 18.2 | 2.75 / 3.13 | 3.3 / 4.4 |
+
+So với Pha 2 (cùng đa giác/res, đã có encoder vector hóa): điểm đều 4.3–5.2 → **7.0–8.4 Mpts/s (1.5–1.8×)**, điểm bám biên 1.5–2.2 → **2.6–4.5 (1.7–2.0×)**: bảng nhỏ hơn 14–25 lần, ít lần trượt cache hơn và có prefetch.
+
+- **Succinct vs CSR**: trên workload nặng Stage 2, phần chỉ-mục của CSR nhanh hơn 12–72% ở 6/7 đa giác (select thêm vài chục phép tính và 2–3 dòng cache so với một lần đọc mảng; NOR ngược lại +17% cho succinct, nhiều khả năng là nhiễu đo) trong khi succinct tiết kiệm bộ nhớ chỉ ~4%. Trên điểm đều (ít điểm vào Stage 2) hai sơ đồ như nhau.
+- **Đệm 8 khe** làm mảng cạnh phình 2–5.7× (Canada 13.6 → 77.0 MB) vì K trung bình chỉ 1.2–1.5 (hầu hết ô có 1–2 cạnh) và chậm hơn đến ~40% ở phần chỉ-mục trên điểm bám biên ở 5/7 đa giác (mỗi ô trải trên nhiều dòng cache hơn; hai đa giác không khác biệt). Mặc định dùng `slot_pad = 1` (khe liền); khối 8 khe chỉ có ý nghĩa nếu kernel SIMD (Pha 4) cần tải không mặt nạ.
+
+### 7.7 Đính chính / điều rút ra so với bài báo
+| Bài báo | Thực tế đo |
+|---|---|
+| Jacobson cho Rank/Select O(1), o(L) ≤ 0.05L | Jacobson chỉ cho Rank; Select cần mẫu riêng (O(log khoảng cách mẫu) ở đây). Tổng phụ trợ 2.1–3.5% (< 5%) |
+| SoA 32L byte không con trỏ | 40 byte/cạnh (cần Y1 chính xác); cộng đệm (5–6× lãng phí ở khe 8 vì K nhỏ) và bản ghi ô 64 byte |
+| `Space_idx = L·log₂|C| + o(L)` | không có nghĩa; chỉ mục tô-pô thực chỉ là (1 + P_k) bit/ô ≈ 6 bit/ô |
+| chỉ mục tinh gọn là điểm mấu chốt về bộ nhớ | offset Rank/Select chỉ 0.2–0.3% tổng bộ nhớ; **bộ nhớ nằm ở bảng ô Cin (đã nén 14–26×), bản ghi ô và mảng cạnh**; nhân bản cạnh 5–12× vốn có (một cạnh dài nằm trong nhiều ô) |
+| tốc độ nhờ cache-line SoA | với K ≈ 1–2, SoA 4–5 mảng chạm 4–5 dòng cache so với một dòng của AoS; lợi thế SoA chỉ xuất hiện khi K ≥ 8 (kernel SIMD) |
+
+### 7.8 Việc còn lại
+- ~~Nhúng ≤ 2 cạnh vào bản ghi ô~~ — đã làm ở Pha 4 (`FastBoundaryStore`, §8.3); `BoundaryRec` 64 byte của Compact giữ nguyên để làm cấu hình bộ nhớ nhỏ nhất.
+- ~~Kernel Stage 2 AVX2/AVX-512 chạy trên SoA với tải có mặt nạ~~ — đã làm (§8.2).
+- Cạnh nhân bản 5–12×: có thể dùng gián tiếp (id cạnh 4 byte + bảng cạnh duy nhất) đổi lấy mất liên tục bộ nhớ; chưa làm.
+
+## 8. SIMD, chỉ mục Fast và pipeline lô (Pha 4)
+
+Mã: `include/pip/core/simd_{scalar,avx2,avx512}.hpp` (lớp bọc lane), `include/pip/dggs/h3_digits_kernel.hpp` (vòng chữ số), `include/pip/index/{stage2_kernel,fast_boundary_store,cell_block_table}.hpp`, `src/{h3_encoder,h3_encoder_scalar,h3_encoder_scalar_fma,h3_encoder_avx2,h3_encoder_avx512,stage2_kernel,stage2_avx2,stage2_avx512,fast_boundary_store,tri_state_grid}.cpp`. Công cụ: `tools/phase4_report.cpp` (`enc` | `stage2` | `e2e` | `diag` | `stage1` | `micro`), `scripts/run_phase4_bench.sh` (gọi `scripts/run_phase4_stage1.sh`), `scripts/run_sde_tests.sh`. Số liệu thô: `docs/results/phase4_*.{csv,txt}`. **Kết quả join không đổi**: 0 điểm lệch ground truth ở mọi cấu hình đo (10 đa giác/độ phân giải × 11 cấu hình; đa giác sao 100K đỉnh res 7–10; 14 cấu hình Stage 1) và mọi test.
+
+**Phương pháp đo và giới hạn.**
+- AVX2 và scalar được **đo thật** trên máy dev (AMD Ryzen 5 PRO 7530U, Zen 3, WSL2, g++-13 `-O3`, một luồng). AVX-512 chỉ được **kiểm tính đúng** bằng Intel SDE 10.13.1 (`sde64 -skx`, tải từ mirror chính thức của Intel, không cần sudo; `scripts/run_sde_tests.sh`), **không đo hiệu năng** ở Pha 4; số AVX-512 thật được đo ở Pha 5b trên Xeon (§10).
+- CPU laptop chạy ~2.0 GHz (gói nguồn Balanced) trong phiên đo này, thấp hơn các phiên Pha 2–3 (libh3 chậm gấp ~2 lần ở cùng cấu hình), nên **số tuyệt đối không so được giữa các pha**. Mọi so sánh trong mục này dùng đường cơ sở đo **trong cùng phiên**: cấu hình "Pha 3" được dựng lại bằng chính mã hiện tại với các tùy chọn tương ứng (encoder chữ số vô hướng, `BatchMode::Simple`, bố cục Compact, Stage 2 vô hướng). Lưu ý dòng này đã dùng bảng khối mới (§8.4) nên *nhanh hơn* Pha 3 thật khoảng 10% ở điểm đều; tác động riêng của bảng khối được đo ở §8.4.
+- Có **ba đường cơ sở scalar** cho encoder: *libh3* (`latLngToCell`, đường cơ sở của bài báo); *scalar di động* (`EncoderBackend::Scalar`: cùng thuật toán một lane, `fma` gọi qua libm, cho CPU không có FMA); *scalar + FMA phần cứng* (`EncoderBackend::ScalarFma`, cấm tự vector hóa): đây là đường cơ sở **công bằng** cho "tăng tốc scalar → SIMD". Mọi tỉ số "×scalar" dưới đây dùng đường này.
+- Độ dao động giữa các lượt đo của một ô số liệu cỡ ±10%, thỉnh thoảng có ngoại lệ (vd. một dòng "Stage 2 SIMD" của IDN res 8 cho 3.9 Mpts/s trong khi dòng "TOÀN BỘ SIMD" cùng cấu hình đo sau đó cho 6.2; hoặc thông lượng chỉ-mục điểm đều của CAN res 8 dao động 15–24 Mpts/s giữa hai lần dựng lại kho Fast — nghi do vị trí bộ nhớ của kho mới dựng, chưa xác minh); số đầu trang dùng dòng "TOÀN BỘ SIMD" và các tỉ số lặp lại nhất quán qua nhiều đa giác.
+
+### 8.1 Vòng chữ số H3 vector hóa theo nhiều điểm
+
+Nút thắt còn lại sau Pha 2 là vòng ghép chữ số vô hướng (55–84% thời gian encode ở res 3–15; ~18 ns/cấp/điểm trong phiên đo này, so với ~150 ns/cấp của vòng chữ số libh3). Mọi điểm trong một lô có cùng độ phân giải nên cùng số cấp và cùng lớp (II/III) ở từng cấp: luồng điều khiển đồng nhất, SIMD chạy trên 8 (AVX2) / 16 (AVX-512) điểm int32. Rút gọn toán học (vét cạn kiểm chứng trong `DigitTables.MatchOriginalFormulasExhaustively`, 1.28M cặp (a,b) × 2 lớp):
+
+- Trạng thái mỗi cấp chỉ là `(a, b) = (i−k, j−k)`; chuẩn hóa ijk (trừ min) không đổi hiệu số nên bỏ hẳn.
+- Lớp III: `u = a + 2b`, `nj = round7(u)`; lớp II: `w = 2a + b`, `ni = round7(w)`, với `round7(x) = ⌊(x+3)/7⌋`. Vì `3(a+2b) = (3a−b) + 7b` (và tương tự lớp II), dư của dạng tuyến tính thứ hai suy ra từ dư của dạng thứ nhất. Với `t = (u+3) mod 7 ∈ [0,6]`: **chữ số = `DIG[t]`**, **phần hiệu chỉnh = `COR[t]`** (`round7(3(t−3))`), và `ni = 3·nj − b + COR[t]` (lớp III) / `nj = 3·ni − a + COR[t]` (lớp II).
+- Mỗi cấp **chỉ một phép chia cho 7**, làm bằng nhân với `⌈2³²/7⌉` rồi lấy nửa cao (chính xác với số chia < 1.4×10⁹ vì `7·613566757 = 2³² + 3`; vét cạn 6×10⁷ giá trị + 2×10⁵ mẫu tới 1.3×10⁹ cho mọi backend); độ lệch `7·2²²` đưa số chia có dấu về không âm; hai phép tra bảng 7 phần tử bằng một lệnh hoán vị (`vpermd`; `vpermd` 16 phần tử ở AVX-512). Miền hợp lệ `|a|,|b| < 2²³` (cực đại ở res 15 là ~4.9×10⁶); ngoài miền rơi về libh3.
+- Phần vô hướng còn lại (`finish_cell`): bảng (mặt, ijk) → (ô gốc, số lần xoay) dựng từ chính hàm của libh3; xoay 60° tra bảng theo cụm 9 bit và **chỉ xoay các cụm chứa chữ số thật** (chữ số 7 của cấp > res bất biến qua phép xoay); ô gốc ngũ giác (ước ~8% điểm đều trên cầu theo diện tích) dùng dạng đóng "xoay 2 bước nếu chữ số khác 0 đầu tiên là JK, ngược lại 1 bước" (suy từ `_h3RotatePent60ccw` của libh3) thay vì gọi hàm libh3 từng chữ số.
+
+**Kết quả** (2M điểm; ns/điểm; AVX2; tốt nhất của 5 lượt; "cầu" = đều trên cầu, gồm ~8% (ước theo diện tích) điểm rơi vào ô gốc ngũ giác; mọi dòng **0 điểm lệch libh3**):
+
+| res | libh3 | scalar di động | scalar + FMA | AVX2 + chữ số Pha 2 | **AVX2 + chữ số vector (Pha 4)** | ×libh3 | ×Pha 2 | ×scalar+FMA |
+|---|---|---|---|---|---|---|---|---|
+| 3 | 1108 | 483 | 168 | 115 | **59.1** (16.9 Mpts/s) | 18.8 | 1.95 | 2.84 |
+| 6 | 1566 | 492 | 182 | 169 | **61.9** (16.2) | 25.3 | 2.74 | 2.94 |
+| 9 | 2045 | 507 | 199 | 221 | **66.2** (15.1) | 30.9 | 3.34 | 3.00 |
+| 12 | 2433 | 531 | 221 | 277 | **72.5** (13.8) | 33.6 | 3.82 | 3.05 |
+| 15 | 2934 | 552 | 247 | 329 | **73.2** (13.7) | 40.1 | 4.49 | 3.38 |
+
+Điểm trong hộp Việt Nam (không có ô ngũ giác): 54.4 / 57.5 / 63.8 / 64.8 / 68.1 ns ở res 3/6/9/12/15 (×libh3 = 16–39). Vòng chữ số vector hóa tăng *rất chậm* theo res: 2.4 → 15.9 ns **mỗi điểm** từ res 3 đến res 15, tức ~1.1 ns/cấp/điểm (một vector 8 điểm ≈ 9 ns/cấp), so với ~6.4 ns/cấp/điểm của cùng thuật toán ở scalar + FMA, ~18 ns/cấp của vòng chữ số Pha 2 và ~150 ns/cấp của libh3 (đều đo trong phiên này).
+
+Phân rã ở res 9 (cầu, AVX2): front end 34.1 ns | vòng chữ số 8.9 | hoàn tất ô 17.9 (13.3 với hộp Việt Nam). Cùng phần chữ số ở bản scalar+FMA: 42.8 ns (×4.8). **Tăng tốc encode scalar+FMA → AVX2 là ~2.8–3.4×** (4 lane double, 8 lane int32) — không phải 7–8× như khi so với đường scalar ngây thơ, xem §8.9. Điểm nghẽn còn lại là front end (lượng giác + 20 tích vô hướng chọn mặt + chiếu + làm tròn lục giác; 47–58% thời gian encode, 52% ở res 9) và `finish_cell` (20–29%); AVX-512 (8 lane) sẽ nhắm vào front end (Pha 5b).
+
+Kiểm chứng: 4.29M phép ghép vét cạn (mọi mặt × mọi (a,b) ở res 0–4, gồm cả 12 ô gốc ngũ giác và đầu vào ngoài miền mặt) + 4.48M ngẫu nhiên res 0–15 khớp **cả** `fast_face_ijk_to_h3` (Pha 2) **và** `_faceIjkToH3` của libh3, ở scalar/scalar+FMA/AVX2 (native) và AVX-512 (SDE); cell id đầu-cuối của ba cách ghép × các backend giống hệt libh3. Front end scalar == scalar+FMA == AVX2 == AVX-512 **từng bit** (`x`, `y`, `eps`, cờ) và `sincos` giống hệt từng bit (sai số 1.53 ulp).
+
+### 8.2 Kernel Stage 2 SIMD theo cạnh (`stage2_kernel.hpp`)
+
+Bài báo tính `y_eval = fma(m, px − x0, y0)` và so với `py` với dung sai; ở đây mỗi lane dùng thẳng **vị từ định hướng** trên đầu mút gốc với bộ lọc tĩnh của Shewchuk:
+`detleft = (ax−px)(by−py)`, `detright = (ay−py)(bx−px)`, `det = detleft − detright`, chắc chắn về dấu nếu `|det| > (3+16ε)ε·(|detleft|+|detright|)`. Lane chắc chắn xử lý hoàn toàn bằng SIMD (đảo parity nếu `det < 0`, cạnh không đứng, `px < x1`); lane không chắc chắn (p gần như nằm trên đường thẳng cạnh — hiếm) gọi `orient2d` **chính xác** vô hướng cho đúng cạnh đó, nên kết quả luôn bằng ground truth kể cả điểm sát cạnh/đỉnh, cạnh đứng, cạnh ngang. Mọi phép nhân/trừ là IEEE riêng lẻ (build `-ffp-contract=off`) nên bộ lọc đưa ra **cùng quyết định** với bộ lọc của `orient2d` vô hướng.
+
+Hệ quả thiết kế: **không cần mảng độ dốc M** của bài báo (bỏ 20% bộ nhớ SoA: 4 mảng × 8 byte = **32 byte/cạnh**, đúng con số bài báo ghi dù lập luận khác — bài báo có `Xstart` thừa và `M`, ở đây `Y1` thay `Xstart` và không cần `M`). Phần dư K không chia hết số lane được che bằng mặt nạ lane (so chỉ số lane với `n − i`), không cần đệm khe; mảng chỉ cần `kSimdSlack = 8` phần tử đệm cuối để lần tải không ra ngoài vùng cấp phát. Tiền lọc: nếu không lane nào có `x0 ≤ px ≤ x1` thì bỏ qua toàn bộ phần định hướng của vector đó (biên đa giác thật chỉ có 1–2 cạnh phủ x của điểm).
+
+**Kết quả** (ns/truy vấn; 400K truy vấn; tốt nhất của 5 lượt). Ba cài đặt cho kết quả giống hệt (0 lệch): *Pha 3 exact* = `orient2d` chính xác cho mọi cạnh x-active (đúng như Pha 3); *scalar* = bộ lọc nội tuyến + exact khi không chắc (đường cơ sở công bằng); *AVX2*. "chuỗi" = cạnh nối tiếp theo x như biên đa giác thật (1–2 cạnh phủ x của điểm); "bó" = mọi cạnh phủ gần hết hộp theo x (xấu nhất).
+
+| K | chuỗi: Pha 3 exact | scalar | AVX2 | ×scalar | bó: Pha 3 exact | scalar | AVX2 | ×scalar | ×Pha 3 |
+|---|---|---|---|---|---|---|---|---|---|
+| 1 | 31.8 | 24.3 | 14.1 | 1.7 | 39.5 | 24.5 | 16.5 | 1.5 | 2.4 |
+| 4 | 51.4 | 46.7 | 15.1 | 3.1 | 108.9 | 66.5 | 15.8 | 4.2 | 6.9 |
+| 16 | 75.0 | 68.8 | 44.0 | 1.6 | 371.0 | 220.0 | 40.1 | 5.5 | 9.3 |
+| 64 | 171.1 | 168.1 | 93.3 | 1.8 | 1388.9 | 811.6 | 154.3 | 5.3 | 9.0 |
+| 256 | 465.8 | 455.6 | 249.4 | 1.8 | 5462.1 | 3066.6 | 485.0 | 6.3 | 11.3 |
+| 1024 | 1899.8 | 1696.9 | 799.9 | 2.1 | 21457.7 | 11908.2 | 1821.4 | 6.5 | 11.8 |
+
+Trên biên thật ("chuỗi") AVX2 nhanh hơn scalar công bằng **1.5–2.1×** khi K ≥ 6 (đến 3.1× ở K nhỏ do chi phí gọi của bản scalar), vì phần lớn thời gian là quét tiền lọc x-active (bị chặn bởi băng thông tải: 0.8 ns/cạnh ở K = 1024). Trên "bó" (mọi cạnh phải tính định hướng, giống kịch bản slab của bài báo) AVX2 nhanh hơn **3.2–6.5×** scalar công bằng (1.8 ns/cạnh ở K = 1024 so với 11.6) và **7–12×** bản Pha 3. Bộ lọc nội tuyến một mình đã nhanh hơn Pha 3 1.6–1.8× ở "bó" nhưng chỉ ~1.1× ở "chuỗi".
+
+Kiểm chứng (`Stage2Kernel.*`): danh sách cạnh ngẫu nhiên mọi K (0..257, gồm K bội và không bội số lane), lưới số nguyên nhỏ (hàng chục nghìn cặp cạnh–điểm hòa chính xác: đồng tuyến, đỉnh trùng, cạnh đứng/ngang), điểm cách đường thẳng 0–3 ulp (hàng chục nghìn cặp phải dùng `orient2d` chính xác — test khẳng định > 1000 cặp), cạnh ngắn tọa độ thực; vùng đệm hai bên chứa dữ liệu rác để bắt lỗi đọc nhầm; mọi ISA == chuẩn exact, AVX-512 qua SDE.
+
+### 8.3 Bố cục Fast: bản ghi 128 byte, 2 cạnh nhúng, cạnh giả cho breakpoint (`fast_boundary_store.hpp`)
+
+Truy vấn Stage 2 trên bố cục Compact (Pha 3) chạm ~10 dòng cache phụ thuộc nhau (bản ghi → offset Rank/Select → 4–5 mảng SoA) trong khi 87–98% ô ở độ phân giải mịn (res 8–9) chỉ có ≤ 2 cạnh. Bố cục Fast:
+
+- **Bản ghi 128 byte = hai dòng cache liền kề, căn 128**: dòng 0 = hộp, mặt nạ Stage 1, bộ đếm; dòng 1 = **2 cạnh nhúng** `(x0,y0,x1,y1)×2`. Ô ≤ 2 cạnh xử lý xong chỉ với hai dòng này (đã prefetch ở tầng trước). Khe nhúng thừa chứa cạnh "lính canh" `(x0=+∞, x1=−∞)` không bao giờ phủ x của điểm.
+- **Ô > 2 cạnh**: toàn bộ cạnh trong SoA 4 mảng, vị trí đầu lấy **thẳng** từ `ext_off` trong bản ghi (không qua Rank/Select), quét bằng kernel §8.2.
+- **Breakpoint → cạnh giả**: hàm bậc thang của các cạnh nằm trên ô (spec §2) được mã hóa thành đoạn ngang `(b, ymax+1)–(xmax+1, ymax+1)`; với p ∈ hộp, p luôn dưới đoạn này nên nó đảo parity đúng khi `b ≤ px`, và dấu `orient2d` luôn chắc chắn (hai tích trái dấu) nên không bao giờ rơi về đường chính xác. Nhờ vậy chỉ còn một loại dữ liệu (cạnh), bỏ mảng breakpoint và phép `upper_bound`.
+- **Stage 2 nhúng không rẽ nhánh** (`edge_flags`): cả hai khe luôn được tính, kết quả gom bằng phép bit; chỉ khi một lane "không chắc chắn" mới rơi về đường chính xác có rẽ nhánh.
+- **Stage 1 tự động** (`Stage1Mode::Auto`): với ô ≤ 2 cạnh bỏ qua mặt nạ (xem §8.7).
+
+Bộ nhớ chỉ mục (MB; Compact = Rank/Select + pad 1, *đã* bỏ mảng M và dùng bảng khối mới):
+
+| | VNM 9 | NOR 9 | IDN 8 | CHL 8 | USA 6 | RUS 6 | CAN 8 | NOR 6 | CHL 6 | IDN 6 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Pha 3 (số báo cáo Pha 3) | 8.19 | 24.42 | 14.12 | 9.66 | 4.28 | 5.05 | 45.43 | — | — | — |
+| Compact (Pha 4) | 7.23 | 21.88 | 12.63 | 8.68 | 3.64 | 4.34 | 40.09 | 1.46 | 1.67 | 2.24 |
+| Fast | 8.39 | 26.34 | 15.05 | 10.51 | 4.58 | 5.50 | 47.16 | 1.87 | 2.16 | 2.90 |
+| Fast / Compact | +16% | +20% | +19% | +21% | +26% | +27% | +18% | +28% | +29% | +29% |
+| ô nhúng (≤ 2 cạnh) | 98.3% | 98.0% | 94.0% | 90.0% | 26.8% | 32.5% | 87.0% | 22.2% | 20.0% | 33.2% |
+
+Compact nhỏ hơn số Pha 3 10–15% (bỏ mảng M: −20% mảng cạnh; bảng khối mới tải 0.7 thay 0.55). Fast tốn thêm 16–29% so với Compact (bản ghi 128 byte thay 64 + cạnh ở ô K > 2 vẫn nằm ở SoA, dòng nhúng bị bỏ trống) để đổi lấy số lần trượt cache thấp hơn nhiều.
+
+### 8.4 Bảng khối nhóm-16 với thẻ 16 bit (`cell_block_table.hpp`)
+
+Với bảng băm địa chỉ mở tuyến tính (tải 0.55), tra một khóa **vắng** (Cout, 53–98% điểm đều) dò trung bình ~3 ô và thoát vòng lặp ở độ dài khó đoán → dự đoán nhánh sai; prefetch **không giúp gì** (46.1 → 46.0 ns/lần ở VNM 9, 43.6 → 44.1 ở NOR 9, 32.5 → 34.3 ở USA 6, 63.5 → 63.6 ở CAN 8), kể cả khi bảng nằm gọn trong L2 (USA res 6: 0.34 MB) — chi phí là tính toán/nhánh, không phải độ trễ bộ nhớ. Bảng mới tách mảng điều khiển (16 thẻ u16 = 32 byte/nhóm) khỏi mảng `Entry` (32 byte/ô): một lần tra = băm một lần + so 16 thẻ cùng lúc (SSE2, có sẵn trên mọi x86-64) → khóa vắng gần như luôn được kết luận chỉ từ nhóm điều khiển; đường thường dùng **không rẽ nhánh** theo dữ liệu (chọn ứng viên đầu bằng `ctz` + chọn có điều kiện; chỉ khi hai khóa trùng thẻ hoặc nhóm đầy mới rẽ sang đường chậm, hiếm). Tải 0.7 → 49 byte/khối (bảng cũ 58 byte/khối).
+
+Đối chứng A/B trên **cùng tập khóa** và cùng điểm truy vấn (1M điểm đều; ns/lần tra, không prefetch; 0 lệch kết quả tra):
+
+| đa giác | khối | khóa vắng | dò tuyến tính: có mặt / vắng / tất cả | nhóm + thẻ: có mặt / vắng / tất cả | tăng tốc (tất cả) | MB |
+|---|---|---|---|---|---|---|
+| VNM 9 | 59.5K | 73% | 23.0 / 40.3 / 46.1 | 14.6 / 11.4 / 19.5 | **2.4×** | 3.46 → 2.89 |
+| NOR 9 | 110K | 98% | 21.5 / 42.8 / 43.6 | 15.4 / 12.7 / 13.2 | **3.3×** | 6.40 → 5.34 |
+| USA 6 | 5.9K | 93% | 19.7 / 31.3 / 32.5 | 9.0 / 11.9 / 13.7 | **2.4×** | 0.34 → 0.29 |
+| CAN 8 | 271K | 51% | 28.2 / 57.3 / 63.5 | 28.4 / 14.1 / 32.8 | **1.9×** | 15.80 → 13.19 |
+
+Khóa vắng nhanh hơn 2.6–4.1×; khóa có mặt nhanh hơn 1.0–2.2× (hòa ở CAN res 8, bảng 13 MB vượt L2, nơi dòng Entry là lần trượt phụ thuộc). Ở mức `contains_batch_cells` (chỉ-mục thuần, điểm đều, pipeline đầy đủ) kết quả cuối là 25.1 (VNM 9), 18.8 (NOR 9), 20.0 (USA 6) và 41.3 (CAN 8) ns/điểm; trước khi đổi bảng (số đo ở hai cấu hình đã đo cả hai phía) VNM 9 là 56.6 và USA 6 là 41.3 ns/điểm.
+
+### 8.5 Pipeline lô nhiều tầng (`TriStateIndex::batch_staged`)
+
+Khúc 256 điểm; mỗi tầng chạy hết khúc rồi mới sang tầng sau để các yêu cầu prefetch của tầng trước được phát ra liên tiếp (độ song song bộ nhớ cao): **0** encode cả khúc → **A** băm một lần + prefetch nhóm điều khiển → **B** tra bảng (Cin/Cout xong ngay; ô biên: prefetch bản ghi 2 dòng) → **C** đầu truy vấn ô biên (hộp, Stage 1, Stage 2 nhúng; ô nhiều cạnh: prefetch 4 mảng SoA) → **D** Stage 2 SIMD. Trên dữ liệu ngẫu nhiên chi phí chính là dự đoán nhánh sai (~20 chu kỳ/lần) nên tầng B và C **không rẽ nhánh theo dữ liệu**: khóa vắng trả entry rỗng thay vì `nullptr`, danh sách ô biên nén bằng `np += is_boundary`, kết quả Out/In dùng trực tiếp làm giá trị 0/1; chỉ các trường hợp hiếm (encode lỗi, ô Fallback, vi phạm hộp, ô nhiều cạnh) mới rẽ nhánh. `BatchMode::Simple` giữ nguyên vòng lặp Pha 3 để làm đối chứng. Riêng pipeline (bố cục Compact, trước khi có kho Fast; so với cùng cấu hình chạy `BatchMode::Simple`) tăng thông lượng chỉ-mục thuần +7…+57% với điểm bám biên (+9…+30% với điểm đều, trừ NOR 6 hòa) và đầu-cuối −6…+30% (thường +4…+12%; NOR 9 −6% với điểm bám biên và RUS 6 −11% với điểm đều nằm trong nhiễu đo); lợi ích lớn hơn khi ghép với kho Fast vì bản ghi và cạnh được prefetch đúng lúc.
+
+### 8.6 Đầu-cuối trên đa giác thật (Mpts/s, 1M điểm/khối lượng, một luồng, AVX2)
+
+"đều" = điểm đều trong MBR; "bám biên" = điểm lệch 0 hoặc ±10⁻ᵏ độ (k = 1…14) so với cạnh/đỉnh, một phần đặt đúng lên đỉnh (`gen::make_boundary_points`; 88–92% đi qua Stage 2 khi Stage 1 ở chế độ Auto) — là bộ kiểm độ chính xác, không phải khối lượng thực tế. Cột "Pha 3" = cấu hình Pha 3 dựng lại trong cùng phiên; "scalar+FMA" = encoder scalar FMA phần cứng + bố cục Fast + Stage 2 vô hướng; "SIMD" = encoder AVX2 + Fast + Stage 2 AVX2.
+
+| đa giác | đều: Pha 3 | scalar+FMA | **SIMD** | ×Pha 3 | ×scalar | bám biên: Pha 3 | scalar+FMA | **SIMD** | ×Pha 3 | ×scalar |
+|---|---|---|---|---|---|---|---|---|---|---|
+| VNM 9 | 3.94 | 4.48 | **11.71** | 3.0 | 2.6 | 1.95 | 3.51 | **6.77** | 3.5 | 1.9 |
+| NOR 9 | 3.91 | 4.30 | **11.13** | 2.8 | 2.6 | 1.47 | 3.04 | **5.33** | 3.6 | 1.8 |
+| IDN 8 | 4.46 | 4.59 | **11.23** | 2.5 | 2.4 | 1.81 | 3.18 | **6.17** | 3.4 | 1.9 |
+| CHL 8 | 4.53 | 4.76 | **12.27** | 2.7 | 2.6 | 2.18 | 3.40 | **6.63** | 3.0 | 2.0 |
+| USA 6 | 5.18 | 4.87 | **12.08** | 2.3 | 2.5 | 2.11 | 2.61 | **4.88** | 2.3 | 1.9 |
+| RUS 6 | 5.01 | 4.77 | **11.48** | 2.3 | 2.4 | 2.18 | 2.64 | **5.09** | 2.3 | 1.9 |
+| CAN 8 | 3.77 | 4.05 | **9.01** | 2.4 | 2.2 | 1.38 | 2.91 | **5.02** | 3.6 | 1.7 |
+| NOR 6 | 4.36 | 4.83 | **11.57** | 2.7 | 2.4 | 1.81 | 2.50 | **4.42** | 2.4 | 1.8 |
+| CHL 6 | 5.26 | 5.01 | **12.63** | 2.4 | 2.5 | 2.26 | 2.73 | **5.19** | 2.3 | 1.9 |
+| IDN 6 | 4.96 | 4.81 | **11.50** | 2.3 | 2.4 | 2.35 | 2.86 | **5.52** | 2.3 | 1.9 |
+
+Tách theo từng thay đổi (VNM res 9 và NOR res 6; Mpts/s [đều e2e | bám biên e2e | bám biên chỉ-mục]):
+
+| bước | VNM 9 | NOR 6 |
+|---|---|---|
+| Pha 3 (Compact, đơn giản, chữ số vô hướng, Stage 2 vô hướng) | 3.94 \| 1.95 \| 4.90 | 4.36 \| 1.81 \| 3.57 |
+| + chữ số vector hóa | 11.26 \| 3.92 \| 5.30 | 11.38 \| 2.75 \| 3.55 |
+| + pipeline nhiều tầng không rẽ nhánh | 11.94 \| 4.35 \| 6.00 | 11.58 \| 2.85 \| 3.79 |
+| + kho Fast (Stage 1 luôn bật) | 11.78 \| 5.97 \| 9.61 | 11.65 \| 3.60 \| 5.00 |
+| Fast, Stage 1 tự động | 11.98 \| 6.20 \| 11.61 | 11.60 \| 3.55 \| 4.55 |
+| + Stage 2 AVX2 | 11.83 \| 6.86 \| 11.87 | 11.72 \| 4.40 \| 7.17 |
+| Fast, tắt hẳn Stage 1 | 11.81 \| 6.85 \| 11.95 | 11.67 \| 4.66 \| 7.64 |
+
+Đọc bảng: (i) điểm đều bị chặn bởi encoder (54–66 ns) + chỉ-mục (24 ns): chữ số vector hóa riêng cho **2.1–2.9×** đầu-cuối (VNM 9: 2.9×), phần còn lại ≤ 10% (thường 0–4%); (ii) điểm bám biên hưởng lợi từ cả encoder (×1.3–2.0 đầu-cuối) lẫn pipeline + kho Fast (×1.3–2.0 đầu-cuối, ×1.4–3.1 chỉ-mục; riêng kho Fast so với pipeline Compact: ×1.26–2.2 đầu-cuối, ×1.3–2.0 chỉ-mục); (iii) kernel SIMD Stage 2 chỉ có tác dụng khi nhiều ô có > 2 cạnh: +24–30% đầu-cuối (+37–58% chỉ-mục) ở res 6 (67–80% ô dùng SoA) và +2…+14% chỉ-mục ở res 8–9 (2–13% ô dùng SoA); (iv) Stage 1 không có lợi ở các cấu hình này: tắt hẳn nó nhanh hơn Auto 5–8% đầu-cuối (7–13% chỉ-mục) với điểm bám biên ở res 6 (xem §8.7). **Tăng tốc đầu-cuối scalar → AVX2 (encoder + Stage 2) thật là 2.2–2.6× với điểm đều và 1.7–2.0× với điểm bám biên**, thấp hơn nhiều so với tỉ số cô lập của từng kernel vì phần còn lại (bảng khối, bộ nhớ, nhánh) không phụ thuộc SIMD.
+
+### 8.7 Stage 1 (mặt nạ 8×8): phân định được bao nhiêu và có đáng không
+
+Pha 1 (§3) đã đo tỉ lệ phân định gộp: 83.9–89.5% với điểm đều, 5.6–7.5% với điểm bám biên; số đo Pha 4 xác nhận lại (83.0–87.4% và 5.6–7.7%). Pha 4 hỏi thêm hai câu: *tỉ lệ đó phụ thuộc số cạnh K của ô thế nào* và *Stage 1 có làm truy vấn nhanh hơn không*. Đo bằng `phase4_report stage1` (`scripts/run_phase4_stage1.sh` → `docs/results/phase4_stage1_report.txt`): bật Stage 1 cho **mọi** ô để lấy tỉ lệ phân định; thông lượng là phần chỉ-mục thuần (`contains_batch_cells`, một luồng, AVX2, tốt nhất của 5 lượt) so **BẬT / TỰ ĐỘNG / TẮT** trên cùng chỉ mục (`reflatten`, không dựng lại); 0 điểm lệch ground truth ở mọi nhóm. Ba nhóm điểm: *đều trong MBR* (hầu hết rơi ngoài ô biên), *bám biên* (bộ kiểm độ chính xác) và *đều trong lòng ô biên* — chọn ngẫu nhiên một ô biên rồi một điểm đều trong ô đó (lấy mẫu loại trừ bằng chính encoder), chia theo số cạnh K của ô (gồm cạnh giả). Nhóm thứ ba mới đúng là đối tượng mà con số 88–92% của bài báo mô tả.
+
+**Tỉ lệ phân định và chi phí theo K** (điểm đều trong lòng ô biên, 300K điểm/nhóm; khoảng min–max; 10 đa giác thật res 6–9, và đa giác sao 100K đỉnh res 7–10 với K̄ = 702 / 240 / 89 / 33):
+
+| K của ô | đa giác thật: phân định (vào+ra) | thời gian† | đa giác sao: phân định | thời gian† |
+|---|---|---|---|---|
+| ≤ 2 | **87.5–92.8%** | **1.37–1.56×** (chậm hơn) | 88.9–96.3% | **1.25–1.56×** |
+| 3–4 | 84.1–88.0% | 0.91–1.16× | 77.6–92.9% | 0.69–0.99× |
+| 5–8 | 79.1–81.1% | 0.82–0.86×‡ | 62.7–92.2% | 0.67–0.84× |
+| 9–16 | 71.1–73.1% | 0.79–0.83× | 39.4–81.4% | 0.69–0.83× |
+| 17–64 | 59.9–62.7% | 0.82–0.85× | 5.0–29.1%§ | 0.90–0.94×§ |
+| > 64 | — | — | **0.1–4.8%** | 0.94–1.04× |
+
+† Tỉ số thời gian chỉ-mục, < 1 nghĩa là Stage 1 nhanh hơn: K ≤ 2 là BẬT/TẮT, K > 2 là TỰ ĐỘNG/TẮT (khi K > 2 hai chế độ BẬT và TỰ ĐỘNG chạy cùng mã; cột BẬT chênh TỰ ĐỘNG tới ~30% ở vài ô của star res 9 là nhiễu đo, nên không dùng cột BẬT cho K > 2). ‡ Sáu đa giác; IDN 8 và CHL 8 hòa (~1.0×) vì nhóm chỉ có 31–38 ô. § res 8–10; ở res 7 nhóm này chỉ có 40 ô ngoại vi (phân định 84.2%, 0.64×).
+
+Hai nhóm còn lại:
+- *đều trong MBR* — đa giác thật: chỉ 0.06–4.8% điểm rơi vào ô biên, Stage 1 phân định 83.0–87.4% trong số đó, bật/tắt đổi thông lượng 0.88–1.04× (nhiễu; riêng CAN 8 lệch 1.9×, cùng kiểu dao động giữa các lần dựng lại kho đã nêu ở phần phương pháp đo) ⇒ **ảnh hưởng đầu-cuối bằng 0**. Đa giác sao: 66–75% điểm đều rơi vào ô biên (ô thô, biên "gai"), Stage 1 chỉ phân định 5.9–15.6% và đổi thông lượng 0.95–1.04×.
+- *bám biên* — đa giác thật: Stage 1 chỉ phân định **5.6–7.7%** (điểm cách cạnh 10⁻ᵏ độ nằm đúng trong ô con 8×8 chứa biên) và bật Stage 1 chậm hơn tắt 1.07–1.28× (TỰ ĐỘNG: 0.98–1.15×); đa giác sao: 0.0–1.5%, 1.00–1.07×.
+
+**Kết luận.**
+1. Con số 88–92% **tái hiện được cho ô ít cạnh** (≤ 2 cạnh: 87.5–96.3% trên cả hai họ đa giác; đó là 87–98% số ô biên ở độ phân giải mịn) nhưng **sụp đổ theo K**: mặt nạ chỉ có 64 ô con và chỉ ô con "sạch" (không cạnh nào đi qua) mới phân định được. Đa giác thật ở K 9–64 còn 60–73%; đa giác sao ở K > 16 còn ≤ 30% (trừ 40 ô ngoại vi ở res 7) và ở K > 64 (phần lớn ô ở res 7–9) chỉ ≤ 5% vì mọi ô con đều bị chạm. Với điểm bám biên chỉ 0–8%.
+2. Lợi ích thông lượng nhỏ và có "cửa sổ" hẹp. Stage 2 nhúng không rẽ nhánh cho ô ≤ 2 cạnh chỉ cỡ chục ns, rẻ hơn cả việc tính chỉ số mặt nạ (hai phép chia double + các nhánh phụ thuộc dữ liệu, mỗi lần dự đoán sai ~20 chu kỳ; 4–12% điểm không được phân định ở K ≤ 2) ⇒ bật Stage 1 **chậm hơn 25–56%**. Hòa vốn ở K ≈ 3–4; ở K = 5–16 Stage 1 tiết kiệm **~15–33%** thời gian chỉ-mục của điểm trong ô biên (cao nhất ở đa giác sao res 10, nơi 40–60% điểm được phân định); ở K ≥ 17 chỉ còn ≤ 10% và ở K > 64 bằng 0.
+3. Cộng lại, ảnh hưởng đầu-cuối ≈ 0 (≤ ±9%, trong nhiễu): điểm trong ô biên chỉ chiếm 0.06–4.8% khối lượng đều của đa giác thật; với đa giác sao thì phần lớn điểm đi qua Stage 2 mà Stage 1 không phân định được. Ablation ở §8.6 cho "tắt hẳn Stage 1" ≈ "TỰ ĐỘNG" (trong nhiễu) với điểm đều và *tốt hơn* TỰ ĐỘNG 5–8% đầu-cuối (7–13% chỉ-mục) với điểm bám biên ở res 6.
+
+→ Giữ `Stage1Mode::Auto` (mặc định: mặt nạ chỉ cho ô > 2 cạnh); `On` để tái hiện đúng bài báo, `Off` cho ablation. Hai hạn chế của phép đo: (i) các nhóm K ≥ 9 của đa giác thật chỉ có vài chục đến vài nghìn ô nên nằm gọn trong L2; khi SoA "nguội" (mỗi lần phân định tránh thêm một lần quét SoA từ bộ nhớ) lợi ích của Stage 1 có thể lớn hơn — chưa đo riêng; (ii) thứ tự đo BẬT → TỰ ĐỘNG → TẮT cố định, nên mức chênh vài chục phần trăm ở một số ô của star res 9 không đáng tin; kết luận định tính (sụp đổ theo K, âm ở K ≤ 2) nhất quán trên cả 14 cấu hình.
+
+### 8.8 Chế độ K lớn: đa giác sao 100K đỉnh (RQ2)
+
+Đa giác thật ở độ phân giải mịn chỉ có K̄ ≈ 1.3–1.7 cạnh/ô biên (res 6: 4–6), nên phần quét cạnh gần như không đáng kể. Để thấy chế độ mà kernel SIMD thực sự quan trọng, dùng đa giác đơn "hình sao" `gen::make_star_polygon(100000 đỉnh, seed 42, tâm 105.8°E 21.0°N, r = 0.3°, jitter 0.45, 2 lỗ)` — biên có gai nên nhiều cạnh chồng nhau theo x — ở res 7–10 (K̄ = 702 / 240 / 89 / 33; 99–97% ô biên dùng SoA). 1M điểm/khối lượng; **0 điểm lệch ground truth** ở mọi cấu hình. Thời gian dựng chỉ mục: 23.9 / 58.7 / 175.2 / 574.3 s (bộ dựng chưa được tối ưu cho đa giác cỡ này; xem §8.12).
+
+Thông lượng đầu-cuối (Mpts/s; "Pha 3" = cấu hình Pha 3 dựng lại trong cùng phiên; "scalar+FMA" = encoder scalar FMA phần cứng + Fast + Stage 2 vô hướng; "SIMD" = encoder AVX2 + Fast + Stage 2 AVX2):
+
+| res | ô biên | K̄ | cạnh (MB) | đều: Pha 3 | scalar+FMA | **SIMD** | ×Pha 3 | ×scalar | bám biên: Pha 3 | scalar+FMA | **SIMD** | ×Pha 3 | ×scalar |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 7 | 1 167 | 702 | 26 | 0.22 | 0.23 | **0.75** | 3.4 | 3.3 | 0.13 | 0.14 | **0.48** | 3.7 | 3.4 |
+| 8 | 7 560 | 240 | 58 | 0.52 | 0.61 | **1.30** | 2.5 | 2.1 | 0.34 | 0.39 | **0.81** | 2.4 | 2.1 |
+| 9 | 51 170 | 89 | 146 | 0.81 | 1.11 | **1.89** | 2.3 | 1.7 | 0.53 | 0.65 | **1.12** | 2.1 | 1.7 |
+| 10 | 349 104 | 33 | 368 | 1.75 | 2.85 | **4.28** | 2.4 | 1.5 | 1.08 | 1.58 | **2.51** | 2.3 | 1.6 |
+
+Đọc bảng:
+- Mức tăng so với Pha 3 (2.1–3.7×) cùng dải với đa giác thật, nhưng **nguồn gốc đổi**: ở K̄ = 702 encoder chỉ còn ~60 ns trong ~1300 ns/điểm (đầu-cuối, điểm đều), phần quyết định là kernel quét cạnh. Tăng tốc đầu-cuối scalar+FMA → SIMD tăng theo K: 1.5–1.6× (K̄ = 33) → 3.3–3.4× (K̄ = 702).
+- Riêng kernel Stage 2 (cùng kho Fast, bộ lọc vô hướng → AVX2; đầu-cuối đều / bám biên): ×3.1 / ×3.6 (K̄ = 702), ×2.0 / ×2.0 (240), ×1.4 / ×1.5 (89), ×1.3 / ×1.5 (33). Chi phí biên theo cạnh trong thực tế (hiệu thời gian chỉ-mục điểm bám biên giữa res 7 và res 8, 2 041 → 1 235 ns trên 462 cạnh): **AVX2 ≈ 1.7 ns/cạnh, scalar+FMA ≈ 10.2 ns/cạnh (×5.8)** — trùng với họ "bó" xấu nhất của micro-benchmark §8.2 (1.8 và 11.6 ns/cạnh ở K = 1024): biên gai đưa truy vấn thật vào đúng kịch bản mà bộ lọc SIMD có lợi nhất. Việc chi phí biên trong thực tế ngang với micro-benchmark (mảng cạnh nằm trong L1) cho thấy ở K này kernel vẫn gần giới hạn tính toán chứ chưa bị băng thông bộ nhớ chặn (suy luận từ số đo này, chưa đo riêng bằng bộ đếm phần cứng).
+- Chi phí mỗi truy vấn biên **tăng theo K** (điểm bám biên, chỉ-mục thuần, SIMD: 373 → 901 → 1 235 → 2 041 ns ở K̄ = 33 → 89 → 240 → 702); tăng 5.5× khi K̄ tăng 21×, hệ quả của việc quét tuyến tính các cạnh trong ô (cộng một phần cố định cho tra bảng và tải bản ghi), không phải O(1) theo K.
+- Stage 1 không có vai trò ở K lớn (§8.7): TỰ ĐỘNG so với tắt hẳn Stage 1 là ±9% đầu-cuối (đều: 0.74 / 1.34 / 1.81 / 4.47 so với 0.78 / 1.29 / 1.82 / 4.11; bám biên: 0.50 / 0.80 / 1.10 / 2.39 so với 0.49 / 0.80 / 1.07 / 2.36).
+- Fast so với Compact (cùng SIMD + pipeline): +10…+48% đầu-cuối với điểm đều và +16…+41% với điểm bám biên (res 7: +10% / +16%; res 10: +48% / +41%), có xu hướng lớn hơn khi K̄ nhỏ và số ô biên tăng (không đơn điệu); bộ nhớ chỉ +3…+6% (25.2 → 26.4, 57.4 → 59.1, 148.4 → 153.0, 390.8 → 413.1 MB) vì ở K lớn SoA chiếm gần hết bộ nhớ.
+
+### 8.9 Thử nghiệm KHÔNG có lợi và lỗi phát hiện khi đo (ghi lại để không lặp lại)
+
+| Thử / phát hiện | Kết quả |
+|---|---|
+| Chọn mặt trong front end bằng 2 hoặc 4 chuỗi `max` độc lập rồi gộp (phá chuỗi phụ thuộc) | **chậm hơn** 25% (2 chuỗi) / 14% (4 chuỗi): chi phí gộp + áp lực thanh ghi; vòng tuần tự bị chặn bởi thông lượng, không phải độ trễ → hoàn nguyên |
+| Tầng A2: quét nhóm điều khiển rồi prefetch riêng dòng Entry trước khi xác nhận khóa | không lợi: chậm hơn 12% ở VNM res 9, hòa ở CAN res 8 (thêm một lượt duyệt và dữ liệu trung gian) → bỏ |
+| Stage 1 cho ô ≤ 2 cạnh | **phản tác dụng**: chậm hơn 25–56% dù phân định 87.5–96.3% điểm (§8.7) → `Stage1Mode::Auto` |
+| Prefetch bảng khối kiểu Pha 3 trước 12 điểm cho bảng dò tuyến tính | không lợi (§8.4): nút thắt là nhánh, không phải bộ nhớ |
+| **Lỗi ODR làm sai số đo**: `encode_kernel<ScalarD>` được khởi tạo ở hai TU với cờ khác nhau (có/không `-mfma`) nhưng cùng tên ký hiệu → trình liên kết chỉ giữ MỘT bản cho cả hai backend, nên "scalar + FMA phần cứng" chạy mã không FMA và trông *bằng* scalar thường (520 vs 516 ns) | sửa bằng `inline namespace` theo cờ biên dịch (`isa_fma` / `isa_base`) để hai kiểu lane khác tên; sau sửa front end scalar+FMA = 134 ns (so với 438 ns) |
+| **Hàm `inline` dùng chung giữa TU AVX2 và TU thường** (`edge_exact_pts`, `edge_filtered`, `make_kernel_params`...) có thể bị trình liên kết chọn bản biên dịch với `-mavx2` cho cả người gọi trên CPU không có AVX2 ("illegal instruction") | đặt `static inline` (liên kết nội bộ): mỗi TU có bản riêng với đúng cờ của nó |
+| Đường scalar "ngây thơ" (`bool` + `?:`, `std::fma` qua libm) | chậm gấp 3.3× scalar+FMA ở front end (438 vs 134 ns) và 2.55× ở toàn encoder (507 vs 199 ns ở res 9), làm tăng tốc scalar → SIMD trông như 7.3–8.2× thay vì 2.8–3.4×; `ScalarD` nay mô phỏng đúng một lane SSE (mặt nạ `and/andn/or`), và có thêm `ScalarFma` làm đường cơ sở công bằng |
+
+### 8.10 Kiểm chứng
+
+- **61/61 test pass** trên máy thật với **g++-13** (71 s) **và clang-17** (81 s): 46 test cũ + 15 test mới (`Div7`, `DigitTables`, `DigitKernel`, `Stage2Kernel`, `SimdStore`, `SimdIndex`, `DenseAndSparse/AllConfigs`...). Nhật ký tóm tắt: `docs/results/phase4_verification.txt`.
+- **Dưới Intel SDE (`-skx`, giả lập AVX-512F/DQ/BW/VL): 24 test pass** (9 suite, 24 s) — `Encoder.*` (8 test; gồm `ScalarAndSimdBackendsAreBitIdentical`: scalar == AVX2 == AVX-512 từng bit), `SinCos` (giống hệt từng bit giữa ba backend, sai số 1.51 u), `Div7` (vét cạn 6×10⁷), `DigitTables`, `DigitKernel` (vét cạn res 0–4 + ngẫu nhiên + ba cách ghép × các backend), `Stage2Kernel` (6 test; gồm các cặp phải dùng `orient2d` chính xác), `SimdStore` (kho Fast ở mức scalar / AVX2 / AVX-512, 20161 mẫu mỗi mức), `SimdIndex` (200 ô biên, trung bình 248.5 cạnh/ô, 98% dùng SoA/SIMD) và `DenseAndSparse/AllConfigs` (**60 cấu hình × ~1500 điểm trên đa giác dày lẫn thưa**: Compact bật/tắt Stage 1 (24) + Fast bật/tắt/tự động (36), mỗi loại × 3 mức SIMD × 2 chế độ lô × 2 encoder (vector hóa / libh3); tất cả bằng ground truth). Chạy ở chế độ `PIP_TEST_QUICK` (số mẫu ÷ 50) vì SDE chậm hơn thật 20–100 lần; SDE chỉ cho biết kết quả **đúng**, không cho biết hiệu năng.
+- **ASan + UBSan: 61/61 test pass trên toàn bộ bộ test** (`PIP_TEST_QUICK=1`, 183 s) và 28/28 trên bộ lọc các thành phần mới (đọc quá cuối mảng SoA của kernel SIMD, bảng khối, ghép chữ số, kho Fast); **0 báo cáo** AddressSanitizer / UBSan / LeakSanitizer.
+- Mọi cấu hình đo — 10 đa giác/độ phân giải × 11 cấu hình × 2 khối lượng (§8.6), 4 cấu hình đa giác sao 100K đỉnh × 11 × 2 (§8.8) và 14 cấu hình Stage 1 × 6–8 nhóm điểm (§8.7) — cho **0 điểm lệch ground truth** (`AcceleratedPip`, `orient2d` chính xác).
+
+### 8.11 Đính chính / điều rút ra so với bài báo (Pha 4)
+
+| Bài báo | Thực tế đo |
+|---|---|
+| "một chu kỳ AVX-512" cho 8 cạnh | chưa thể đo AVX-512 trên máy này; **đã đo ở Pha 5b (§10.4): đổi riêng Stage 2 từ AVX2 sang AVX-512 chỉ tăng thông lượng đầu-cuối 1.00–1.12× ở điểm bám biên, nên «một chu kỳ cho 8 cạnh» không biến thành gấp đôi thông lượng**. AVX2: 4 cạnh/vector, 0.8–1.8 ns/cạnh ở K = 1024 (tiền lọc x-active / tính định hướng đầy đủ); AVX2 so với scalar công bằng chỉ **1.5–2.1× (biên thật) … 3.2–6.5× (xấu nhất)**; so với `orient2d`-mỗi-cạnh của Pha 3: 7–12× ở xấu nhất |
+| `y_eval = m·(px − x0) + y0` với dung sai và mảng M | thay bằng vị từ định hướng có bộ lọc + `orient2d` chính xác theo lane: **chính xác tuyệt đối** và bỏ mảng M (−20% mảng cạnh) |
+| Stage 1 phân định 88–92% điểm trong ô biên | Pha 1 (§3): 83.9–89.5% với điểm đều, 5.6–7.5% với điểm bám biên. Pha 4 (§8.7): tái hiện cho ô ≤ 2 cạnh (87.5–96.3%) nhưng **giảm theo K** (60–73% ở K 9–64 của đa giác thật; ≤ 5% khi K > 64); bật Stage 1 chậm hơn 25–56% ở ô ≤ 2 cạnh và chỉ lợi ~15–33% ở K 5–16 ⇒ ảnh hưởng đầu-cuối ≈ 0 |
+| Tăng tốc encoder 4–6× nhờ bỏ libm | Pha 2 + Pha 4: **19–40× libh3** (AVX2) nhờ viết lại cả vòng chữ số; so với scalar cùng thuật toán chỉ ~3× (4 lane double) |
+| Mọi cạnh của ô trong SoA đệm khối 8 | K trung bình 1.2–1.5 (độ phân giải mịn) nên đệm làm phình 2–5.7×; nhúng ≤ 2 cạnh vào bản ghi + SoA không đệm cho ô nhiều cạnh |
+| Chỉ mục tinh gọn (Rank/Select) là mấu chốt hiệu năng | offset Rank/Select chỉ 0.2–0.3% bộ nhớ và nằm ngoài đường nóng; **nút thắt của đường truy vấn là bảng ô (Cin/Cout, dự đoán nhánh), encoder, và số lần trượt cache của Stage 2** |
+
+### 8.12 Còn lại / hướng tiếp
+
+- **Pha 5b** (đã đo, §10): AVX-512 trên Xeon thật (front end 8 lane double; vòng chữ số 16 lane; Stage 2 8 cạnh/vector). Kỳ vọng cũ «lợi nhất ở chế độ K lớn» **không đúng**: mức tăng đến từ encoder (1.32–1.38× so với AVX2 ở điểm đều), còn đổi riêng Stage 2 sang AVX-512 chỉ tăng thông lượng đầu-cuối 1.00–1.12× ở điểm bám biên (F100K res 10, K̄ lớn: 1.15× cho toàn bộ AVX-512 so với AVX2).
+- Front end (34 ns, 52% encode) và `finish_cell` (13–18 ns): gom xoay/ô gốc vào SIMD; thay 6 phép `gather` bằng tải theo khối.
+- Đa luồng theo lô điểm (độc lập hoàn toàn); chưa làm.
+- **Chế độ K lớn** (§8.8): chi phí tuyến tính theo K (~1.7 ns/cạnh với AVX2) và Stage 1 8×8 vô dụng khi K > 64. Hai hướng chưa làm: lưới con thích nghi theo K (vd. 16×16 hoặc 32×32 khi K > 16) và sắp cạnh trong ô theo x kèm tìm nhị phân vùng x-active để cắt phạm vi quét; cả hai nằm ngoài bài báo.
+- **Bộ dựng chỉ mục** cho đa giác 100K đỉnh tốn 24 s (res 7) … 574 s (res 10) (§8.8); chưa phân tích nguồn chi phí, cần khi Pha 5 đo thời gian dựng.
+- Cạnh nhân bản 5–12× (một cạnh dài nằm trong nhiều ô): gián tiếp bằng id cạnh 4 byte (đổi tính liên tục của bộ nhớ lấy dung lượng).
+
+## 9. Benchmark RQ1–RQ4 trên máy dev (Pha 5)
+
+Mã: `tools/phase5_bench.cpp` (thí nghiệm E1–E8), `include/pip/engine/{rtree,slab,geos}_baseline.hpp` + `src/{rtree,slab,geos}_baseline.cpp` (baseline mới), `benchmark/data_generator.{hpp,cpp}` (đa giác fractal, điểm cụm, điểm bám biên), `python/visualize_results.py` (biểu đồ + `summary.md`), `scripts/{run_phase5_bench,make_figures}.sh`, `tests/test_baselines.cpp` (9 test mới: đa giác fractal là đa giác đơn, bộ sinh điểm và hồi quy «điểm luôn nằm trong miền lon/lat», R-tree / slab / GEOS khớp ground truth kể cả điểm trên biên, đa giác có lỗ và multipolygon), `scripts/run_verification.sh`. Số liệu thô: `docs/results/results.csv` (+ `results_build.csv`, `phase5_env.txt`, `phase5_bench_log.txt`); biểu đồ: `docs/results/figures/` (mỗi hình kèm bảng CSV trong `tables/`); mọi bảng của mục này sinh tự động trong `docs/results/figures/summary.md`.
+
+**Tái lập bằng hai lệnh** (WSL, sau `scripts/sync_to_wsl.sh`; không chạy việc nặng khác song song, nếu không số đo lệch tới ~2×):
+
+```
+bash scripts/run_phase5_bench.sh full    # ≈ 1 giờ → docs/results/results.csv (+ results_build.csv, phase5_env.txt, nhật ký)
+bash scripts/make_figures.sh             # mọi biểu đồ (nền sáng, nền tối, họa tiết) + bảng CSV + summary.md từ results.csv
+```
+
+`run_phase5_bench.sh quick` (≈ 5 phút, ít điểm hơn, `results_quick.csv`) kiểm lại toàn bộ đường ống; chạy một phần: `run_phase5_bench.sh full "" "" e4` (nối thêm vào CSV hiện có).
+
+**Phạm vi và giới hạn (đọc trước khi trích số).**
+- Mọi phép đo là **vị từ điểm-trong-đa-giác cho MỘT đa giác (có lỗ) × N điểm**, một luồng, trên cùng máy với Pha 2–4: AMD Ryzen 5 PRO 7530U (Zen 3, laptop cắm sạc, gói nguồn Balanced, TSC 1.998 GHz, **xung nhịp lõi ước lượng ≈ 3.95 GHz** — §9.11; số tuyệt đối của §8, đo ở lõi ~2 GHz, thấp hơn mục này ≈ 2.2× nên không so trực tiếp), WSL2, g++-13 `-O3`, **AVX2 (không có AVX-512)**. Chưa đo join nhiều đa giác × nhiều điểm; chưa đo đa luồng. AVX-512 được đo riêng ở Pha 5b trên Xeon (§10; không gộp vào CSV của mục này vì khác máy).
+- Số điểm tối đa **100M** (bài báo nêu 300M): thông lượng gần như phẳng từ 1M đến 100M (§9.6, E2) nên không kỳ vọng thay đổi kết luận.
+- **`slab` không phải Simba.** Simba là hệ phân tán trên Spark; dự án không chạy được nó. `slab` là đại diện đơn nút cho họ «chỉ mục không gian phẳng trên cạnh, không dùng DGGS», dùng *cùng* kernel Stage 2 chính xác của Tri-State ⇒ chỉ khác Tri-State ở cách chọn tập cạnh phải kiểm tra. Không trích con số của `slab` như số của Simba.
+- R-tree là bản **tự viết** (STR bulk-load), không phải Boost.Geometry / libspatialindex; hằng số có thể khác vài chục phần trăm, thứ hạng theo số đỉnh thì không đổi.
+- Độ dao động giữa các lượt đo cỡ ±10% (như §8); khác biệt nhỏ hơn mức đó không có ý nghĩa.
+
+### 9.1 Thiết kế thí nghiệm
+
+| Mã | RQ | Đo gì | Đa giác | Khối lượng điểm | Số điểm | res H3 |
+|---|---|---|---|---|---|---|
+| E1 | 1a | thông lượng theo **số đỉnh** | F1K, F10K, F100K | đều | 10M | 10, 12 |
+| E2 | 1b | thông lượng theo **số điểm** | F10K | đều | 1M, 10M, 100M | 10 |
+| E3 | 1c | thông lượng theo **phân phối điểm** | F1K, F10K, F100K | cụm Gaussian; bám biên | 10M | 10, 12 |
+| E4 | 2 | **FPR/FNR** theo độ phân giải; GEOS làm oracle độc lập | F1K, F10K, F100K (res 7–12); VNM (7–10); NOR (7–9) | đều; cụm; bám biên | 1M | 7–12 |
+| E5 | 3 | **bộ nhớ** theo số đỉnh | F1K, F3K, F10K, F30K, F100K, F300K | đều (chỉ để kiểm đúng) | 1M | 10, 12 |
+| E6 | 4 | **ablation**, 11 biến thể | F10K; F100K; VNM; USA | đều; bám biên; cụm | 10M; 2M; 2M | 10; 12; 9; 6 (theo đa giác) |
+| E7 | 1 | **dữ liệu thật** Natural Earth | VNM, NOR, IDN, CHL, USA, RUS, CAN | đều; bám biên | 10M; 1M | 9, 9, 8, 8, 6, 6, 8 (theo đa giác, như Pha 4) |
+| E8 | – | **thời gian dựng** chỉ mục (một luồng) | F1K, F10K, F100K, F300K | – | – | 8, 10, 11, 12 |
+
+### 9.2 Các phương pháp so sánh
+
+| `method` | Mô tả | Exact? |
+|---|---|---|
+| `tristate` | Cấu hình đầy đủ của Pha 4: bố cục Fast, Stage 1 `Auto`, Stage 2 AVX2, encoder vector hóa (`encoder = vec`), pipeline lô nhiều tầng. Biến thể `encoder = libh3` dùng `latLngToCell` | có |
+| `juhasz` | Baseline của bài báo gốc: polyfill đa giác thành tập ô (ô thuộc tập khi **tâm ô** nằm trong đa giác, như `polygonToCells`) rồi equi-join `pt.cell == poly.cell`; không có kiểm tra hình học. Tập ô lấy từ cùng bước liệt kê của Tri-State nên khác biệt duy nhất là xử lý ô biên. `encoder = vec` hoặc `libh3` | **không** (sai ở ô biên) |
+| `geos` | GEOS 3.13.1, hình học *prepared* (`GEOSPreparedIntersectsXY_r`, API C, không cấp phát Point); `intersects` trên vùng đóng = «trong hoặc trên biên», đúng ngữ nghĩa §1. Vòng chẵn-lẻ của engine → vùng bằng `GEOSBuildArea_r`. Cấu hình thực dụng nhất (PostGIS / Shapely) và là **oracle độc lập** với ground truth tự viết | có |
+| `rtree` | R-tree trên cạnh, STR bulk-load (fanout 16); truy vấn vùng {px}×[py, +∞) rồi đếm giao tia bằng vị từ chính xác (`s2::edge_filtered`: bộ lọc tĩnh Shewchuk + `orient2d`) | có |
+| `slab` | Cạnh chia vào ~√L khúc theo x (16…4096), SoA; truy vấn quét các cạnh của đúng một khúc bằng kernel Stage 2 (scalar hoặc AVX2). `simd = scalar` / `avx2` | có |
+| `exact_scalar` | Chính ground truth (`AcceleratedPip`: x-bucket + `orient2d` chính xác cho mọi cạnh x-active), một luồng; đo tối đa 2M điểm | có |
+| `tristate_scalar` | Tri-State với **encoder scalar + FMA phần cứng và Stage 2 vô hướng** (toàn bộ SIMD tắt; cùng bố cục Fast, Stage 1 `Auto`, pipeline). Đường cơ sở scalar công bằng cho «SIMD ×» và cho so sánh scalar-với-scalar với `slab`; có trong E1, E3, E6 (`simd = scalar`, `encoder = vec_scalar`) | có |
+| `tristate_*` | Biến thể ablation (E6) và các bố cục Compact (E5): `_s1_on`, `_s1_off`, `_simd_scalar`, `_enc_scalarfma`, `_enc_libh3`, `_simple_batch`, `_compact_succinct`, `_compact_csr`, `_phase3_like`, `_all_off` | có |
+
+«Exact» được **kiểm trong chính lần chạy**: cột `fp`, `fn` so với ground truth chính xác, và `vs_geos_mismatch` = số điểm khác đầu ra GEOS (xem §9.5).
+
+### 9.3 Đa giác và khối lượng điểm
+
+- **Đa giác tổng hợp «bờ biển fractal»** `F<V>` (`make_fractal_polygon`): cỡ thành phố (bán kính 0.05° ≈ 5.5 km, tâm (105.85, 21.03)), vòng ngoài có *đúng* V đỉnh cộng 2 lỗ fractal nhỏ (mỗi lỗ max(16, V/50) đỉnh). Dựng dưới dạng đa giác hình sao quanh tâm với bán kính R(θ) là chuỗi fractal (dịch chuyển điểm giữa một chiều, Hurst 0.75, biên độ thô 0.12) ⇒ **luôn là đa giác đơn** và chu vi gần như không đổi khi V tăng (cạnh ngắn dần), đúng như bờ biển được số hóa mịn hơn. Cột `n_vertices` của CSV = *tổng* đỉnh các vòng (F1K = 1040, F10K = 10400, F100K = 104000). Lý do không dùng đa giác sao ngẫu nhiên của Pha 4: chu vi ∝ V (cạnh dài xuyên tâm; 100K đỉnh ⇒ chu vi ~1.1 triệu km) nên mỗi ô biên chứa hàng trăm cạnh và bộ dựng tốn 24–574 s (§8.8) — không phải hình dạng mà một bộ dữ liệu địa lý có thật sẽ có.
+- **Đa giác thật**: Natural Earth 1:10m, 7 quốc gia (`~/pip_data/<mã>.txt`, nạp bằng `load_polygon_txt` như Pha 1–4).
+- **Khối lượng điểm** (hạt giống cố định ⇒ tái lập được):
+  - `uniform`: đều trong hộp bao của đa giác.
+  - `cluster`: 16 cụm Gaussian có tâm là *đỉnh ngẫu nhiên* của đa giác (σ = 2% cạnh lớn của hộp bao ⇒ cụm vắt ngang biên), cộng 10% điểm nền đều.
+  - `boundary` «bám biên 10⁻³…10⁻⁹°»: chọn ngẫu nhiên một cạnh; 10% đặt đúng một đầu mút, 10% đặt trên đoạn (nội suy), 80% lệch pháp tuyến ±10^−k độ với k ∈ [3, 9]. Là trường hợp xấu nhất cho Tri-State (mọi điểm vào Stage 2) và chủ ý khó cho Juhász.
+
+### 9.4 Phương pháp đo
+
+- **Thông lượng** (`throughput_mpts`) = số điểm / thời gian của lượt *nhanh nhất*; làm nóng bằng ≤ 200K điểm; số lượt thích nghi theo thời gian ước tính (< 1 s: 5 lượt; < 5 s: 3; < 30 s: 2; còn lại 1). Một luồng. Mọi baseline đo **trong cùng thí nghiệm, cùng tiến trình** với Tri-State và trên cùng mảng điểm SoA (so sánh *giữa* hai thí nghiệm chạy ở hai thời điểm chỉ đáng tin tới ±10%).
+- **`cycles_per_point`** = số tick TSC (`rdtsc`, 1.998 GHz, cố định) / số điểm của lượt nhanh nhất. **Không phải chu kỳ lõi thực** (xung lõi đổi theo DVFS); chỉ dùng để so sánh tương đối trong cùng phiên.
+- **`ram_bytes`** = byte của cấu trúc truy vấn: Tri-State = bảng khối + tập fallback + kho biên (`TriStateMemory::total()`); Juhász = bảng băm ô; R-tree / slab / `exact_scalar` = `bytes()`; **GEOS** = phần heap tăng thêm khi dựng hình học + prepare + bộ định vị (`mallinfo2`; GEOS không có API đo kích thước), cột `rss_delta_bytes` giữ thêm mức tăng RSS. Không tính mảng điểm và đa giác gốc.
+- **`fpr` = FP / (TN + FP)**, **`fnr` = FN / (TP + FN)** so với ground truth chính xác; `tp/tn/fp/fn` ghi nguyên số đếm.
+- **`stage1_resolved_ratio`** (chỉ hàng Tri-State) = Stage 1 / (Stage 1 + Stage 2) trong các điểm *đi vào ô biên* trên ≤ 2M điểm đầu. Với `Stage1Mode::Auto` (mặc định) Stage 1 chỉ chạy ở ô đủ nhiều cạnh; con số so được với «88–92%» của bài báo là của hàng `tristate_s1_on` (E6). **`fallback_ratio`** = trong các cạnh x-active mà Stage 2 phải đánh giá, tỉ lệ cạnh mà bộ lọc tĩnh không chắc dấu ⇒ gọi `orient2d` chính xác (từ §12.1 đi qua `orient2d_adaptive`, rẻ hơn ×16 ở ca suy biến). **`enc_fallback_ratio`** = tỉ lệ điểm encoder vector hóa phải rơi về libh3 (vùng bảo vệ, §6.3).
+- **`build_seconds`** = thời gian dựng chỉ mục Tri-State một luồng (E8 đo riêng theo res).
+- **`canary_ghz`** = xung nhịp **lõi** ước lượng ngay trước và sau mỗi phép đo (trung bình), từ một chuỗi phụ thuộc `imul + add` dài 4 chu kỳ/vòng (~10 ms; lấy lượt nhanh nhất của 3). Cần vì TSC không đổi khi CPU đổi xung (DVFS / boost) nên `cycles_per_point` không cho biết lõi chạy nhanh hay chậm. Hàng nào có canary đầu và cuối lệch > 15% được gắn `note = xung_nhip_doi_trong_phep_do`.
+
+### 9.5 Chế độ ground truth và schema `results.csv`
+
+Ground truth là `AcceleratedPip` (x-bucket + `orient2d` chính xác; đã kiểm với số nguyên 128-bit và với GEOS ở §1), chạy **12 luồng, ngoài vùng đo thời gian**. Cột `ground_truth_mode` ghi rõ nó phủ bao nhiêu điểm:
+
+| `ground_truth_mode` | Khi nào | Nghĩa |
+|---|---|---|
+| `exact_all` | số điểm của khối lượng ≤ 10M | **mọi** điểm được so với ground truth chính xác |
+| `exact_sample1M` | khối lượng > 10M (E2 với 100M) | **1M điểm đầu** (điểm i.i.d. nên là mẫu ngẫu nhiên độc lập); FP/FN/FPR/FNR tính trên mẫu này |
+
+Theo quy ước của kế hoạch (mục 4), với 100M điểm chỉ so trên mẫu 1M điểm ngẫu nhiên; phần «toàn bộ điểm bám biên» được kiểm riêng và **đầy đủ** (`exact_all`) ở khối lượng `boundary` của E3 (10M điểm), E4 (1M), E6 (2M) và E7 (1M).
+
+Số điểm thực sự được so của một hàng là `tp + tn + fp + fn` (≤ `n_points`); phương pháp bị giới hạn 2M điểm vì quá chậm (`libh3`, `exact_scalar`) vẫn được so trên đúng 2M điểm đó. `vs_geos_mismatch` = số điểm (trong phần đã so) mà đầu ra khác GEOS; **bắt buộc bằng 0 với mọi phương pháp exact**, còn với `juhasz` thì khác 0 là hệ quả bình thường.
+
+`results.csv` có **14 cột bắt buộc của kế hoạch đứng đầu, đúng thứ tự** (`method, encoder, simd, res, n_vertices, n_points, throughput_mpts, cycles_per_point, fpr, fnr, ram_bytes, stage1_resolved_ratio, fallback_ratio, ground_truth_mode`), sau đó là **14 cột mở rộng** (thêm vào cuối nên tương thích ngược): `experiment`, `workload`, `polygon`, `layout`, `build_seconds`, `tp`, `tn`, `fp`, `fn`, `enc_fallback_ratio`, `vs_geos_mismatch`, `rss_delta_bytes`, `canary_ghz`, `note`. Phải mở rộng vì schema của kế hoạch không có cột khối lượng điểm: hàng `(tristate, res 10, 10400 đỉnh, 10M điểm)` của khối lượng *đều* và *bám biên* sẽ không phân biệt được. Người đọc theo đúng schema của kế hoạch chỉ cần lấy 14 cột đầu. Ô trống = không áp dụng (vd. `stage1_resolved_ratio` của baseline không phải Tri-State, hoặc `vs_geos_mismatch` của chính hàng GEOS).
+
+### 9.6 RQ1 — thông lượng (E1, E2, E3, E7)
+
+Mọi số trong mục này: một luồng, AVX2, lõi ≈ 3.95 GHz (§9.11), ground truth `exact_all` (riêng dòng 100M của E2 là `exact_sample1M`), **0 điểm sai và 0 điểm khác GEOS ở mọi phương pháp exact**. Bảng đầy đủ (kể cả cụm Gaussian, res 12, vô hướng-so-với-vô hướng, từng khối lượng): `docs/results/figures/summary.md`; hình 1, 1b, 3, 4, 7.
+
+**E1 — điểm đều, 10M điểm, res 10** (Mpts/s; «÷» = Tri-State / baseline):
+
+| đa giác (đỉnh) | Tri-State | Juhász | GEOS | R-tree | slab AVX2 | ÷ Juhász | ÷ GEOS | ÷ R-tree | ÷ slab |
+|---|---|---|---|---|---|---|---|---|---|
+| F1K (1 040) | 27.3 | 26.0 | 7.86 | 7.33 | 22.5 | 1.1× | 3.5× | 3.7× | 1.2× |
+| F10K (10 400) | 26.8 | 26.7 | 5.14 | 2.75 | 12.5 | 1.0× | 5.2× | 9.8× | 2.1× |
+| F100K (104 000) | 25.1 | 26.1 | 3.33 | 0.97 | 5.47 | 1.0× | 7.5× | 25.8× | 4.6× |
+
+Ở res 12 gần như giống hệt: Tri-State 24.0 / 26.2 / 25.5; ÷GEOS 3.1 / 5.1 / 7.7; ÷R-tree 3.3 / 9.6 / 26.3; ÷slab 1.1 / 2.1 / 4.7 (ô Juhász F100K res 12 = 20.0 là điểm thấp bất thường: ở lần chạy 2 GHz nó bằng Tri-State, 11.3 so với 11.6 — coi là nhiễu đo).
+
+- **Thông lượng Tri-State phẳng theo số đỉnh** (24–27 Mpts/s ≈ 72–80 tick TSC ≈ 140–160 chu kỳ lõi mỗi điểm): với điểm đều chi phí bị chặn bởi encoder + một lần tra bảng khối, không phải bởi hình học. Cả bốn baseline chậm đi khi đa giác mịn hơn 100×: GEOS 7.9 → 3.3 (÷2.4), slab 22.5 → 5.5 (÷4.1), R-tree 7.3 → 0.97 (÷7.6) ⇒ lợi thế của Tri-State tăng từ 1.1–3.7× lên 4.6–25.8×.
+- **Với Juhász thì không hơn**: ÷ Juhász = 1.0–1.3× (hai phương pháp dùng chung encoder và cùng một lần tra ô; chi phí hình học của Tri-State chỉ phát sinh ở ô biên, chiếm ít điểm). Điểm khác biệt là Juhász sai (§9.7).
+- **Tách đóng góp encoder khỏi thuật toán** (kế hoạch §3.6; E1, điểm đều, res 10):
+
+| đa giác | Tri-State (encoder vector) | Tri-State (libh3) | Juhász (libh3) | GEOS | R-tree | slab AVX2 | ground truth 1 luồng |
+|---|---|---|---|---|---|---|---|
+| F1K | 27.3 | 1.27 | 1.28 | 7.86 | 7.33 | 22.5 | 11.1 |
+| F10K | 26.8 | 1.28 | 1.30 | 5.14 | 2.75 | 12.5 | 7.60 |
+| F100K | 25.1 | 1.29 | 1.27 | 3.33 | 0.97 | 5.47 | 4.89 |
+
+  Với encoder libh3 cả Tri-State lẫn Juhász bị chặn ở **1.27–1.30 Mpts/s** (≈ 1 570 tick TSC ≈ 3 100 chu kỳ lõi mỗi điểm): **chậm hơn GEOS 6.2× / 4.0× / 2.6×** (1K / 10K / 100K đỉnh) và chậm hơn R-tree 5.8× / 2.1× ở 1K / 10K đỉnh (chỉ nhanh hơn R-tree 1.3× ở 100K). Nghĩa là phần lớn lợi thế trước GEOS / R-tree / slab đến từ **encoder vector hóa (×21 so với libh3)**, không phải riêng cấu trúc Tri-State. Ground truth một luồng của chính dự án (x-bucket + `orient2d` chính xác, không DGGS, không SIMD; đo trên 2M điểm) đã nhanh hơn GEOS 1.4–1.5× và R-tree 1.5–5.0× ở cả ba cỡ đa giác.
+- **Đóng góp riêng của cấu trúc** thể hiện ở so sánh scalar-với-scalar (cùng kernel Stage 2; E1, res 10; «Tri-State scalar» = encoder scalar+FMA và Stage 2 vô hướng):
+
+| đa giác | Tri-State AVX2 | Tri-State scalar | SIMD × | slab AVX2 | slab scalar | SIMD × | Tri-State scalar ÷ slab scalar |
+|---|---|---|---|---|---|---|---|
+| F1K | 27.3 | 9.91 | 2.8× | 22.5 | 14.7 | 1.5× | **0.7×** |
+| F10K | 26.8 | 9.80 | 2.7× | 12.5 | 6.98 | 1.8× | 1.4× |
+| F100K | 25.1 | 9.17 | 2.7× | 5.47 | 2.80 | 2.0× | 3.3× |
+
+  Ở 1K đỉnh một slab vô hướng đơn giản **nhanh hơn** Tri-State vô hướng (14.7 so với 9.9); lợi thế cấu trúc chỉ xuất hiện từ ~10K đỉnh và tăng theo số đỉnh. SIMD cho Tri-State ×2.7–2.8 (chủ yếu ở encoder) và cho slab ×1.5–2.0.
+
+**E2 — theo số điểm** (F10K, res 10, điểm đều; Mpts/s):
+
+| điểm | ground truth | Tri-State | Juhász | GEOS | R-tree | slab AVX2 |
+|---|---|---|---|---|---|---|
+| 1M | `exact_all` | 27.1 | 26.3 | 5.31 | 2.85 | 12.6 |
+| 10M | `exact_all` | 26.4 | 27.2 | 5.27 | 2.81 | 12.7 |
+| 100M | `exact_sample1M` | 26.6 | 26.6 | 5.21 | 2.78 | 12.5 |
+
+Mọi phương pháp **phẳng theo số điểm** (chênh ≤ 3% giữa 1M và 100M): không có hiệu ứng bộ nhớ đệm hay phình bộ nhớ đáng kể; kết luận không đổi khi đi tới 300M điểm của bài báo.
+
+**E3 — phân phối điểm** (10M điểm). Cụm Gaussian vắt ngang biên gần như giống điểm đều: Tri-State 18.9–24.8 Mpts/s, ÷ baseline exact tốt nhất = 1.1–1.2× (F1K), 2.0–2.2× (F10K), 3.6–4.5× (F100K); ÷ Juhász = 0.8–1.1×. **Điểm bám biên 10⁻³…10⁻⁹°** (mọi điểm vào ô biên và Stage 2 — trường hợp xấu nhất):
+
+| đa giác | cạnh/ô biên K̄ (res 10 / 12) | Tri-State res 10 | Tri-State res 12 | Juhász res 10 / 12 | GEOS | R-tree | slab AVX2 | Tri-State ÷ best exact (res 10 / 12) |
+|---|---|---|---|---|---|---|---|---|
+| F1K | 4.3 / 1.6 | 13.8 | 16.8 | 24.6 / 21.4 | 5.88 | 5.54 | 16.6 | 0.8× / 1.0× |
+| F10K | 30.0 / 5.1 | 9.27 | 12.4 | 25.0 / 22.5 | 3.24 | 2.32 | 8.86 | 1.0× / 1.4× |
+| F100K | 267.9 / 33.5 | 4.04 | 8.39 | 24.9 / 21.9 | 2.02 | 0.79 | 3.68 | 1.1× / 2.3× |
+
+Thông lượng Tri-State giảm theo K̄ (số cạnh Stage 2 phải quét) nên **lưới mịn hơn (res 12) cứu được 1.2–2.1×**; ở res 10 Tri-State và slab quét cùng một tập cạnh nên **không hơn slab AVX2** (0.8–1.1×); chỉ hơn GEOS 2.0–2.9× và R-tree 2.5–5.1×. Juhász nhanh hơn Tri-State 1.3–6.2× trên khối lượng này **vì bỏ qua hình học** và sai 37–62% số điểm (§9.7). Ví dụ phản biện cho tuyên bố «giữ toàn bộ ưu thế tốc độ của hash-join»: đúng với điểm đều / cụm (0.8–1.3× Juhász), không đúng với điểm bám biên (0.16–0.79×).
+
+**E7 — dữ liệu thật** (Natural Earth, 7 quốc gia; Mpts/s; «÷ best» = Tri-State / baseline exact tốt nhất trong GEOS, R-tree, slab AVX2):
+
+| quốc gia (đỉnh, res) | điểm đều: Tri-State | Juhász | ÷ best | điểm bám biên (1M): Tri-State | Juhász | ÷ best |
+|---|---|---|---|---|---|---|
+| VNM (4 141, 9) | 25.1 | 8.41 | 2.3× | 15.2 | 11.6 | 2.1× |
+| NOR (15 697, 9) | 23.9 | 8.73 | 2.4× | 11.7 | 8.69 | 3.5× |
+| CHL (17 034, 8) | 26.8 | 16.6 | 3.0× | 14.3 | 18.8 | 6.8× |
+| IDN (19 301, 8) | 24.4 | 10.3 | 3.3× | 13.4 | 12.6 | 2.5× |
+| USA (35 637, 6) | 26.4 | 22.4 | 2.4× | 10.1 | 22.1 | 4.6× |
+| RUS (36 542, 6) | 25.2 | 19.8 | 3.0× | 10.9 | 21.4 | 3.4× |
+| CAN (67 781, 8) | 15.1 | 14.2 | 5.5× | 8.80 | 13.3 | 4.0× |
+
+Trên đa giác thật Tri-State hơn baseline exact tốt nhất **2.3–5.5×** (điểm đều) và 2.1–6.8× (bám biên), và hơn cả Juhász 1.06–3.0× ở điểm đều (nhiều khả năng do bảng băm ô của Juhász lớn 25–403 MB ở CHL / IDN / VNM / CAN (6–13 MB ở USA / RUS) nên trượt cache nhiều hơn khối chữ số gọn của Tri-State — chưa kiểm chứng bằng bộ đếm phần cứng). Ở điểm bám biên Juhász vẫn nhanh hơn ở 4/7 nước (USA, RUS, CHL, CAN), kèm sai 45–51%. CAN (67K đỉnh, chỉ mục 47 MB) là ngoại lệ chậm của Tri-State (15.1 so với ~25): nghi do chỉ mục vượt bộ nhớ đệm L3, cũng chưa kiểm chứng.
+
+### 9.7 RQ2 — độ chính xác theo độ phân giải (E4)
+
+165 hàng (75 cấu hình {đa giác × khối lượng × res} cho mỗi trong Tri-State và Juhász, cộng 15 hàng GEOS; 1M điểm mỗi khối lượng; ground truth `exact_all`): **Tri-State 0 FP, 0 FN và 0 điểm khác GEOS ở cả 75 cấu hình**; GEOS cũng 0 sai (hai oracle độc lập đồng ý từng điểm). FPR / FNR của Juhász (%, F10K; hình 2 vẽ đủ 5 đa giác):
+
+| res | điểm đều FPR / FNR | cụm Gaussian FPR / FNR | điểm bám biên FPR / FNR |
+|---|---|---|---|
+| 7 | 24.0 / 12.0 | 18.6 / 66.1 | 46.0 / 53.5 |
+| 8 | 12.7 / 4.02 | 20.8 / 27.1 | 52.5 / 44.0 |
+| 9 | 4.99 / 2.34 | 18.5 / 10.9 | 44.9 / 48.9 |
+| 10 | 2.17 / 0.94 | 5.96 / 6.35 | 43.0 / 45.5 |
+| 11 | 0.98 / 0.40 | 2.89 / 2.42 | 42.7 / 42.0 |
+| 12 | 0.40 / 0.18 | 1.07 / 1.14 | 36.7 / 41.6 |
+
+- Với điểm đều, sai số của Juhász giảm ÷2–2.5 mỗi cấp res (≈ √7, tỉ lệ với cỡ ô, tức với tỉ lệ ô biên) nhưng chỉ **tiệm cận 0, không bao giờ bằng 0**; với đa giác thật lớn, nhỏ hơn nhiều (VNM res 10: 0.015% / 0.049%; NOR res 9: 0.004% / 0.25%) vì tỉ lệ ô biên nhỏ.
+- Với **điểm bám biên sai số không giảm theo res** (36.5–52.5% FPR, 38.2–62.0% FNR ở cả F1K / F10K / F100K và mọi res 7–12; 42–50% ở VNM, NOR): Juhász đoán gần như ngẫu nhiên khi điểm cách cạnh ≤ 10⁻³°. Đây là kết quả tự đo của dự án (bài của Juhász chỉ báo số điểm «extra / missed», không báo FPR / FNR).
+- Hệ quả thực hành: FPR / FNR phụ thuộc mạnh vào **phân phối điểm**, không chỉ vào res; con số «0.4%» ở điểm đều res 12 che khuất 37–42% ở điểm gần biên.
+
+### 9.8 RQ3 — bộ nhớ theo số đỉnh (E5)
+
+`ram_bytes` (MB; §9.4). Tri-State Fast = bố cục tốc độ (mặc định); Compact = bố cục tinh gọn:
+
+| res | đa giác | Tri-State Fast | Compact Rank/Select | Compact CSR | Juhász (bảng băm) | R-tree | slab | GEOS |
+|---|---|---|---|---|---|---|---|---|
+| 10 | F1K | 0.142 | 0.109 | 0.112 | 0.098 | 0.068 | 0.037 | 0.027 |
+| 10 | F10K | 0.578 | 0.540 | 0.542 | 0.098 | 0.552 | 0.346 | 0.252 |
+| 10 | F100K | 4.75 | 4.72 | 4.71 | 0.098 | 4.47 | 3.38 | 2.50 |
+| 10 | F300K | 14.0 | 14.0 | 14.0 | 0.098 | 17.6 | 10.1 | 7.49 |
+| 12 | F1K | 0.794 | 0.702 | 0.731 | 6.29 | 0.068 | 0.037 | 0.027 |
+| 12 | F10K | 1.42 | 1.15 | 1.18 | 6.29 | 0.552 | 0.346 | 0.252 |
+| 12 | F100K | 5.82 | 5.47 | 5.48 | 6.29 | 4.47 | 3.38 | 2.50 |
+| 12 | F300K | 15.3 | 14.9 | 14.9 | 6.29 | 17.6 | 10.1 | 7.49 |
+
+- **Bộ nhớ Tri-State ∝ số đỉnh** (mọi cấu trúc cạnh đều thế): ~45 byte/đỉnh ở 300K đỉnh. So với **R-tree** (cùng bậc): R-tree / Tri-State Fast = 0.09–1.26× — R-tree *nhỏ hơn* Tri-State với đa giác ≤ 100K đỉnh (1.05–12×), chỉ lớn hơn 15–26% ở 300K. slab và GEOS còn nhỏ hơn (3–72% của Tri-State). Tức kỳ vọng tiết kiệm RAM so với R-tree của câu hỏi RQ3 **không tái hiện**.
+- So với **bảng băm DGGS** (kích thước ∝ số ô trong đa giác, không phụ thuộc số đỉnh): ở res 12 Tri-State nhỏ hơn 7.9× (1K đỉnh), 6.2×, 4.4×, 2.5×, 1.1× (100K đỉnh) rồi lớn hơn 2.4× ở 300K; ở **res 10 Tri-State lớn hơn bảng băm ở mọi cỡ** (bảng băm chỉ 0.098 MB vì đa giác chỉ có ~5 000 ô). Lợi thế chỉ có khi *đa giác thô so với cỡ ô và độ phân giải mịn*.
+- **Mã hóa tinh gọn (Rank/Select) tiết kiệm ≤ 4% so với CSR** (−3.3% ở F1K res 10 … +0.4% ở 300K) và Compact tiết kiệm 0–23% so với Fast (lớn nhất ở đa giác nhỏ, nơi bản ghi 128 byte của Fast chiếm tỉ lệ cao; ~0% từ 100K đỉnh). Bộ nhớ bị chi phối bởi **tọa độ cạnh** (và bảng khối ở res mịn), không phải cấu trúc chỉ mục ô — khớp §7.5 / §8.11.
+
+### 9.9 RQ4 — ablation (E6)
+
+Thông lượng của từng biến thể, % so với hệ thống đầy đủ ở cùng khối lượng (đầy đủ = 100%; mọi biến thể 0 điểm sai; hình 6; bảng đầy đủ kèm cụm Gaussian trong `summary.md`). Mỗi ô: điểm đều / điểm bám biên.
+
+| biến thể (tắt / đổi đúng một thành phần) | F10K res 10 | F100K res 12 | USA res 6 | VNM res 9 |
+|---|---|---|---|---|
+| *đầy đủ (Mpts/s)* | *26.5 / 9.19* | *24.9 / 7.84* | *26.3 / 9.92* | *24.9 / 14.9* |
+| Stage 1 luôn bật | 100% / 100% | 100% / 107% | 100% / 101% | 101% / 89% |
+| Tắt Stage 1 | 97% / 103% | 97% / 98% | 100% / 109% | 102% / 101% |
+| Stage 2 vô hướng | 99% / 75% | 100% / 80% | 100% / 78% | 102% / 98% |
+| Encoder vô hướng + FMA | 37% / 64% | 36% / 67% | 41% / 67% | 39% / 52% |
+| **Toàn bộ vô hướng** (encoder + Stage 2) | **37% / 53%** | **36% / 54%** | **41% / 56%** | **39% / 52%** |
+| Encoder libh3 | 4.8% / 13% | 4.3% / 13% | 5.5% / 14% | 4.8% / 8% |
+| Không pipeline nhiều tầng | 89% / 102% | 93% / 93% | 98% / 87% | 98% / 69% |
+| Kho Compact + Rank/Select | 100% / 87% | 100% / 75% | 101% / 72% | 103% / 62% |
+| Kho Compact + CSR | 101% / 102% | 100% / 105% | 101% / 97% | 103% / 75% |
+| Cấu hình Pha 3 (Compact, vô hướng, lô đơn giản) | 89% / 64% | 93% / 58% | 98% / 57% | 97% / 51% |
+| Tắt hết (Pha 3 + encoder libh3) | 4.8% / 12% | 4.4% / 11% | 5.4% / 13% | 4.8% / 7% |
+
+- **Encoder vector hóa là thành phần quyết định**: bỏ nó (libh3) còn 4–6% thông lượng điểm đều (chậm hơn ×18–23) và 8–14% điểm bám biên; riêng việc vector hóa so với scalar+FMA công bằng là ×2.4–2.8 (điểm đều). Đây là phần «Cody-Waite / Chebyshev» của bài báo — đóng góp lớn nhất.
+- **Stage 2 SIMD** (AVX2): 0–2% ở điểm đều và cụm (hầu như không điểm nào vào Stage 2) nhưng **+25–33% ở điểm bám biên** (tắt SIMD còn 75–80% ở F10K / F100K / USA; chỉ 98% ở VNM). AVX-512 (8 cạnh / vector) **chưa đo** — Pha 5b.
+- **Stage 1 (mặt nạ 8×8): trong phạm vi nhiễu** (bật / tắt / tự động chênh −3…+9%, một ô VNM bám biên: bật Stage 1 −11%). Tỉ lệ Stage 1 phân định (`stage1_resolved_ratio`) với chế độ bật cưỡng bức: 83–87% điểm đều vào ô biên (tái hiện «88–92%» của bài báo, như §8.7) nhưng chỉ 0.3–12% điểm bám biên. Hệ thống tự tắt mặt nạ ở ô ≤ 2 cạnh (`Auto`), nên với đa giác thực (VNM) chỉ còn 1.3% phân định mà thông lượng không đổi.
+- **Pipeline nhiều tầng**: +2–12% ở điểm đều, tới +45% ở điểm bám biên (VNM: 69%).
+- **Rank/Select so với CSR**: cùng bộ nhớ (§9.8) nhưng truy vấn chậm hơn 15–29% ở điểm bám biên (87 / 75 / 72 / 62% so với CSR 102 / 105 / 97 / 75%); Fast vượt Compact + Rank/Select 1.15–1.6× ở điểm bám biên. «Mã hóa tinh gọn» không mang lại lợi ích nào về tốc độ và chỉ ≤ 4% về bộ nhớ ở cấu hình này.
+- **«Cấu hình Pha 3» của E6** giữ encoder vector hóa (chỉ đổi sang bố cục Compact, Stage 2 vô hướng, lô đơn giản) nên hệ thống đầy đủ hơn nó 1.0–1.1× (điểm đều) và 1.6–2.0× (điểm bám biên); không so trực tiếp với 2.3–3.6× của §8.6, vì cấu hình Pha 3 ở đó còn dùng cả encoder cũ. «Tắt hết» thêm libh3 vào, cho ×20 ở điểm đều.
+- `fallback_ratio` (cạnh x-active mà bộ lọc tĩnh không chắc dấu ⇒ gọi `orient2d` chính xác): 0 ở điểm đều và cụm; 7–19% ở điểm bám biên (VNM 17–19%). Đo sau (§12.1): con số này đến **toàn bộ** từ điểm suy biến — p trùng đỉnh (đúng 2 cạnh/điểm) và p trên cạnh ngang/đứng — chứ không phải điểm lệch 1e-3…1e-9 độ (0 cạnh không chắc). `enc_fallback_ratio` = 0 ở mọi hàng (guard band của encoder không rơi về libh3 lần nào trong ≤ 2M điểm mỗi khối lượng).
+
+### 9.10 Thời gian dựng chỉ mục (E8)
+
+Bộ dựng một luồng, trạng thái 4 GHz: **0.19–0.67 s** cho 1K–100K đỉnh ở mọi res 8–12 và **1.1–1.5 s** cho 300K đỉnh (F100K res 12: 0.67 s, 231 007 ô Cin + 4 645 ô biên + 33.5 cạnh/ô; F300K res 12: 1.48 s, 94.5 cạnh/ô). Thời gian ∝ chu vi / cỡ ô: **không phải nút thắt** với đa giác có chu vi thực tế; 574 s của §8.8 là do đa giác sao có chu vi ~1.1 triệu km. (Số trước đó 0.47–3.47 s đo ở lõi 2 GHz, `archive/`.)
+
+### 9.11 Xung nhịp CPU, độ lặp lại và các sự cố khi đo
+
+- **Xung nhịp lõi đổi giữa phiên.** Lần chạy đầy đủ đầu tiên (lưu ở `docs/results/archive/results_2GHz_run.csv`, 586 hàng) có lõi ở ~2.0 GHz (không boost; nghi do chế độ tiết kiệm pin khi pin yếu). Trong lần chạy lại một phần E1 / E3 / E6 / E7, lõi **nhảy lên ~4 GHz giữa chừng (đúng lúc E6 / USA)** — phát hiện nhờ phép đo thuần tính toán libh3 giữ nguyên 0.51 Mpts/s ở E1 nhưng tăng 0.53 → 1.2 ở E7 — làm `results.csv` lẫn hai trạng thái chênh ×2.2–2.3 mà **không có dấu vết nào trong CSV** (TSC cố định nên `cycles_per_point` không thấy được). Vì thế harness nay ghi **`canary_ghz`** (xung lõi ước lượng) trên mọi hàng, `summary.md` đếm số hàng lệch > 10%, và mọi hình có chú thích xung nhịp. `results.csv` hiện hành là **một lần chạy `all` duy nhất** (640 hàng, 32 phút): canary trung vị 3.95 GHz, khoảng 3.35–4.06, trung vị theo từng thí nghiệm 3.95–3.96 và theo từng phương pháp 3.94–3.98 (không phương pháp nào bị đo ở xung thấp hơn do đứng ngay sau khối ground truth đa luồng). Đúng 3/640 hàng lệch > 10% so với trung vị, cũng chính là 3 hàng bị gắn cờ `xung_nhip_doi_trong_phep_do`: Tri-State của E4 (F100K, điểm bám biên, res 10) và hai hàng slab của E5 (F300K); không hàng nào thuộc E1 / E3 / E6 / E7 hay được dùng trong bảng ở trên.
+- **Kết luận tương đối không phụ thuộc xung nhịp, số tuyệt đối thì có.** So E1 giữa hai trạng thái (cùng khóa): thông lượng mọi phương pháp đổi ×2.19–2.30 (trung vị), còn tỉ số Tri-State / baseline lệch ≤ 11%:
+
+| đa giác | ÷GEOS (2 GHz / 4 GHz) | ÷R-tree | ÷slab AVX2 |
+|---|---|---|---|
+| F1K | 3.53 / 3.48 | 3.86 / 3.73 | 1.23 / 1.21 |
+| F10K | 5.29 / 5.22 | 10.04 / 9.77 | 2.08 / 2.15 |
+| F100K | 8.43 / 7.52 | 27.03 / 25.82 | 4.20 / 4.59 |
+
+  Các con số «~12 Mpts/s» ở các báo cáo trung gian của Pha 5 thuộc trạng thái 2 GHz; số hiện hành là ~26 Mpts/s.
+- **Sự cố dữ liệu thử (đã sửa, có test).** Ở lần chạy đầu, cả 11 biến thể Tri-State cùng «sai» đúng 1 điểm trong 2M điểm cụm quanh USA. Điểm đó là (lon = −180.37°, lat = 51.95°): **ngoài miền hợp lệ**; H3 gập kinh độ theo chu kỳ (≡ 179.63°, nằm trong phần Aleutian của USA) còn ground truth phẳng coi là «ngoài». Hộp bao USA rộng gần 360° nên σ = 2% của nó làm cụm tràn qua ±180°. Không phải lỗi engine (đầu vào ngoài miền nằm ngoài hợp đồng §1) mà lỗi bộ sinh: `make_cluster_points` / `make_boundary_points_k` nay chỉ sinh điểm trong [−180, 180]×[−90, 90], `make_workload` ném lỗi nếu có điểm ngoài miền, và test `PointGenerators.PointsStayInsideLonLatDomain` giữ hồi quy. (Việc engine tự xử lý đầu vào ngoài miền — chẳng hạn rơi về kiểm tra exact như khi encode lỗi — để ngỏ.)
+- **Lần chạy đầu cũng lộ rằng** E3 cũ thiếu F1K và res 12, E1 / E6 thiếu hàng vô hướng; đã bổ sung (`tristate_scalar`, E3 phủ 3 cỡ × 2 res).
+
+### 9.12 Đối chiếu với bài báo (§6.3, §7)
+
+Bài báo (Tri-State) chỉ nêu thiết kế thí nghiệm và các câu hỏi RQ1–RQ4, không có số đo; phần so sánh dưới đây là kết quả của dự án so với kỳ vọng ngầm trong câu hỏi và trong kết luận.
+
+| Kỳ vọng / tuyên bố của bài báo | Thực đo (AVX2, lõi ≈ 3.95 GHz) |
+|---|---|
+| RQ1: vượt R-tree, GEOS, Juhász, Simba «bao nhiêu lần» khi 1M → 300M điểm | Phẳng theo số điểm (≤ 3%). ÷GEOS 3.5 / 5.2 / 7.5×, ÷R-tree 3.7 / 9.8 / 25.8×, ÷slab (≈ Simba) 1.2 / 2.1 / 4.6× cho 1K / 10K / 100K đỉnh. **Không vượt Juhász** (1.0–1.1×). Với encoder libh3 Tri-State chậm hơn GEOS 2.6–6.2× (§9.6): lợi thế đến từ encoder vector hóa. |
+| «duy trì toàn bộ ưu thế tốc độ của Hash-Join» (Kết luận) | Đúng cho điểm đều / cụm (0.8–1.3× Juhász) và dữ liệu thật điểm đều (1.06–3.0×); **không đúng** cho điểm bám biên (0.16–0.79× ở F-đa giác; 0.46–1.3× ở dữ liệu thật). Ở res 10 không hơn slab AVX2 khi điểm bám biên. |
+| RQ2: FPR / FNR = 0% so với GEOS; Juhász lệch bao nhiêu % ở res 7–12 | **Tri-State 0 / 0 và 0 điểm khác GEOS** (75 cấu hình × 1M điểm). Juhász: điểm đều 24.0 → 0.40% FPR (res 7 → 12, F10K); điểm bám biên **36.5–52.5% FPR / 38.2–62.0% FNR ở mọi res**. |
+| RQ3: tiết kiệm RAM «bao nhiêu lần» so với R-tree và bảng băm DGGS | R-tree **nhỏ hơn** Tri-State 1.05–12× khi ≤ 100K đỉnh. So bảng băm: nhỏ hơn 1.1–7.9× chỉ khi res mịn (12) và ≤ 100K đỉnh; lớn hơn ở res 10 và ở 300K đỉnh. Rank/Select ≤ 4% so với CSR. |
+| RQ4: đóng góp của Stage 1 / Stage 2 AVX-512 FMA / vector hóa Cody-Waite–Chebyshev | Stage 1: trong nhiễu (−3…+9%). Stage 2 AVX2: 0–2% điểm đều, +25–33% điểm bám biên; **AVX-512 đã đo ở §10**: encoder +32–38% so với AVX2 (điểm đều), Stage 2 AVX-512 / AVX2 chỉ 0.99–1.12×. Encoder vector hóa: ×18–23 (vs libh3), ×2.4–2.8 (vs scalar+FMA) — thành phần quyết định. |
+
+### 9.13 Kiểm chứng
+
+- **70/70 test pass** (61 test cũ + 9 mới: `FractalPolygon` ×2, `PointGenerators` ×2 gồm hồi quy miền lon/lat, `RTreeBaseline` ×2, `SlabBaseline` ×2, `GeosBaseline` ×1) trên **g++-13** (78.6 s), **clang-17** (75.6 s) và **g++-13 + AddressSanitizer + UBSan** (`PIP_TEST_QUICK=1`, 167.9 s; **0 báo cáo sanitizer**). Nhật ký: `docs/results/phase5_verification.txt`; tái lập: `scripts/run_verification.sh phase5`.
+- Intel SDE không chạy lại: Pha 5 không đổi mã engine (chỉ thêm baseline, bộ sinh dữ liệu, harness và test); 24 test SDE ở §8.10 vẫn hiệu lực.
+- R-tree, slab (scalar và AVX2) và GEOS được test riêng với ground truth, kể cả điểm trên biên / đỉnh, đa giác có lỗ, multipolygon và lưới nguyên có hòa. Trong `results.csv` (640 hàng) mọi phương pháp exact đều 0 FP / FN và 0 điểm khác GEOS (`summary.md`: «dòng của phương pháp exact có FP/FN > 0: 0»).
+
+### 9.14 Còn lại / hướng tiếp
+
+- ~~**Pha 5b**: chạy lại `run_phase5_bench.sh full` trên instance Intel AVX-512~~ — đã làm (§10): Xeon Platinum 8488C (c7i.xlarge, Sapphire Rapids), kết quả ở `docs/results/avx512_c7i/`; lần chạy thứ hai trên Xeon Platinum 8375C (c6i.xlarge, Ice Lake — CPU mà kế hoạch nêu cho bài báo, có ghi kernel) ở §10.9, kết quả ở `docs/results/avx512_c6i/`.
+- Chưa đo: join nhiều đa giác × nhiều điểm; đa luồng theo lô điểm; 300M điểm (E2 dừng ở 100M); Simba thật; R-tree của Boost.Geometry.
+- Hướng cải thiện suy ra từ số đo: (1) điểm bám biên ở res 10 chỉ ngang slab ⇒ lưới con thích nghi theo K̄ hoặc chọn res theo K̄ (res 12 cứu 1.2–2.1×); (2) engine chưa tự xử lý điểm ngoài miền lon/lat; (3) `Auto` của Stage 1 đã đúng, có thể bỏ mặt nạ khỏi đường chính.
+
+## 10. AVX-512 trên Intel Xeon thật (Pha 5b)
+
+Mã/dữ liệu: `tools/phase5_bench.cpp` (thêm bốn phương pháp chỉ kích hoạt khi CPU có AVX-512, §10.1), `python/visualize_avx512.py` (biểu đồ + bảng), `docs/results/avx512_c7i/` (`results.csv` 746 hàng, `results_build.csv`, `phase5_env.txt`, `phase5_bench_log.txt`, `tests_native.log`, `figures/`). Dữ liệu này **tách riêng** khỏi `docs/results/results.csv` của §9 và **không** gộp vào đó: hai máy khác nhau, nên gộp sẽ trộn hai điều kiện đo (đúng loại sai lầm đã gặp ở §9.11); so sánh giữa hai máy chỉ dùng **tỉ số trong cùng phiên** (§10.5).
+
+**Kết luận ngắn** (một luồng, 10M điểm đều, res 10, đa giác 1K / 10K / 100K đỉnh):
+- Tri-State AVX-512 đạt **30.3 / 30.2 / 27.8 Mpts/s**, tức **1.33–1.37× bản AVX2 ép buộc** đo cùng phiên (22.1 / 22.0 / 21.0) và **3.3–3.4× bản toàn vô hướng** (8.9 / 8.8 / 8.5). Thông lượng phẳng từ 1M đến 100M điểm (29.8–30.0 Mpts/s, E2).
+- **Toàn bộ mức tăng ở điểm đều và điểm cụm đến từ encoder H3 AVX-512** (1.27–1.38× so với encoder AVX2). Đổi riêng Stage 2 từ AVX2 sang AVX-512 (thông lượng đầu-cuối): **0.99–1.01×** ở điểm đều (gần như không điểm nào vào Stage 2) và chỉ **1.00–1.12×** ở điểm bám biên, nơi Stage 2 chiếm thời gian (so với Stage 2 vô hướng: 1.03–1.46×).
+- Kỳ vọng ghi ở §8.12 / §9.14 («lợi nhất ở điểm bám biên và K̄ lớn») **không được số đo ủng hộ**: mức tăng tương đối của AVX-512 so với AVX2 lớn hơn ở điểm đều (1.31–1.37×) so với điểm bám biên (1.13–1.26×).
+- **Độ chính xác không đổi**: 0 FP / 0 FN và 0 điểm khác GEOS ở mọi phương pháp exact (746 hàng, kể cả 75 cấu hình E4 × 1M điểm); 70/70 test pass **trên phần cứng AVX-512 thật**.
+- Thứ hạng giữa các phương pháp **không đổi so với §9**: ÷GEOS 3.9 / 6.4 / 9.7×, ÷R-tree 4.9 / 14 / 33×, ÷slab AVX-512 1.2 / 2.4 / 4.9×; vẫn chỉ 0.99–1.16× Juhász ở điểm đều và 0.18–0.84× ở điểm bám biên (Juhász nhanh hơn nhưng không exact).
+
+### 10.1 Điều kiện đo
+
+| Mục | Giá trị |
+|---|---|
+| Máy | AWS EC2 `c7i.xlarge` On-Demand (không Spot), `ap-southeast-1a`, 4 vCPU, 8 GiB RAM (danh định), EBS gp3 40 GB |
+| CPU | **Intel Xeon Platinum 8488C (Sapphire Rapids)**; cờ `avx512f/dq/cd/bw/vl/ifma/vbmi/vbmi2/vnni/bitalg/vpopcntdq/bf16/fp16`. **Không phải Xeon 8375C (Ice Lake)** mà kế hoạch nêu cho bài báo ⇒ số tuyệt đối không so trực tiếp với bài báo |
+| HĐH / trình biên dịch | Ubuntu 24.04 (AMI Canonical, bản dựng 2026-09-23), g++ 13.3.0 `-O3`, GEOS 3.13.1, H3 4.1.0 |
+| Xung nhịp | TSC 2.40 GHz (cố định); xung nhịp lõi ước lượng (canary) **trung vị 3.40 GHz, khoảng 3.29–3.46 (dao động 5.2%)**, cùng trạng thái ở cả bảy thí nghiệm (trung vị 3.40 ở mọi E) ⇒ không có sự cố đổi xung nhịp như ở §9.11 |
+| Cách chạy | Một luồng (ground truth đa luồng 4); hồ sơ `full`, một lần chạy liền ≈ 66 phút, không việc nào khác chạy song song |
+
+**Thay đổi harness** (`tools/phase5_bench.cpp`; không đổi engine): trên CPU có AVX-512, `SimdLevel::Auto` và `EncoderBackend::Auto` chọn AVX-512 cho cả Stage 2 lẫn encoder, nên dòng `tristate` mặc định **là AVX-512**. Để so cùng phiên, harness thêm (chỉ khi `avx512_supported()`; trên máy dev các nhánh này không chạy và `results.csv` của §9 không đổi):
+- `tristate_avx2` (E1, E3, E6, E7): ép **cả** encoder lẫn Stage 2 về AVX2 (cột `encoder = vec_avx2`, `simd = avx2`);
+- `tristate_s2_avx2` và `tristate_enc_avx2` (E6): ép riêng Stage 2 hoặc riêng encoder về AVX2 để tách đóng góp;
+- `slab` với `simd = avx512` (mọi thí nghiệm có slab): cùng kernel Stage 2 AVX-512 của Tri-State.
+
+Encoder vector của Juhász dùng `Auto` ⇒ cũng AVX-512. GEOS và R-tree không phụ thuộc ISA. Bảng 14+14 cột của `results.csv` (§9.5) giữ nguyên.
+
+**Tái lập** (thủ công, chưa có script tự động hóa việc thuê máy): tạo VPC tối giản + security group chỉ mở SSH cho IP của người chạy + `c7i.xlarge` Ubuntu 24.04; trên máy đó:
+
+```
+sudo apt-get install -y build-essential g++-13 cmake git ninja-build rsync
+# chép pip_engine/ và ~/pip_data (Natural Earth) lên, rồi:
+cmake -S . -B build -G Ninja -DCMAKE_CXX_COMPILER=g++-13 -DCMAKE_C_COMPILER=gcc-13 && cmake --build build -j4   # ≈ 4 phút
+./build/pip_tests                                                          # 70 test, kernel AVX-512 chạy thật
+bash scripts/run_phase5_bench.sh full "" "$HOME/pip_engine/docs/results"   # ≈ 66 phút (tham số thứ ba BẮT BUỘC trên máy không có /mnt/d)
+# về máy dev:
+python python/visualize_avx512.py --csv docs/results/avx512_c6i/results.csv --out docs/results/avx512_c6i/figures   # nhãn máy đọc từ phase5_env.txt
+python python/visualize_avx512.py --csv docs/results/avx512_c7i/results.csv --out docs/results/avx512_c7i/figures \n    --hw "Intel Xeon Platinum 8488C (AWS c7i.xlarge, 4 vCPU)"                                                  # env của c7i không có dòng DMI
+```
+
+Ở lần chạy c7i, kernel Linux **không được ghi lại** (kế hoạch 5b yêu cầu ghi; instance đã hủy trước khi nhận ra thiếu; `phase5_env.txt` khi đó có model CPU, cờ, TSC, canary, GEOS, trình biên dịch). Harness nay ghi thêm kernel, HĐH, loại máy (DMI), số lõi/luồng và microcode; lần chạy c6i (§10.9) có đủ. Mỗi loại máy một instance, một lần chạy.
+
+### 10.2 Kiểm chứng
+
+- **70/70 test pass chạy thật trên AVX-512** (`tests_native.log`, đủ cấu hình, không phải `PIP_TEST_QUICK`; 24 test chạy qua Intel SDE ở §8.10 chỉ là bản rút gọn). Gồm `Encoder.ScalarAndSimdBackendsAreBitIdentical` (scalar == AVX2 == AVX-512 từng bit), `SinCos.AccuracyAndBackendsAgree` («scalar == avx2 avx512 bit-for-bit», max|err| = 1.53 u), `Stage2Kernel.*`, `SimdStore.FastStoreMatchesReferencePerCell` (mức `avx512`) và `SimdIndex.DenseBoundaryCellsExerciseSimdKernel`.
+- Trong 746 hàng của `results.csv`: mọi phương pháp exact (mọi biến thể `tristate*`, `rtree`, `slab`, `geos`, `exact_scalar`) có **FP = FN = 0** và **0 điểm khác GEOS** (`figures/summary_avx512.md`). E4: 25 cặp (đa giác, res) × 3 khối lượng × 1M điểm ⇒ Tri-State 0 / 0.
+- Chỉ số không phụ thuộc ISA trùng khít giữa hai máy: tỉ lệ Stage 1 phân định (0.8283 ở F10K res 10) và kích thước chỉ mục (577,664 B) **giống hệt** máy dev ⇒ cùng chỉ mục, chỉ khác tốc độ.
+
+### 10.3 Kết quả thông lượng (Mpts/s, một luồng, 10M điểm)
+
+**Mức ISA của Tri-State, điểm đều** (hình `fig8_isa_tristate`):
+
+| đa giác | res | vô hướng | AVX2 | AVX-512 | AVX2 / vô hướng | AVX-512 / AVX2 | AVX-512 / vô hướng |
+|---|---|---|---|---|---|---|---|
+| F1K | 10 | 8.87 | 22.09 | 30.29 | 2.49× | 1.37× | 3.42× |
+| F10K | 10 | 8.84 | 21.97 | 30.20 | 2.48× | 1.37× | 3.41× |
+| F100K | 10 | 8.49 | 20.97 | 27.83 | 2.47× | 1.33× | 3.28× |
+| F1K | 12 | 8.34 | 21.09 | 28.93 | 2.53× | 1.37× | 3.47× |
+| F10K | 12 | 8.36 | 21.14 | 28.61 | 2.53× | 1.35× | 3.42× |
+| F100K | 12 | 8.23 | 20.59 | 27.84 | 2.50× | 1.35× | 3.38× |
+
+**Điểm bám biên (1e-3…1e-9°)**, toàn bộ điểm đi qua Stage 2:
+
+| đa giác | res | vô hướng | AVX2 | AVX-512 | AVX-512 / AVX2 | slab AVX-512 | Tri-State / slab | Juhász (không exact) |
+|---|---|---|---|---|---|---|---|---|
+| F1K | 10 | 5.84 | 12.17 | 15.36 | 1.26× | 18.22 | **0.84×** | 25.62 |
+| F10K | 10 | 4.55 | 8.56 | 10.10 | 1.18× | 9.85 | 1.03× | 26.44 |
+| F100K | 10 | 1.94 | 4.11 | 4.73 | 1.15× | 3.95 | 1.20× | 26.28 |
+| F1K | 12 | 7.16 | 15.24 | 18.89 | 1.24× | 18.22 | 1.04× | 22.39 |
+| F10K | 12 | 5.38 | 11.10 | 14.02 | 1.26× | 9.85 | 1.42× | 23.02 |
+| F100K | 12 | 3.89 | 7.13 | 8.14 | 1.14× | 3.95 | 2.06× | 22.84 |
+
+Điểm cụm Gaussian (E3): AVX-512 / AVX2 = 1.30–1.34× ở mọi cặp (đa giác, res).
+
+**So với các baseline** (E1, điểm đều, res 10; số trong ngoặc là Tri-State chia baseline) — hình `fig9_avx512_baselines`:
+
+| đa giác | Tri-State AVX-512 | GEOS | R-tree | slab AVX2 | slab AVX-512 | Juhász |
+|---|---|---|---|---|---|---|
+| F1K | 30.29 | 7.67 (3.95×) | 6.14 (4.94×) | 18.54 (1.63×) | 24.78 (1.22×) | 27.63 (1.10×) |
+| F10K | 30.20 | 4.75 (6.35×) | 2.12 (14.3×) | 11.15 (2.71×) | 12.84 (2.35×) | 29.01 (1.04×) |
+| F100K | 27.83 | 2.88 (9.67×) | 0.85 (32.8×) | 5.25 (5.30×) | 5.69 (4.90×) | 28.00 (0.99×) |
+
+Slab cũng hưởng AVX-512 (AVX-512 / AVX2 = 1.34 / 1.15 / 1.08× cho 1K / 10K / 100K đỉnh) nên lợi thế của Tri-State trước slab thu hẹp nhẹ khi slab được dùng AVX-512 (÷slab AVX2 là 1.6 / 2.7 / 5.3×, ÷slab AVX-512 là 1.2 / 2.4 / 4.9×). Encoder vector của Juhász cũng là AVX-512, nên **khoảng cách 0.99–1.16× so với Juhász ở điểm đều vẫn nhỏ**: hai phương pháp dùng chung encoder và encoder là thành phần chi phối. Ở điểm bám biên Tri-State = **0.18–0.84× Juhász** (đa giác F; Juhász sai 37–62%, §9.7).
+
+**Dữ liệu thật** (E7, bảy nước): AVX-512 / AVX2 = 1.23–1.36× (điểm đều) và 1.13–1.23× (bám biên). Tri-State / baseline exact tốt nhất (GEOS, R-tree hoặc slab AVX-512): **2.1–6.4× (điểm đều)** và 1.8–7.2× (bám biên). Tri-State / Juhász: 1.36–2.22× (điểm đều) và 0.50–1.21× (bám biên; thấp nhất ở USA 0.50× và RUS 0.53×).
+
+**Theo số điểm** (E2, F10K res 10, 1M / 10M / 100M điểm): Tri-State 29.8 / 30.0 / 29.8; Juhász 29.5 / 28.9 / 29.1; GEOS 4.83 / 4.79 / 4.79; R-tree 2.12 / 2.12 / 2.11; slab AVX-512 12.9 / 12.9 / 12.9 ⇒ phẳng (chênh ≤ 2.5% giữa 1M và 100M điểm), như §9.6.
+
+**Bộ nhớ và bộ dựng** (E5, E8): kích thước mọi cấu trúc **không phụ thuộc ISA/máy** (chỉ mục F10K res 10: 577,664 B ở cả hai máy) ⇒ kết luận RQ3 ở §9.8 giữ nguyên. Thời gian dựng trên Xeon so với máy dev (cùng cấu hình): tỉ số trung vị 0.99 (khoảng 0.89–1.04) dù xung nhịp lõi thấp hơn (3.40 so với 3.95 GHz) — bộ dựng không phải điểm nghẽn (0.19–1.36 s đến 312K đỉnh).
+
+### 10.4 Tách đóng góp của AVX-512 (E6, ablation)
+
+Tỉ số thông lượng giữa các biến thể (cùng phiên; bốn cấu hình: F10K res 10, F100K res 12, VNM res 9, USA res 6; khoảng min–max trên bốn cấu hình):
+
+| So sánh (biến thể còn lại cố định) | điểm đều | điểm bám biên | điểm cụm |
+|---|---|---|---|
+| **Encoder** AVX-512 / AVX2 (Stage 2 = AVX-512) | 1.32–1.38× | 1.09–1.21× | 1.27–1.32× |
+| **Stage 2** AVX-512 / AVX2 (encoder = AVX-512) | 0.99–1.01× | 1.00–1.12× | 0.99–1.01× |
+| **Stage 2** AVX-512 / vô hướng (encoder = AVX-512) | 0.99–1.01× | 1.03–1.46× | 1.00–1.07× |
+| **Encoder** AVX-512 / vô hướng + FMA (Stage 2 = AVX-512) | 3.05–3.39× | 1.65–2.34× | 2.85–3.16× |
+| Đầy đủ AVX-512 / AVX2 + AVX2 | 1.31–1.36× | 1.13–1.21× | 1.26–1.32× |
+| Đầy đủ AVX-512 / toàn vô hướng | 3.04–3.40× | 2.08–2.35× | 2.82–3.15× |
+| Đầy đủ AVX-512 / encoder libh3 | 19.4–21.9× | 6.7–12.2× | 16.0–19.6× |
+
+Đọc bảng: (1) ở điểm đều và điểm cụm hầu như không điểm nào vào Stage 2 (§9.9) nên kernel Stage 2 gần như không ảnh hưởng, còn encoder chi phối; (2) ở điểm bám biên Stage 2 chiếm phần lớn thời gian nhưng AVX-512 chỉ hơn AVX2 0–12%, trong khi AVX2 đã hơn vô hướng 25–33% (§9.9) — kernel 8 cạnh/vector **không** nhân đôi hiệu năng của kernel 4 cạnh/vector; (3) VNM bám biên: Stage 2 AVX-512 chỉ hơn vô hướng 1.03× vì ô biên ít cạnh (K̄ nhỏ), nên quét cạnh không phải nút thắt. **Chưa profile** nguyên nhân (giả thuyết cần kiểm: Stage 2 bị chi phối bởi tải bản ghi ô / gather và nhánh dự đoán sai chứ không phải số lane tính toán) — không khẳng định.
+
+### 10.5 Tái lập chéo máy: tỉ số có bền không?
+
+Tri-State **AVX2** ÷ baseline (E1, điểm đều, res 10), Xeon (3.40 GHz) so với máy dev Zen 3 (3.95 GHz):
+
+| đa giác | ÷GEOS Xeon / dev | ÷R-tree Xeon / dev | ÷slab AVX2 Xeon / dev | AVX2 ÷ vô hướng Xeon / dev |
+|---|---|---|---|---|
+| F1K | 2.88 / 3.48 | 3.60 / 3.73 | 1.19 / 1.21 | 2.49 / 2.76 |
+| F10K | 4.62 / 5.22 | 10.4 / 9.77 | 1.97 / 2.15 | 2.48 / 2.74 |
+| F100K | 7.28 / 7.52 | 24.7 / 25.8 | 4.00 / 4.59 | 2.47 / 2.73 |
+
+Các tỉ số lệch nhau **tối đa 17%** (÷GEOS ở F1K), thường 2–13%; thứ hạng và bậc độ lớn không đổi. Thông lượng tuyệt đối của Tri-State AVX2 trên Xeon thấp hơn máy dev (22.0 so với 26.8 Mpts/s ở F10K), nhưng theo xung nhịp lõi ước lượng gần như tương đương (6.47 so với 6.78 Mpts/s/GHz). Tri-State AVX-512 là 8.89 Mpts/s/GHz. Đây là so sánh thô giữa hai vi kiến trúc khác nhau, không phải kết luận về «AVX-512 nhanh hơn Zen 3».
+
+### 10.6 Đối chiếu kế hoạch và bài báo
+
+| Kỳ vọng / yêu cầu | Thực đo |
+|---|---|
+| Kế hoạch 5b: `/proc/cpuinfo` có `avx512f/dq/bw`; kết quả AVX-512 == AVX2 == scalar | Có đủ cờ (§10.1); 0 FP/FN, 0 khác GEOS ở cả ba mức; test bit-identical pass trên phần cứng thật |
+| Kế hoạch 5b: «bổ sung dòng `simd=avx512` vào `results.csv`» | Làm **tách riêng** (`avx512_c7i/results.csv`) vì khác máy; không trộn vào CSV của §9 |
+| Kế hoạch 5b: ghi loại instance, tần số, kernel | c7i: đã ghi instance, CPU, TSC, canary, trình biên dịch nhưng **thiếu kernel** (§10.1); c6i: đủ, kernel 7.0.0-1013-aws (§10.9) |
+| Kế hoạch 5b: Xeon Platinum 8375C như bài báo | Lần đầu 8488C (Sapphire Rapids, c7i); **đã chạy thêm trên 8375C (c6i, §10.9)**: cùng kết luận — AVX-512 ÷ AVX2 1.27–1.31×, chỉ nhờ encoder; bài báo không có số đo nên không so tuyệt đối |
+| RQ4 «Stage 2 AVX-512 FMA» | 0.99–1.01× so với AVX2 ở điểm đều; 1.00–1.12× ở bám biên (1.03–1.46× so với vô hướng); đo đầu-cuối khi đổi riêng Stage 2 |
+| RQ4 «vector hóa encoder» | AVX-512 / AVX2 = 1.32–1.38× (đều); đầy đủ / libh3 = 19–22× (đều), 6.7–12× (bám biên) |
+| RQ1 «vượt R-tree, GEOS, Juhász, Simba» | ÷GEOS 3.9–9.7×, ÷R-tree 4.9–33×, ÷slab (≈ Simba) AVX-512 1.2–4.9×; **không vượt Juhász** (0.99–1.16× đều; 0.18–0.84× bám biên) |
+| §8.12 / §9.14: AVX-512 «lợi nhất ở điểm bám biên và K̄ lớn» | **Không được ủng hộ**: lợi hơn ở điểm đều (qua encoder); F100K bám biên res 10 (K̄ lớn) chỉ 1.15× |
+
+### 10.7 Hạ tầng AWS, chi phí và dọn dẹp
+
+- Tạo (đều gắn thẻ `Project=tdgg-pip-avx512`): 1 VPC (10.77.0.0/16), 1 subnet public, 1 internet gateway, 1 route table, 1 security group (chỉ cổng 22 cho IP của người chạy), 1 key pair, 1 instance `c7i.xlarge` + 1 volume gp3 40 GB. IMDSv2 bắt buộc; không Elastic IP, không NAT gateway, không Spot.
+- Sự cố nhỏ: IP công khai của người chạy đổi qua lại giữa hai địa chỉ nên SSH bị chặn hai lần; xử lý bằng cách mở security group cho cả hai IP (/32). Lần chạy benchmark đầu tiên thoát ngay vì thư mục xuất mặc định là `/mnt/d` (chỉ có ở WSL của máy dev): phải truyền tham số thứ ba.
+- **Đã dọn sạch** sau khi tải kết quả: instance `terminated` (07:55:08 GMT), volume tự xóa theo instance, rồi xóa security group, route table, internet gateway, subnet, VPC và key pair; khóa SSH `.pem` đã xóa ở cả máy Windows lẫn WSL. Kiểm tra lại sau đó (chỉ đọc) ở `ap-southeast-1`: không còn instance, VPC, subnet, IGW, security group, volume, snapshot, Elastic IP, key pair hay NAT gateway nào.
+- Chi phí ước tính: instance chạy ≈ 1.4 giờ × 0.206 USD/giờ ≈ **0.3 USD** (+ EBS không đáng kể). Con số này là ước tính theo giá niêm yết, không phải hóa đơn.
+- **Lần chạy c6i (§10.9)**, cùng cách làm: thẻ `Project=tdgg-pip-c6i`, VPC 10.78.0.0/16, security group mở cổng 22 cho **cả hai** IP của người chạy ngay từ đầu; instance chạy 04:35:52 → 05:24:07 UTC (≈ 48 phút: build, 70 test, benchmark 39 phút) ≈ 0.8 giờ × 0.196 USD/giờ ≈ **0.16 USD**. Đã terminate và xóa toàn bộ hạ tầng ngay sau khi tải kết quả; kiểm tra lại (chỉ đọc) không còn tài nguyên nào; khóa SSH đã xóa ở cả Windows lẫn WSL.
+
+### 10.8 Giới hạn và còn lại
+
+- Một instance, một lần chạy, một luồng; vCPU của máy chủ vật lý có thể dùng chung với khách thuê khác (bộ nhớ đệm L3, băng thông bộ nhớ) — dao động giữa các lượt đo cỡ ±10% như §8/§9; khác biệt nhỏ hơn mức đó không có ý nghĩa.
+- Đã đo cả Sapphire Rapids (c7i) lẫn Ice Lake 8375C của bài báo (c6i, §10.9); hai máy cho cùng kết luận. Bài báo không công bố số đo nên không có mốc tuyệt đối để đối chiếu.
+- Chưa đo: đa luồng; join nhiều đa giác × nhiều điểm; 300M điểm; Simba thật; R-tree của Boost.Geometry; ảnh hưởng của hạ xung AVX-512 (xung nhịp lõi ổn định ở 3.29–3.46 GHz suốt phiên, nhưng canary đo bằng chuỗi nhân số nguyên, không phải lệnh AVX-512 nặng).
+- Hướng suy ra: vì encoder chi phối cả ở AVX-512, cải thiện tiếp nên nhắm vào front end (34 ns, §8.1) và `finish_cell`, không phải kernel Stage 2.
+
+### 10.9 Lần chạy thứ hai: Xeon Platinum 8375C (c6i.xlarge, Ice Lake — CPU mà kế hoạch nêu cho bài báo)
+
+**Điều kiện.** AWS `c6i.xlarge` On-Demand (`ap-southeast-1a`), Intel Xeon Platinum 8375C @ 2.90 GHz (Ice Lake-SP), 2 lõi / 4 luồng, kernel **7.0.0-1013-aws**, Ubuntu 24.04.5 (cùng AMI với c7i), microcode `0xd000433`, g++ 13.3.0, GEOS 3.13.1; cờ AVX-512 F / DQ / CD / BW / VL / IFMA / VBMI / VBMI2 / VNNI / BITALG / VPOPCNTDQ (không có BF16 / FP16 của Sapphire Rapids — mã không dùng tới). TSC 2.90 GHz; canary trung vị **3.47 GHz, khoảng 3.46–3.47 (dao động 0.4%)** — ổn định nhất trong mọi lần chạy của dự án. Cùng mã nguồn và harness với c7i; harness nay ghi thêm kernel, HĐH, loại máy (DMI: `Amazon EC2 c6i.xlarge`), số lõi/luồng và microcode vào `phase5_env.txt` (bổ sung thiếu sót ở §10.1). Dữ liệu: `docs/results/avx512_c6i/` (`results.csv` 746 hàng, `results_build.csv`, `phase5_env.txt`, `machine_info.txt`, `tests_native.log`, `figures/`).
+
+**Kiểm chứng.** 70/70 test pass chạy thật trên Ice Lake; trong 746 hàng mọi phương pháp exact có FP = FN = 0 và 0 điểm khác GEOS; kích thước chỉ mục ở E8 **giống hệt từng byte** với c7i.
+
+| Chỉ số (một luồng) | c6i: 8375C (Ice Lake) | c7i: 8488C (Sapphire Rapids) |
+|---|---|---|
+| Tri-State AVX-512, điểm đều, res 10 (1K / 10K / 100K đỉnh), Mpts/s | 26.1 / 25.7 / 24.1 | 30.3 / 30.2 / 27.8 |
+| AVX-512 ÷ AVX2 ép buộc — điểm đều (E1, res 10 và 12) | **1.27–1.31×** | 1.33–1.37× |
+| AVX-512 ÷ AVX2 — bám biên (E3) | 1.04–1.21× | 1.14–1.26× |
+| AVX-512 ÷ toàn vô hướng — điểm đều | 3.24–3.40× | 3.28–3.47× |
+| Encoder AVX-512 ÷ AVX2 (E6, điểm đều) | 1.29–1.34× | 1.32–1.38× |
+| Stage 2 AVX-512 ÷ AVX2 (E6): điểm đều / bám biên | 1.00× / 1.00–1.09× | 0.99–1.01× / 1.00–1.12× |
+| ÷GEOS · ÷R-tree · ÷slab AVX-512 (E1, res 10; 1K / 10K / 100K) | 3.6 / 5.6 / 8.3 · 4.3 / 11.8 / 27.3 · 1.17 / 2.18 / 5.05 | 3.9 / 6.4 / 9.7 · 4.9 / 14.3 / 32.8 · 1.22 / 2.35 / 4.90 |
+| ÷Juhász: điểm đều (E1, res 10) / bám biên (E3) | 0.95–1.04 / 0.17–0.73 | 0.99–1.10 / 0.18–0.84 |
+| slab AVX-512 ÷ slab AVX2 (1K / 10K / 100K) | 1.22 / 1.06 / 0.99 | 1.34 / 1.15 / 1.08 |
+| Dữ liệu thật (E7): AVX-512 ÷ AVX2, điểm đều / bám biên | 1.21–1.28 / 1.11–1.17 | 1.23–1.36 / 1.13–1.23 |
+| Dữ liệu thật (E7): ÷ baseline exact tốt nhất, điểm đều / bám biên | 1.95–6.73 / 1.70–6.71 | 2.13–6.38 / 1.81–7.15 |
+| Theo số điểm (E2, Tri-State 1M / 10M / 100M) | 26.3 / 26.2 / 26.2 | 29.8 / 30.0 / 29.8 |
+| Theo xung nhịp (Tri-State F10K res 10): AVX-512 / AVX2, Mpts/s/GHz | 7.42 / 5.73 | 8.89 / 6.46 |
+| Bộ dựng (E8) | chậm hơn c7i 1.09–1.13× (trung vị 1.11×) | — |
+
+**Đọc bảng.**
+- **Mọi kết luận của §10 giữ nguyên trên đúng CPU của bài báo**: AVX-512 nhanh hơn AVX2 khoảng 1.3× và toàn bộ phần tăng đến từ encoder H3; kernel Stage 2 8 cạnh/vector gần như không hơn 4 cạnh/vector (1.00–1.09× kể cả ở điểm bám biên); thứ hạng so với GEOS / R-tree / slab không đổi; Tri-State vẫn **không** nhanh hơn Juhász (≈ 1.0× ở điểm đều, 0.17–0.73× ở điểm bám biên, nơi Juhász sai 37–62%).
+- Ice Lake hưởng AVX-512 ít hơn Sapphire Rapids một chút (1.27–1.31× so với 1.33–1.37×) và có thông lượng theo xung nhịp thấp hơn (7.42 so với 8.89 Mpts/s/GHz ở AVX-512; 5.73 so với 6.46 ở AVX2), phù hợp với IPC cao hơn của Sapphire Rapids — chưa phân tích sâu hơn.
+- Slab AVX-512 trên Ice Lake gần như không hơn AVX2 với đa giác lớn (0.99× ở 100K đỉnh); giả thuyết (chưa profile): quét cạnh của slab bị giới hạn bởi bộ nhớ khi K lớn.
+- Bài báo không công bố số đo (§9.12) nên vẫn không có gì để so tuyệt đối; điều đo được là: trên chính CPU bài báo dùng, «Stage 2 AVX-512 FMA» không phải nguồn tăng tốc.
+- Hạ tầng và chi phí: §10.7.
+
+## 11. Module Python, pipeline ETL và giám sát (Pha 6)
+
+Mã: `include/pip/engine/{polygon_join,metrics}.hpp` + `src/polygon_join.cpp` (join nhiều đa giác, lõi C++ của module), `bindings/bindings.cpp` (pybind11 → `pip_engine._core`), `pyproject.toml` (scikit-build-core), `python/pip_engine/{__init__,io}.py` (gói Python + đọc GeoJSON / shapely / Natural Earth / định dạng text), `python/pipeline.py` (ETL + metric Prometheus), `python/app.py` (Streamlit), `monitoring/` (docker-compose Prometheus + Grafana, datasource và dashboard cấp sẵn), `scripts/run_phase6_demo.sh`, `tools/phase6_bench.py`, test `tests/test_polygon_join.cpp` (4 test C++) và `tests/python/` (15 test pytest, gồm AppTest của Streamlit).
+
+**Đạt tiêu chí của kế hoạch** («`import pip_engine` chạy; pipeline xử lý được file mẫu; Grafana hiển thị metric thời gian thực»): xem §11.5.
+
+### 11.1 Kiến trúc: join nhiều đa giác trên chỉ mục Tri-State
+
+`PolygonJoin` giữ một `TriStateIndex` cho mỗi đa giác, **cùng một độ phân giải H3**, cấu hình nhanh nhất đã đo ở Pha 5 (bố cục Fast, Stage 1 tự động, SIMD tự chọn AVX-512 / AVX2 / vô hướng lúc chạy). Một lời gọi `join(lon, lat)` xử lý theo khúc 2^13 điểm (cỡ đã đo, §11.6):
+1. **Lọc hộp bao** bằng lưới đều 1° × 1° (CSR: ô lưới → danh sách đa giác có hộp bao chạm ô). Điểm NaN hoặc ngoài miền lon [-180, 180] × lat [-90, 90] bị bỏ qua và được đếm — H3 quấn kinh độ còn kiểm tra hình học phẳng thì không (bài học của §9.11), nên điểm ngoài miền không bao giờ được đưa vào encoder.
+2. **Mã hóa H3 một lần** cho mỗi điểm có ít nhất một ứng viên (encoder vector, gom liên tục để đủ lane), kể cả khi điểm thuộc hộp bao của nhiều đa giác.
+3. Với từng đa giác có ứng viên: gom (lon, lat, cell) rồi gọi `contains_batch_cells` — chính pipeline lô nhiều tầng của Pha 4 với cell id có sẵn.
+
+Kết quả là các cặp (chỉ số điểm, chỉ số đa giác), một điểm có thể thuộc nhiều đa giác chồng nhau. Các đa giác được **dựng song song** (hàng đợi chỉ số nguyên tử; bộ dựng không có trạng thái toàn cục khả biến — đã kiểm). Mọi phương thức truy vấn là `const` và **an toàn khi gọi từ nhiều luồng** (lõi không có thành viên `mutable` hay `thread_local`; Juhász dựng lười dưới mutex), nên binding nhả GIL được.
+
+**Thống kê không làm chậm đường nhanh.** Đường `contains_batch` có ghi `QueryPath` là bản rẽ nhánh (ghi chú trong mã: «không dùng khi đo tốc độ»). Vì vậy `join` chạy đường nhanh cho mọi điểm và chỉ chạy lại **mẫu 1/32** ứng viên qua đường có `QueryPath` để lấy tỉ lệ Stage 1 / fallback — đồng thời so kết quả hai đường (`sample_mismatch`, mong đợi 0: một phép tự kiểm tra liên tục khi chạy thật). Bộ đếm (`metrics.hpp`, `JoinMetrics`): số điểm, điểm không hợp lệ, ứng viên, cặp, điểm đã mã hóa, fallback của encoder, đường đi theo mẫu, thời gian lọc / mã hóa / truy vấn / lấy mẫu.
+
+### 11.2 API Python (`import pip_engine as pe`)
+
+| API | Ý nghĩa |
+|---|---|
+| `pe.PolygonIndex.build(polygons, res, *, layout="fast", stage1="auto", simd="auto", chunk=2**13, stats_sample_every=32, grid_deg=1.0, build_threads=0, names=None)` | dựng chỉ mục; đa giác = danh sách vòng `(k, 2)` [lon, lat] độ, quy tắc chẵn-lẻ trên mọi vòng (lỗ, multipolygon); GIL nhả trong lúc dựng |
+| `idx.join(lon, lat) -> (pt_idx int64, poly_id int32)` | join mọi điểm × mọi đa giác; GIL nhả |
+| `idx.contains(poly_id, lon, lat, method="tristate" \| "exact" \| "juhasz") -> bool[]` | một đa giác; `exact` = ground truth (x-bucket + orient2d), `juhasz` = quy tắc tâm ô (không exact, để so sánh) |
+| `idx.stats()`, `idx.reset_stats()` | bộ đếm cộng dồn (`metrics.hpp`), gồm `stage1_ratio`, `fallback_ratio`, `throughput_mpts`, `sample_mismatch` |
+| `idx.info(i)`, `idx.cells(i)` | thông tin chỉ mục; ô Cin (1) / Cbound (2) của một đa giác |
+| `pe.cell_boundaries(cells)`, `pe.latlng_to_cell(lon, lat, res)`, `pe.simd_level()` | đỉnh ô (libh3), mã ô bằng encoder vector, mức SIMD đang dùng |
+| `pe.load_natural_earth(shp, codes)`, `pe.load_geojson(path)`, `pe.from_shapely(geoms)`, `pe.load_txt(path)` | đọc đa giác |
+
+**Không sao chép:** `lon` / `lat` kiểu float64, 1 chiều, liên tục được dùng trực tiếp vùng nhớ numpy; kiểu khác hoặc không liên tục (vd. cột của mảng 2 chiều) thì pybind11 chuyển đổi một lần (có sao chép) — kết quả không đổi (có test). Kết quả trả về là numpy bọc lấy `std::vector` của C++ qua capsule (`owndata = False`), cũng không sao chép. Cài đặt: `pip install --no-build-isolation -e .` trong venv (chỉ build target `_core`; không GEOS, không test; thư mục build cố định `build/py/`).
+
+### 11.3 Pipeline ETL (`python/pipeline.py`)
+
+`read` (CSV qua engine pyarrow / Parquet) → `clean` (ép lon/lat về float64; loại NaN và chuỗi không phải số, ngoài miền kể cả ±inf, rồi dòng trùng lặp — mặc định trùng trên mọi cột) → `index` → `join` theo lô cấu hình được (mảng lon/lat là view liên tục của cột nên không sao chép) → `assemble` (mỗi cặp một dòng: cột gốc + `poly_id` + `poly_name`, sắp theo điểm rồi đa giác; `--how left` giữ cả điểm không thuộc đa giác nào với `poly_id = -1`) → `write` (Parquet / CSV). Lệnh `make-sample` sinh file điểm có dòng lỗi cố ý (NaN, ngoài miền, trùng lặp) để bước làm sạch có việc làm.
+
+Metric Prometheus (`prometheus_client`, registry riêng, HTTP cổng 8000): `pip_points_total`, `pip_pairs_total`, `pip_batches_total`, `pip_rows_dropped_total{reason}`, `pip_throughput_mpts`, `pip_latency_seconds` (histogram theo lô), `pip_stage1_ratio`, `pip_fallback_ratio`, `pip_encode_fallback_ratio`, `pip_sample_mismatch_total`, `pip_etl_step_seconds{step}` (histogram theo bước ETL), `pip_engine_seconds_total{step}` (lọc / mã hóa / truy vấn / mẫu bên trong engine — để thấy nút thắt), `pip_batch_points`, `pip_index_polygons{res,simd}`. Thời gian nghỉ giữa các lô của chế độ demo (`--sleep`) không được tính vào bước `join`.
+
+### 11.4 Ứng dụng và giám sát
+
+`python/app.py` (Streamlit + pydeck): chọn nước (Natural Earth 50m), res, nguồn điểm (đều trong hộp bao / bám biên với độ lệch chọn được / tải CSV-Parquet, đi qua đúng bước làm sạch của pipeline). Bản đồ vẽ ô **Cin** (xanh dương) và **Cbound** (cam) của chỉ mục — Cout là mọi ô còn lại nên không vẽ —, đường biên đa giác, điểm tô theo kết quả Tri-State (trong: xanh lục, ngoài: xám) và tùy chọn đánh dấu điểm Juhász phân loại sai. Hàng chỉ số so **Tri-State và Juhász với ground truth chính xác** trên cùng tập điểm (FP / FN), kèm thông lượng Tri-State và ground truth; đỏ chỉ dùng cho trạng thái lỗi và luôn có nhãn chữ. Giới hạn vẽ 60 000 ô / 40 000 điểm (mẫu).
+
+**Dashboard kiểu Juhász (gộp vào cùng `python/app.py`).** Năm kịch bản theo demo SIGSPATIAL '26: On-the-Fly Global (lưới Fibonacci), On-the-Fly Urban (hỗn hợp Gauss), **Pure SQL** (một CTE DuckDB: `ST_Dump` → `h3_polygon_wkt_to_cells` → join `h3_latlng_to_cell`; `ST_Dump` bắt buộc vì hàm H3 không nhận MultiPolygon), Pre-Indexed Level 1 (điểm mã sẵn) và Level 2 (cả phần phủ ô có sẵn). Ba phương pháp trên cùng đa giác / điểm: ST_Intersects (shapely/GEOS; ở Pure SQL là DuckDB spatial), Juhász (phủ ô theo quy tắc tâm ô + hash-join `pandas.Index`) và Tri-State. Hàng chỉ số theo bài (vector matched, matched / missed / extra), telemetry thanh ngang theo pha encode / cover / join (Pure SQL chỉ có một thanh), và tab «Biên (zoom)» như Fig. 4 (ô phủ xanh dương, ô gap viền cam, điểm matched / missed / extra). Quy tắc tâm ô của app và của câu SQL đều trùng `contains(method="juhasz")` 100%. Level 1/2 của Tri-State dùng tham số mới `PolygonIndex.join(lon, lat, cells=...)` (ô H3 mã sẵn cùng res, bỏ qua bước mã hóa; kết quả giống hệt khi không truyền; sai res → `ValueError`).
+
+`monitoring/`: Prometheus v3.5.0 lấy `host.docker.internal:8000` mỗi 2 s (`extra_hosts: host-gateway` cho Docker Engine trong WSL; Docker Desktop tự định nghĩa tên này), Grafana 12.1.0 với datasource và dashboard **cấp sẵn** (`pip_engine`, trang chủ; 10 panel: thông lượng, điểm, cặp, tự kiểm tra lệch, thông lượng theo thời gian, độ trễ p50 / p95 / p99, tỉ lệ thời gian engine theo bước, thời gian trung bình mỗi bước ETL, tỉ lệ Stage 1 / fallback / encoder fallback, dòng bị loại theo lý do). Cổng chỉ mở trên 127.0.0.1; Grafana cho xem ẩn danh (Viewer), mật khẩu admin đặt bằng `GRAFANA_ADMIN_PASSWORD` (mặc định `admin`, chỉ hợp với máy cá nhân).
+
+### 11.5 Kiểm chứng
+
+- **C++: 74/74 test** (70 cũ + 4 `PolygonJoin`) pass trên g++-13 (92.6 s), clang-17 (86.2 s) và g++-13 + AddressSanitizer + UBSan (`PIP_TEST_QUICK=1`, 181.5 s; **0 báo cáo sanitizer**). **Python: `pip install -e .` OK, 15/15 pytest** (10.7 s). Nhật ký: `docs/results/phase6_verification.txt`; tái lập: `scripts/run_verification.sh phase6` (đã thêm bước Python).
+- `PolygonJoin` (C++): mọi cặp = ground truth chính xác (`AcceleratedPip`) trên 5 đa giác (hai đa giác fractal có lỗ chồng nhau, đa giác sao có lỗ, hình vuông nằm trong lỗ của đa giác khác, đa giác chạm kinh tuyến 180°) với điểm đều, điểm bám biên, đỉnh chính xác và 7 điểm NaN / ±inf / ngoài miền; khúc 4 099 điểm (không chia hết số điểm); cả hai bố cục Fast / Compact; res 7 và 9; thống kê lấy mẫu MỌI truy vấn khớp đường nhanh ở mọi điểm. Dựng song song cho chỉ mục giống dựng tuần tự; 4 luồng join đồng thời trên cùng đối tượng cho kết quả giống hệt; `contains` Tri-State = exact, Juhász sai ở điểm bám biên; đầu vào sai ném lỗi đúng loại.
+- Python: `join` = `shapely.contains_xy` trên 300 000 điểm (đa giác có lỗ, multipolygon, đa giác chồng); `contains` = `exact`; mảng kết quả không sao chép (`owndata = False`); cột không liên tục vẫn cho kết quả đúng; 8 lời gọi join từ 4 luồng giống hệt; lỗi đầu vào → `ValueError` / `IndexError`; đọc GeoJSON (lỗ, multipolygon, đỉnh đóng) và định dạng text. Pipeline: đếm đúng từng lý do loại dòng (NaN, chuỗi, ±inf, ngoài miền, trùng lặp); kết quả pipeline (Parquet, lô 7 000) = ground truth chính xác trên dữ liệu đã làm sạch; `--how left`; metric qua HTTP thật. App: `streamlit.testing.v1.AppTest` chạy kịch bản mặc định (VNM res 6, 100 000 điểm đều) và điểm bám biên res 7 — Tri-State «0 / 0», Juhász sai > 0, không ngoại lệ; server Streamlit thật trả health «ok» sau ~2 s. (App chưa được xem bằng trình duyệt trong phiên này: không có công cụ chụp màn hình.)
+- **Tiêu chí «Grafana hiển thị metric thời gian thực»**: chạy `scripts/run_phase6_demo.sh` (pipeline trong WSL, Prometheus + Grafana trên Docker Desktop): Prometheus báo target `host.docker.internal:8000` **up**; qua HTTP API của Grafana: health OK, datasource OK, dashboard `pip_engine` được cấp sẵn (10 panel, `provisioned = true`) và **cả 10 panel truy vấn ra số liệu sống** (vd. thông lượng lô 13.6 Mpts/s, 15.9M điểm, độ trễ p50 17.6 ms cho lô 250 000 điểm, tự kiểm tra lệch 0, dòng bị loại domain 8 013 / nan 4 006 / duplicate 3 981). Bản ghi: `docs/results/phase6_grafana_check.txt`.
+
+### 11.6 Hiệu năng phía Python (máy dev, AVX2, lõi ≈ 3.93 GHz)
+
+`tools/phase6_bench.py` (→ `docs/results/phase6_bench.json`), một luồng trừ dòng «nhiều luồng», lần nhanh nhất / 3 lượt, canary trước / sau 3.93 / 3.94 GHz. Mốc C++ trực tiếp đo cùng phiên bằng harness Pha 5 (E7 VNM, `docs/results/phase6_e7_vnm_same_session.csv`, canary ≈ 3.9 GHz).
+
+| Phép đo | Kết quả |
+|---|---|
+| **Một đa giác** VNM (4 141 đỉnh), res 9, 10M điểm đều trong hộp bao: `idx.join` | **14.4 Mpts/s** = **69%** đường C++ trực tiếp (`contains_batch` của Pha 5: 21.0 Mpts/s); `idx.contains` 11.7 Mpts/s |
+| — phân rã thời gian join | lọc hộp bao 16%, mã hóa H3 41%, truy vấn Tri-State 42%, mẫu thống kê 1% |
+| **Nhiều luồng Python** cùng join trên một chỉ mục (VNM) | 1 / 2 / 4 luồng: 14.1 / 27.6 / 44.8 Mpts/s = ×1.00 / **×1.95 / ×3.17** ⇒ GIL được nhả thật |
+| **ASEAN** 11 đa giác (8 006 đỉnh, Natural Earth 50m), res 8, 10M điểm trong hộp bao Đông Nam Á | dựng 2.5 s (12 luồng), 26 MB; **15.2 Mpts/s**; 0.80 ứng viên/điểm; lọc 28% / mã hóa 30% / truy vấn 41% |
+| **Mọi nước** 242 đa giác (97 981 đỉnh), res 7, 10M điểm đều theo diện tích trên toàn cầu | dựng 14.5 s, 119 MB; **7.0 Mpts/s**; 1.86 ứng viên/điểm; lọc 34% / mã hóa 20% / truy vấn 45% |
+| **Pipeline** 2 004 000 dòng Parquet (16 000 dòng lỗi cố ý), ASEAN res 8, lô 1M | read 0.11 s, **clean 0.69 s**, **index 2.29 s**, join 0.13 s, assemble 0.05 s, write 0.10 s; 1 988 000 điểm sạch → 377 625 cặp |
+| Tự kiểm tra (mẫu 1/32, mọi cấu hình) | `sample_mismatch` = 0; `box_violation` = 0 |
+
+Đọc bảng:
+- **Chi phí của binding không nằm ở Python** (một lời gọi cho cả 10M điểm) mà ở cấu trúc join nhiều đa giác: lọc hộp bao + mã hóa tách riêng + gom dữ liệu theo đa giác làm mất phần lợi cache của pipeline lô Pha 4 (vốn mã hóa và truy vấn xen nhau theo khúc 256 điểm). Một đa giác đơn lẻ vẫn nhanh nhất bằng đường C++ trực tiếp; với nhiều đa giác, mã hóa mỗi điểm một lần là lợi (242 nước: 1.86 ứng viên/điểm nhưng chỉ mã hóa 1 lần).
+- **Hai tối ưu đã đo trước khi giữ lại:** (1) khúc 2^13 điểm thay vì 2^18 để dữ liệu trung gian nằm trong cache: cùng phiên, VNM 15.0–15.7 Mpts/s ở 2^10–2^14 so với 13.8 ở 2^18 (ASEAN 15.6–15.7 ở 2^10–2^14 so với 14.1 ở 2^18; 242 nước 6.7–7.6 Mpts/s, chênh trong nhiễu); (2) tìm dòng trùng bằng băm từng dòng rồi chỉ so đầy đủ các dòng chung giá trị băm: kết quả giống hệt `DataFrame.duplicated()` nhưng 0.35 s thay vì 1.49 s trên 2M dòng ⇒ bước clean 1.79 → 0.69 s.
+- Trong pipeline thật, **join không còn là nút thắt** (0.13 s cho 2M điểm); thời gian nằm ở dựng chỉ mục (2.3 s, trả một lần) và làm sạch dữ liệu bằng pandas (0.7 s).
+- Với 242 nước, lọc hộp bao chiếm 34%: hộp bao của nước lớn (Nga, Mỹ, Canada…) phủ rộng nên mỗi điểm có 1.86 ứng viên. Hướng cải thiện (chưa làm): lọc bằng ô H3 thô thay cho hộp bao.
+
+### 11.7 Tái lập
+
+Trong WSL (`~/pip_venv`, sau `scripts/sync_to_wsl.sh`):
+```
+pip install --no-build-isolation -e .                    # module pip_engine (≈ 25 s lần đầu, build/py/ giữ lại)
+python -m pytest -q tests/python                         # 15 test
+python python/pipeline.py make-sample --out ~/pip_phase6/sample_points.parquet --n 2000000
+python python/pipeline.py run --points ~/pip_phase6/sample_points.parquet --res 8 --out ~/pip_phase6/joined.parquet
+streamlit run python/app.py                              # http://localhost:8501
+bash scripts/run_phase6_demo.sh 600                      # Prometheus + Grafana + pipeline lặp 10 phút -> http://localhost:3000
+python tools/phase6_bench.py --out docs/results/phase6_bench.json
+bash scripts/run_verification.sh phase6                  # g++ / clang / ASan + pytest
+```
+Docker: Docker Desktop trên Windows (WSL không cần bật tích hợp: script gọi `docker.exe` với file compose trên ổ Windows) hoặc Docker Engine trong WSL.
+
+### 11.8 Giới hạn và còn lại
+
+- Một chỉ mục = một độ phân giải cho mọi đa giác; join nhiều đa giác dùng lọc hộp bao 1° (đa giác rất lớn hoặc dài theo kinh độ làm tăng ứng viên). Thứ tự cặp trả về theo khúc rồi theo đa giác (không sắp theo điểm; `pipeline.assemble` sắp lại).
+- `join` một luồng bên trong; song song hóa là việc của người gọi (nhiều luồng Python, GIL đã nhả — ×3.17 với 4 luồng). Chưa có đa luồng bên trong engine.
+- Đo trên máy dev AVX2; module tự chọn AVX-512 trên máy có AVX-512 nhưng chưa đo phía Python ở đó.
+- App Streamlit giới hạn vẽ 60 000 ô / 40 000 điểm; basemap Carto cần mạng (không có mạng vẫn chạy, chỉ thiếu nền bản đồ). Grafana mặc định mật khẩu `admin` và cho xem ẩn danh — chỉ dùng cho máy cá nhân (cổng đã giới hạn 127.0.0.1).
+
+## 12. Tối ưu sau Pha 6: cân bằng thời gian – độ chính xác so với Juhász
+
+**Bối cảnh.** Mục tiêu chính của bài báo là cân bằng thời gian và độ chính xác tốt hơn phương pháp của Juhász. Số đo §9–§10 cho thấy Tri-State ≈ Juhász ở điểm đều, chậm hơn ở điểm bám biên (0.16–0.84× ở đa giác tổng hợp res 10–12), trong khi ở đó Juhász sai 37–62%. Ba hướng tối ưu được đề xuất, thứ tự làm 3 → 1 → 2: (3) đường chính xác của Stage 2, (1) chia nhỏ ô biên nặng, (2) SIMD theo điểm thay vì theo cạnh. Quy ước: mỗi tối ưu là **biến thể có công tắc**, đo A/B trong **cùng một tiến trình** (xen kẽ từng lượt), và phiên bản tái hiện bài báo vẫn chạy được.
+
+### 12.1 Hướng 3: đường chính xác dự phòng của Stage 2
+
+**Giả thuyết ban đầu sai — đã kiểm trước khi sửa.** Đề xuất ban đầu là lưu cạnh theo tọa độ gốc tại tâm ô để «cận sai số của bộ lọc hẹp hơn, giảm số lần gọi `orient2d` (5–19%)». Đọc lại mã và đo (`tools/fallback_probe`) cho thấy:
+- Bộ lọc tĩnh vốn tính trên **hiệu** tọa độ so với p và có cận **tương đối** (|det| > A·(|detleft| + |detright|)). Dời gốc tọa độ một lượng chính xác không đổi các hiệu này, nên không đổi quyết định của bộ lọc. Điểm cách đường thẳng cạnh d chỉ «không chắc» khi d ≲ 1.7·10⁻¹⁶·L (L = độ dài cạnh), tức cỡ 10⁻¹⁹ độ với cạnh 10⁻³ độ.
+- Trên khối lượng bám biên của E3/E7 (`make_boundary_points_k(…, 3, 9)`: 10% điểm **đúng đỉnh**, 10% nội suy trên cạnh, 80% lệch 10⁻³…10⁻⁹ độ), số lane không chắc là **đúng 2.000/điểm ở nhóm trùng đỉnh**, 0.000 ở nhóm lệch, và 0.000 ở nhóm nội suy (VNM 0.04, do cạnh ngang/đứng). Như vậy `fallback_ratio` 5–19% của §9 đến **toàn bộ từ điểm suy biến** (det = 0 thật), nơi không bộ lọc nào quyết được.
+- Phần đắt là chính đường chính xác. `orient2d` với p trùng đầu mút có detleft = detright = 0, nên luôn rơi vào khai triển đầy đủ 6 tích (`orient2d_exact`): 135–142 ns/lời gọi, so với 11–14 ns khi bộ lọc quyết (lõi ≈ 1.7 GHz). Ở phiên đo đầu (lõi 3.4–3.9 GHz), nhóm trùng đỉnh (10% số điểm) chiếm 12–28% thời gian của cả khối lượng bám biên.
+
+Vì vậy hướng 3 được làm lại thành: **giữ nguyên bộ lọc, làm đường chính xác rẻ ở đúng các ca suy biến**.
+
+**Cài đặt.** `orient2d_adaptive` (`exact_predicates.hpp/.cpp`) cho cùng dấu chính xác với `orient2d` trên mọi đầu vào, qua 4 nhánh:
+1. **Một hiệu tọa độ so với p bằng 0** (p trùng đỉnh, cạnh ngang/đứng đi qua p). Phép trừ IEEE có underflow dần nên fl(u − v) = 0 ⇔ u = v, và fl giữ dấu. Khi đó định thức còn đúng một tích, dấu = tích các dấu, chính xác mà không cần độ lớn.
+2. **Bộ lọc tĩnh** như `orient2d`.
+3. **Bốn hiệu đều chính xác** (phần dư Two_Diff = 0). Điều này luôn đúng khi p và đầu mút cùng dấu và lệch nhau không quá 2 lần (bổ đề Sterbenz), tức gần như mọi ô biên. Định thức khi đó là hiệu hai tích của số double, tính chính xác bằng hai tích không sai số (FMA) và một khai triển 4 thành phần. Điều kiện |tích| ≥ 2⁻⁹⁰⁰ bảo đảm phần dư không underflow.
+4. **Còn lại** (hiệu không chính xác khi ô vắt qua kinh tuyến gốc hoặc xích đạo; tích quá nhỏ): khai triển đầy đủ như cũ.
+
+Các nơi đi qua `s2::orient_unsure` (`stage2_kernel.hpp/.cpp`):
+- lane «không chắc» của kernel SIMD (mọi ISA);
+- `edge_filtered` (ô nhúng ≤ 2 cạnh, kho Compact, R-tree);
+- slab.
+
+`s2::orient_unsure` chọn cài đặt theo công tắc toàn cục `s2::set_exact_fallback(ExactFallback::Adaptive | Expansion)`. Mặc định là Adaptive; Expansion giữ đúng đường của Pha 0–6 để làm ablation. Công tắc chỉ đổi tốc độ, không đổi kết quả.
+
+Ground truth (`AcceleratedPip`, `point_in_polygon_exact`) và tham chiếu `scan_scalar` **vẫn dùng `orient2d`**, nên oracle độc lập với mã mới; GEOS vẫn là oracle độc lập thứ hai trong benchmark. Slab và R-tree cũng được hưởng, nên so sánh giữa các phương pháp chính xác vẫn công bằng. `phase5_bench` ghi chế độ đang dùng vào `phase5_env.txt`.
+
+Đo vi mô (F10K, 10 400 cạnh, 4 biến thể xen kẽ 7 lượt):
+- p trùng đầu mút: `orient2d` 141.9 ns → `orient2d_adaptive` 8.8 ns (×16);
+- bộ lọc quyết được: 12.7 ns / 13.3 ns (như nhau trong nhiễu).
+
+**Kiểm chứng.** 5 test mới (tổng 79):
+- `Orient2dAdaptive.RandomMatchesInt128`: 400K bộ ba trên lưới nhị phân, so với tham chiếu số nguyên 128-bit, gồm p trùng đầu mút, cạnh ngang/đứng qua p và thẳng hàng tuyệt đối.
+- `Orient2dAdaptive.LonLatDegenerateCasesMatchReference`: 300K vòng × 10 bộ ba × 2 chiều, tọa độ lon/lat mantissa đầy đủ (gồm cạnh vắt qua 0), so với `orient2d`. Test phủ cả 4 nhánh: hiệu = 0 1.46M lần, bộ lọc 0.92M, tích không sai số 0.60M, khai triển đầy đủ 22.6K.
+- `Stage2Kernel.ExactFallbackModesAgree`: mọi ISA và `edge_filtered`, ở cả hai chế độ, phải bằng tham chiếu `scan_scalar` / `edge_exact_pts`.
+- `SimdIndex.ExactFallbackModesMatchGroundTruth`: Tri-State Fast/Compact × mọi mức SIMD × res 8/10 × hai chế độ phải bằng ground truth.
+- `RTreeAndSlab.ExactFallbackModesMatchGroundTruth`: R-tree và slab (mọi mức SIMD) ở hai chế độ phải bằng ground truth.
+
+Các test kernel cũ (so SIMD với `scan_scalar`, vốn dùng `orient2d`) nay cũng kiểm chéo đường mới với tham chiếu trên lưới nguyên có nhiều ca hòa.
+
+Kết quả toàn bộ suite:
+- g++-13: 79/79;
+- clang-17: 79/79;
+- g++ + ASan/UBSan (chế độ quick): 79/79, **0 báo cáo sanitizer**;
+- Intel SDE `-skx` (AVX-512, quick): 20/20 test của các nhóm Orient2d / Stage2 / SimdStore / SimdIndex / AllConfigs / RTreeAndSlab / SlabBaseline;
+- Python: `pip install -e .` OK, 15/15 pytest.
+
+Suite g++ mất 229 s thay vì 93 s của §11.5 vì máy ở xung thấp (canary 1.6–1.8 GHz); 5 test mới chỉ chiếm ~3 s. Nhật ký: `docs/results/opt3_verification.txt`.
+
+**Kết quả** (A/B cùng phiên, `tools/fallback_probe`, dữ liệu `docs/results/opt3_fallback/`; bảng do `python/summarize_fallback_ab.py` sinh ra).
+
+Điều kiện đo:
+- Đúng cấu hình của E3 (F1K/F10K/F100K × res 10/12) và E7 (7 quốc gia ở res của E7).
+- 1M điểm, một luồng, lần nhanh nhất của 5 lượt; hai chế độ xen kẽ trong từng lượt; Juhász đo cùng lượt.
+- Máy dev ở trạng thái xung thấp suốt phiên (canary 1.53–1.82 GHz, ≈ ½ các phiên Pha 5). Giá trị tuyệt đối vì vậy chỉ ≈ ½ của §9, **chỉ đọc tỉ số**.
+- Mọi phương pháp chính xác cho **0 điểm khác ground truth ở cả hai chế độ**.
+
+| Đa giác | res | Tri-State bám biên trước → sau (Mpts/s) | × | ÷Juhász trước → sau | Juhász sai | Tri-State điểm đều × (đối chứng) |
+|---|---|---|---|---|---|---|
+| F1K | 10 | 5.75 → 6.47 | 1.13 | 0.55 → 0.62 | 43.2% | 1.06 |
+| F1K | 12 | 5.84 → 6.27 | 1.07 | 0.75 → 0.81 | 37.7% | 0.99 |
+| F10K | 10 | 3.80 → 3.96 | 1.04 | 0.36 → 0.38 | 44.4% | 1.07 |
+| F10K | 12 | 4.71 → 5.27 | 1.12 | 0.54 → 0.60 | 39.5% | 0.99 |
+| F100K | 10 | 1.67 → 1.68 | 1.01 | 0.16 → 0.16 | 44.7% | 1.06 |
+| F100K | 12 | 2.87 → 3.21 | 1.12 | 0.34 → 0.38 | 40.0% | 1.01 |
+| VNM | 9 | 5.62 → 6.31 | 1.12 | 1.31 → 1.47 | 45.8% | 0.95 |
+| NOR | 9 | 4.01 → 4.61 | 1.15 | 1.11 → 1.28 | 46.4% | 0.98 |
+| IDN | 8 | 5.52 → 6.21 | 1.13 | 1.23 → 1.39 | 48.2% | 1.02 |
+| CHL | 8 | 5.47 → 5.99 | 1.10 | 1.01 → 1.10 | 48.4% | 1.04 |
+| USA | 6 | 4.03 → 4.33 | 1.07 | 0.49 → 0.52 | 50.0% | 1.05 |
+| RUS | 6 | 4.22 → 4.78 | 1.13 | 0.52 → 0.59 | 49.8% | 1.00 |
+| CAN | 8 | 3.59 → 3.87 | 1.08 | 0.62 → 0.67 | 48.8% | 1.01 |
+
+Theo nhóm điểm bám biên (Tri-State, các cấu hình tổng hợp và VNM):
+- **Nhóm trùng đỉnh nhanh hơn ×1.29–1.98**, giảm 127–194 ns/điểm, đúng cỡ **một** lời gọi `orient2d` cũ: lane không chắc đầu tiên đã chứng minh p nằm trên biên nên phép quét dừng ngay.
+- Nhóm nội suy và nhóm lệch: ×0.89–1.11. Hai nhóm này không có lane không chắc, nên đây chính là **dải nhiễu** của phép đo nhóm 100K điểm.
+- Đối chứng điểm đều (không có lane không chắc): ×0.95–1.07.
+
+**Đọc kết quả.**
+- **Tác động thực trên khối lượng bám biên: ×1.01–1.15, trung vị ×1.12.** Cả 13 cấu hình đều dương, trong khi đối chứng dao động quanh 1.00. Ước lượng từ nhóm trùng đỉnh (10% × Δ) cho ×1.03–1.12, khớp trong biên nhiễu. Điểm đều và điểm cụm không đổi vì không có lane không chắc.
+- **So với Juhász trên điểm bám biên: 0.16–1.31 → 0.16–1.47.** Khoảng cách lớn nhất (F100K res 10: 0.16) không đổi. Ở đó chi phí là quét ~4–6 cạnh x-active cùng nhiều cạnh khác trong ô lớn cho **mọi** điểm (≈ 600 ns/điểm ở 1.7 GHz). Đó là việc của hướng 1 (chia ô nặng) và hướng 2 (SIMD theo điểm), không phải của đường chính xác.
+- **Nhận xét mới (cùng phiên):** với dữ liệu thật ở res 8–9 (VNM, NOR, IDN, CHL), Tri-State **đã nhanh hơn Juhász cả trên điểm bám biên** (1.10–1.47× sau tối ưu, 1.01–1.31× trước), và nhanh hơn 1.6–2.4× trên điểm đều. Ở res 8–9, bảng băm ô của Juhász phủ cả quốc gia (hàng triệu ô) nên mỗi lần tra đều trượt cache. Ở res 6 (USA, RUS) và ở đa giác tổng hợp res 10–12 thì ngược lại. Juhász sai 38–50% số điểm bám biên ở mọi cấu hình.
+- Slab (×0.97–1.16) và R-tree (×0.89–1.06) cũng đi qua đường mới, nhưng chi phí của chúng bị chi phối bởi việc quét nhiều cạnh, nên tác động nằm trong nhiễu.
+- **Kết luận:** đây là một tối ưu nhỏ, an toàn, không đổi kết quả. Nó đúng hướng nhưng không thay đổi bức tranh tổng thể. Các lần chạy E1/E3/E7 đầy đủ sau hướng 1 và 2 sẽ dùng mặc định Adaptive.
+
+### 12.2 Hướng 1: lưới con trong ô biên nhiều cạnh
+
+**Ý tưởng.** Ở ô biên có nhiều cạnh (đa giác chi tiết ở res thô), mọi điểm rơi vào ô phải quét cả K cạnh. Hộp ô được chia G×G ô con, mỗi ô con giữ danh sách cạnh riêng, nên chỉ phải quét khoảng K/G² cạnh, cộng thêm cạnh vắt qua biên ô con và cạnh giả.
+
+**Thiết kế: lưới đều cục bộ, không dùng ô con H3.** Ô con H3 không phủ khít ô cha, nên chia theo H3 buộc mỗi điểm phải mã hoá thêm một lần ở res mịn hơn. Lưới đều trong hộp ô dùng lại đúng chỉ số u, v của mặt nạ Stage 1 nên không tốn thêm phép mã hoá nào:
+- **`BBoxEdgeSet::restrict(sub)`** suy ra tập cạnh chính xác cho hộp con chỉ từ tập của ô cha. Với p ∈ sub ⊆ box: parity(p) = U_cha(px) ⊕ Σ cạnh trong danh sách. Từ đó:
+  - cạnh chạm hộp con được giữ;
+  - cạnh không chạm hộp con thì nằm hẳn trên hoặc hẳn dưới hộp con trong dải x của nó, nên trở thành bậc thang hoặc bằng 0 (đúng như `add_edge`);
+  - hàm bậc thang của ô cha thu hẹp lại thành U_cha(sub.xmin) ⊕ #{b ∈ (sub.xmin, px]}.
+
+  Không cần đọc lại đa giác.
+- **Hộp con** dùng cùng công thức với mặt nạ (w = (xmax − xmin)/8, nới biên an toàn m về phía láng giềng). Hàm `subgrid_box` được dùng chung cho lúc dựng và lúc truy vấn, nên hai bên ra cùng một số double. Truy vấn kiểm p ∈ hộp con. Nếu p nằm ngoài (không xảy ra, vì sai số làm tròn chỉ số ~1e-16 nhỏ hơn biên m = 1e-9 cả triệu lần) thì trả `BoxViolation`, và nơi gọi kiểm chính xác trên toàn đa giác.
+- **Bố cục bản ghi:** thư mục CSR 17 × uint16, parity khởi đầu 16 bit và chỉ số gốc 32 bit nằm trong vùng cạnh nhúng 64 byte của bản ghi 128 byte (ô nhiều cạnh không dùng vùng này). Vì vậy không có thêm lần truy cập bộ nhớ nào.
+- **Danh sách ô con THAY danh sách đầy đủ.** Bản đầu giữ cả hai nên bộ nhớ tăng ×2 (F100K res 10: 4.75 → 9.58 MB). Bản cuối chỉ còn ×1.03 vì tổng số khe ô con gần bằng danh sách đầy đủ.
+- **Ô con không có cạnh** trả thẳng parity, không cần bước quét. Trong pipeline lô, bước C chọn lát cắt cần quét và prefetch, bước D quét.
+- **Tùy chọn:** `FastBoundaryStore::Options::subgrid` (0 = tắt như bài báo, 2 hoặc 4) và `subgrid_min_edges` (E: chỉ ô có hơn E cạnh, tính cả cạnh giả). Mặc định: **G = 4, E = 64** từ 2026-10-05 (xem cuối mục); `subgrid = 0` cho lại bố cục gốc.
+
+**Kiểm chứng.** 4 test mới (tổng 83):
+- `BBoxEdgeSet.RestrictToSubBoxesMatchesGroundTruth`: 317 874 phép so khớp trên đa giác lưới nguyên, gồm điểm trên biên hộp con, trên cạnh và trùng đỉnh. Có 773 hộp con nhận breakpoint mới và 4 576 hộp con bớt cạnh.
+- `BBoxEdgeSet.RestrictOnFractalCoastAndRejectsOutsideBox`: bờ biển fractal 20 000 đỉnh với lưới g×g = 2, 4, 8; ném lỗi khi hộp con nằm ngoài hộp cha.
+- `SimdStore.SubgridPerCellMatchesReference`: bố cục thư mục và danh sách ô con đúng bằng `restrict`. `query` và `stage2` bằng `BBoxEdgeSet` với G ∈ {2, 4} × E ∈ {2, 8} × Stage 1 {Off, Auto, On} × mọi mức SIMD. Điểm thử gồm điểm đúng trên biên ô con (± 1 ulp, ± biên m), góc chung của bốn ô con, đỉnh và breakpoint. Số khe SoA = danh sách đầy đủ của ô không có lưới con + danh sách ô con.
+- `SimdIndex.SubgridMatchesGroundTruth`: toàn chỉ mục, 64 cấu hình × 50K điểm trên đa giác dày và thưa, không vi phạm hộp.
+
+Kết quả toàn bộ suite:
+- g++-13: 83/83;
+- clang-17: 83/83;
+- g++ + ASan/UBSan (quick): 83/83, **0 báo cáo sanitizer**;
+- Intel SDE `-skx` (AVX-512, quick): 27/27 test của các nhóm liên quan;
+- Python: 15/15.
+
+Lần kiểm chứng đầu có `SubgridPerCellMatchesReference` lỗi ở chế độ quick. Lý do: test co số đỉnh đa giác theo chế độ quick (6000 → 120), nên chỉ còn 4 ô có lưới con. Đã sửa bằng cách cố định số đỉnh và chỉ thưa bớt số ô được thử. Nhật ký: `docs/results/opt1_verification.txt`.
+
+**Kết quả** (A/B cùng phiên, `tools/subgrid_probe`, dữ liệu và mô tả các lần chạy ở `docs/results/opt1_subgrid/README.md`).
+- Điều kiện: 1M điểm, một luồng, lần nhanh nhất của 9 lượt (USA, RUS: 15 lượt đo lại). Biến thể xoay vòng thứ tự giữa các lượt. `off_aa` là bản sao của `off` làm đối chứng A/A.
+- Chỉ dùng cấu hình mà A/A ÷ off và các biến thể có 0% ô có lưới con nằm trong ±7%.
+- Máy dao động xung nhịp (canary 2.0–3.9 GHz). Lần chạy 1 và nửa sau lần chạy cuối có các biến thể giống hệt nhau về cấu trúc mà vẫn lệch ±20–45%; chính hai lớp đối chứng này đã phát hiện ra sự cố.
+
+| Đa giác | res | khe cạnh / ô biên (off) | ô có lưới con E16 / E64 | bám biên ×: E16 / E32 / E64 | bộ nhớ ×: E16 / E64 | ÷Juhász bám biên: off → E64 | A/A |
+|---|---|---|---|---|---|---|---|
+| F1K | 10 | 3.9 | 0% / 0% | 0.99 / 0.98 / 1.00 | 1.00 / 1.00 | 0.62 → 0.62 | 0.99 |
+| F1K | 12 | 0.2 | 0% / 0% | 1.00 / 1.01 / 1.00 | 1.00 / 1.00 | 0.89 → 0.89 | 1.00 |
+| F10K | 10 | 30 | 67% / 2% | 1.03 / 1.04 / 1.01 | 1.15 / 1.01 | 0.42 → 0.42 | 0.97 |
+| F10K | 12 | 4.7 | 0% / 0% | 1.02 / 1.00 / 1.02 | 1.00 / 1.00 | 0.65 → 0.66 | 1.02 |
+| **F100K** | **10** | **268** | **96% / 86%** | **1.41 / 1.44 / 1.46** | **1.03 / 1.03** | **0.20 → 0.29** | 0.93 |
+| F100K | 12 | 34 | 72% / 10% | 1.05 / 1.03 / 1.00 | 1.17 / 1.04 | 0.44 → 0.45 | 1.00 |
+| VNM | 9 | 0.05 | 0% / 0% | 0.99 / 0.97 / 1.00 | 1.00 / 1.00 | 1.52 → 1.52 | 0.99 |
+| USA | 6 | 4.8 | 2% / 0% | 1.03 / 0.96 / 0.99 | 1.02 / 1.00 | 0.53 → 0.53 | 1.00 |
+| RUS | 6 | 3.7 | 0.4% / 0% | 0.96 / 0.95 / 0.95 | 1.01 / 1.00 | 0.59 → 0.56 | 0.97 |
+
+NOR, IDN, CHL và CAN có 0% ô có lưới con ở mọi E ≥ 8 (0.06–0.41 khe/ô: gần như mọi ô biên có ≤ 2 cạnh, nằm gọn trong bản ghi). Chúng giống hệt `off` về cấu trúc nên không có gì để đo. Điểm đều: không đổi ở mọi cấu hình (trong nhiễu). Ở mọi biến thể, Tri-State cho 0 điểm khác ground truth; Juhász sai 38–50% số điểm bám biên.
+
+**Đọc kết quả.**
+- **Lưới con chỉ có tác dụng khi ô biên có rất nhiều cạnh.** F100K res 10 (~268 khe/ô) nhanh hơn ×1.41–1.46 trên điểm bám biên, bộ nhớ chỉ ×1.03. Đây đúng là cấu hình Tri-State tệ nhất so với Juhász, và tỉ lệ ở đó cải thiện từ 0.20 lên 0.29.
+- **Ở ~30–34 khe/ô (F10K res 10, F100K res 12): trong nhiễu** (×1.00–1.05). Quét 30 cạnh bằng AVX2 vốn đã rẻ so với phần còn lại của truy vấn.
+- **Dữ liệu thật ở res của E7: không có gì để chia.** Gần như mọi ô biên có ≤ 2 cạnh, và ≤ 2% ô vượt E = 16. Khoảng cách còn lại với Juhász ở USA/RUS res 6 (0.53–0.59) vì vậy không nằm ở việc quét cạnh, mà nằm ở chi phí cố định cho mỗi điểm bám biên (bản ghi, Stage 2 cho ô vài cạnh, pipeline).
+- **Chọn E:** E = 64 giữ gần như toàn bộ phần lợi ở F100K res 10 (×1.46) với bộ nhớ ≤ ×1.04 ở mọi cấu hình. E = 16 tốn tới ×1.17 bộ nhớ mà không nhanh hơn đo được.
+  - Ghi chú sau (§12.5): quét thêm res 7–12 ở E4 cho thấy bộ nhớ lên tới ×1.07 ở F100K res 11, một res chưa đo ở đây.
+- **Quyết định (người dùng duyệt 2026-10-05): bật mặc định G = 4, E = 64.** Mọi chỉ mục Fast dựng với tùy chọn mặc định (`TriStateIndex`, `PolygonJoin`, module Python, các biến thể `tristate*` của `phase5_bench`) từ nay có lưới con ở ô > 64 cạnh. `subgrid = 0` cho lại bố cục gốc như bài báo. Thay đổi kèm theo:
+  - `SimdStore.FastStoreMatchesReferencePerCell` (kiểm bố cục gốc từng ô) ghim `subgrid = 0`;
+  - `SimdIndex.DenseBoundaryCellsExerciseSimdKernel` chạy cả Fast không lưới con (danh sách dài: kernel chạy nhiều vòng), Fast mặc định (khẳng định có ô có lưới con) và Compact;
+  - `tools/phase4_report` ghim `subgrid = 0` để vẫn tái lập số đo §8;
+  - `phase5_env.txt` ghi thêm cấu hình lưới con mặc định.
+  - thư mục lưới con trong bản ghi thành kiểu có tên `FastBoundaryStore::SubDir`, bố cục không đổi (clang báo `-Wnested-anon-types` cho struct vô danh trong union vô danh; cảnh báo có từ bản đầu của §12.2 nhưng chỉ lộ ra khi build mọi target bằng clang).
+
+### 12.3 Hướng 2, bước 1: phân rã chi phí mỗi điểm theo tầng
+
+**Mục đích.** §12.2 kết luận phần Tri-State còn thua Juhász trên dữ liệu thật là chi phí cố định cho mỗi điểm bám biên, không phải việc quét cạnh. Trước khi làm hướng 2 (SIMD theo điểm), cần biết chi phí đó nằm ở tầng nào và vì sao (chờ bộ nhớ, đoán nhánh sai hay số lệnh). Phép đo dùng ba cấu hình:
+- USA res 6: Tri-State thua Juhász trên điểm bám biên;
+- VNM res 9: Tri-State thắng;
+- F100K res 10: ô rất nhiều cạnh, làm tham chiếu.
+
+**Cách đo.** Mã nằm ở `tools/cost_breakdown`, `TriStateIndex::contains_batch_profiled`, `JuhaszBaseline::contains_batch_profiled` và `pip/core/stage_profile.hpp`.
+- **Bản có đo của pipeline.** Đây là một bản template riêng (`kProf`); bản thường không đổi một lệnh nào. Bộ đếm được đọc ở ranh giới 5 tầng của mỗi khúc 256 điểm:
+  - **mã hóa**: encoder H3 vector hóa, chung cho cả hai phương pháp;
+  - **A**: băm + prefetch bảng khối;
+  - **B**: tra bảng khối;
+  - **C**: đầu truy vấn ô biên (hộp, Stage 1, lưới con, Stage 2 cho ô ≤ 2 cạnh);
+  - **D**: quét SoA.
+
+  Juhász chỉ có hai tầng: mã hóa và tra bảng băm.
+- **Bộ đếm.** TSC (lfence + rdtsc), và PMU qua `perf_event_open` + `rdpmc`. WSL2 có PMU ảo hóa nên không cần công cụ `perf` hay quyền root. PMU đếm chu kỳ lõi, số lệnh, nhánh đoán sai và trượt L1D, chỉ trong user space. Chu kỳ lõi không phụ thuộc xung nhịp. Bản có đo chậm hơn bản không đo cùng lượt ×1.04 (trung vị); Juhász ×1.01.
+- **Khối lượng.**
+  - Bám biên như E3/E7, và hai phần của nó: chỉ **điểm lệch** 1e-3…1e-9° (80%, giống dữ liệu thật) và chỉ **điểm suy biến** (đúng đỉnh hoặc nội suy trên cạnh, 20%). Bộ sinh điểm có thêm tham số tùy chọn trả về loại của từng điểm, còn dãy điểm sinh ra không đổi.
+  - Điểm đều.
+- **Ba thứ tự điểm.**
+  - **thực**: khối lượng như sinh ra;
+  - **nóng**: chỉ giữ điểm của 1000 ô chọn ngẫu nhiên, nên dữ liệu nằm trong cache; thứ tự vẫn ngẫu nhiên; phân bố loại ô không đổi;
+  - **xếp**: cùng tập điểm đó nhưng xếp theo ô.
+
+  Cách đọc: thực − nóng ≈ chờ bộ nhớ; nóng − xếp ≈ đoán nhánh sai cộng locality L1; xếp ≈ tính toán thuần.
+- **Điều kiện.** 1M điểm, một luồng, 7 lượt, lấy lượt nhanh nhất. Xung nhịp đứng yên ở 1.79–1.80 GHz suốt lần đo (PMU xác nhận). Mức này thấp hơn phiên §12.2 nên số ns lớn hơn; chỉ tỉ lệ và số chu kỳ là so được giữa các phiên. Ở mọi dãy, Tri-State cho 0 điểm khác ground truth.
+
+Dữ liệu ở `docs/results/opt2_profile/` (`summary.md` do `python/summarize_cost_breakdown.py` sinh ra; `results.csv`, `stages.csv`, `env.txt`, `log.txt`).
+
+**Kết quả** (thứ tự thực, ns mỗi điểm của dãy):
+
+| Cấu hình | khối lượng | Tri-State | mã hóa | A+B | C | D | Juhász | mã hóa | bảng băm | Tri ÷ Juh (thông lượng) |
+|---|---|---|---|---|---|---|---|---|---|---|
+| USA res 6 | bám biên | 202 | 61 | 28 | 42 | 70 | 102 | 59 | 44 | 0.50 |
+| VNM res 9 | bám biên | 149 | 67 | 35 | 43 | 3 | 157 | 63 | 95 | 1.06 |
+| F100K res 10 | bám biên | 308 | 64 | 20 | 73 | 152 | 91 | 61 | 30 | 0.30 |
+| USA res 6 | đều | 89 | 64 | 23 | 1 | 1 | 97 | 62 | 35 | 1.10 |
+| VNM res 9 | đều | 91 | 60 | 28 | 1 | 0 | 210 | 67 | 142 | 2.32 |
+| F100K res 10 | đều | 90 | 61 | 20 | 5 | 3 | 89 | 63 | 27 | 0.99 |
+
+Chi phí tính trên mỗi điểm thực sự vào tầng C hoặc D (PMU, thứ tự thực):
+
+| Cấu hình | C: chu kỳ / lệnh / IPC | D: số khe / chu kỳ / lệnh | D: nhánh sai, trượt L1D mỗi lần quét |
+|---|---|---|---|
+| USA res 6 | 76 / 160 / 2.1 | 9.3 / 128 / 179 | 2.1, 13 |
+| VNM res 9 (chỉ điểm lệch / chỉ suy biến) | 59 / 184 / 3.1 — 112 / 239 / 2.1 | 3.1 / 89 / 159 | 0.7, 5 |
+| F100K res 10 | 133 / 220 / 1.65 | 86 / 311 / 474 | 3.4, 44 |
+
+**Đọc kết quả.**
+1. **Phần Tri-State thua Juhász nằm trọn ở tầng C và D.**
+   - USA: chênh +100 ns = C 42 + D 70, trừ 15 ns vì A+B của Tri-State rẻ hơn bảng băm của Juhász.
+   - F100K: chênh +217 ns = C 73 + D 152 − 11.
+
+   Bảng khối của Tri-State luôn rẻ hơn bảng băm của Juhász (A+B 20–35 ns so với 30–95 ns). Ở VNM res 9, bảng băm 50 MB của Juhász trượt cache: 103 chu kỳ chờ bộ nhớ mỗi điểm. Vì vậy Tri-State thắng ở đây, cả trên điểm bám biên (×1.06; riêng điểm lệch ×1.31).
+2. **Mã hóa H3 (chung cho cả hai phương pháp) tốn 59–67 ns.** Đó là 21–45% thời gian của Tri-State trên điểm bám biên và 67–72% trên điểm đều. Làm nhanh encoder sẽ tăng thông lượng của cả hai nhưng không thu hẹp khoảng cách tính bằng ns.
+3. **Tầng C là tính toán thuần** (thực ≈ nóng ≈ xếp; IPC 1.65–3.1), tốn 160–240 lệnh mỗi điểm vào ô biên. Con số này nhiều hơn hẳn phần việc thật cần làm (kiểm hộp, mặt nạ, 2 cạnh nhúng). Mã máy của g++-13 -O3 cho thấy:
+   - `FastBoundaryStore::query_head` **không được inline** vào pipeline: mỗi điểm trả một lời gọi hàm thật, ghi `Scan` qua bộ nhớ và kiểm `path`.
+   - Với ô nhiều cạnh có thêm 2 phép chia (chỉ số u, v của mặt nạ).
+   - Với ô có lưới con, hộp con được tính lại ở mỗi truy vấn.
+4. **Tầng D: khoảng 1/3 là đoán nhánh sai và locality.** Phần nóng − xếp là 41/123 chu kỳ ở USA và 74/274 ở F100K; mỗi lần quét có 2.1–3.4 nhánh đoán sai. Nguyên nhân:
+   - nhánh `am == 0` của kernel (bỏ qua 4 cạnh không phủ px) phụ thuộc dữ liệu;
+   - vòng lặp có độ dài thay đổi theo ô nên lần thoát vòng lặp khó đoán.
+5. **Không tầng nào của Tri-State bị giới hạn đáng kể bởi bộ nhớ** (thực − nóng ≤ 19 chu kỳ mỗi điểm, lớn nhất ở B của VNM). Prefetch của pipeline Staged làm đúng việc của nó.
+6. **Điểm suy biến đắt gấp ~1.9 lần điểm lệch ở C** (VNM: 112 so với 59 chu kỳ, 1 nhánh sai mỗi điểm vì đi đường chính xác) và đắt hơn ~1.3 lần ở D (USA). Khối lượng E3/E7, với 20% điểm suy biến, vì vậy bất lợi cho Tri-State hơn dữ liệu thật.
+
+**Kiểm chứng** (mã cuối, gồm cả việc bật lưới con mặc định ở §12.2):
+- Build mọi target bằng g++, clang và ASan: không lỗi, không cảnh báo.
+- Có 84 test; test mới là `SimdIndex.ProfiledBatchMatchesPlain`. Nó kiểm rằng bản có đo cho kết quả giống hệt bản thường (có và không có cell id sẵn), bộ đếm khớp nhau, và bố cục Compact bị từ chối.
+- Kết quả: g++-13 84/84, clang-17 84/84, ASan + UBSan (quick) 84/84 với **0 báo cáo sanitizer**, Python 15/15, Intel SDE `-skx` 28/28.
+- Nhật ký: `docs/results/opt2_verification.txt`.
+
+**Hệ quả cho hướng 2.** «SIMD theo điểm» (4 điểm một vector, mỗi lane quét danh sách cạnh của ô mình) cần gather, vì các điểm trong một khúc gần như không bao giờ chung ô (USA có 15K ô biên). Quan trọng hơn, nó không nhắm vào hai chi phí lớn nhất đã đo được: lệnh thừa ở C và nhánh đoán sai ở D. Đề xuất thay thế (người dùng duyệt 2026-10-05; đã làm 2a và 2b, xem §12.4), mỗi mục là một công tắc và đo A/B:
+- **2a. Tầng C gọn hơn.**
+  - Inline đường nóng của `query_head` vào pipeline.
+  - Với ô nhiều cạnh, thay 2 phép chia bằng phép nhân với nghịch đảo lưu sẵn. Vùng cạnh nhúng của các ô này đang trống. Cách này vẫn chính xác: sai số chỉ số nhỏ hơn biên an toàn m hàng triệu lần, giống lập luận ở §12.2.
+  - Không tính lại hộp con hai lần.
+- **2b. Tầng D không rẽ nhánh cho danh sách ngắn.** Bỏ nhánh `am == 0` (luôn tính đủ mọi lane), ít nhất với danh sách ngắn, và xử lý đuôi bằng mặt nạ.
+- **2c (để sau). Xếp điểm theo ô trong các lô lớn.** Thứ tự «xếp» nhanh hơn «nóng» 11–24%, nhưng phải trả chi phí sắp xếp, và chỉ có lợi khi nhiều điểm chung một ô.
+
+### 12.4 Hướng 2, bước 2: tầng C gọn hơn (2a) và kernel quét lai (2b)
+
+Người dùng duyệt ngày 2026-10-05: làm 2a + 2b thay cho «SIMD theo điểm» (lý do ở §12.3). Cả hai chỉ đổi tốc độ; kết quả luôn giống hệt và bằng ground truth.
+
+**2a. Đường của tầng C** (`FastBoundaryStore::Options::head`, kiểu `HeadPath`). Có ba chế độ, đổi tại chỗ bằng `TriStateIndex::set_head_path`:
+- **`Call`**: `query_head` luôn là một lời gọi hàm thật (`query_head_call`, `[[gnu::noinline]]`). Chế độ này tái lập đúng mã máy đã đo ở §12.3 và là mốc A/B.
+  - Lý do cần chế độ riêng: sau thay đổi nhỏ ở `subgrid_box` (tách phép chia nguyên `8/G` ra `subgrid_box_s`), g++-13 **tự inline** `query_head` vào pipeline, kiểm bằng `objdump`.
+  - Quyết định inline đó là heuristic, có thể đổi giữa các phiên bản và trình biên dịch. Vì vậy nó được đo riêng như chế độ **`Inline`** (`query_head`, để trình biên dịch tự quyết).
+- **`Lean`** (`head_lean` + `head_lean_mask`, `[[gnu::always_inline]]`):
+  - kiểm hộp không rẽ nhánh, không có con trỏ `path`;
+  - ô ≤ 2 cạnh: hai cạnh nhúng tính cùng lúc bằng `s2::edge_flags2` (SSE2, hai lane double, khoảng 25 lệnh thay cho khoảng 80 lệnh setcc của hai lần `edge_flags`);
+  - ô nhiều cạnh: chỉ số u, v của mặt nạ và lưới con tính bằng phép nhân với 8/(xmax − xmin), 8/(ymax − ymin). Hai nghịch đảo này lưu sẵn trong vùng cạnh nhúng đang trống của ô nhiều cạnh: `Rec::many` = `ManyDir { SubDir sub; double inv_w, inv_h; }`, 56/64 byte, bố cục 128 byte không đổi;
+  - hộp con tính với s = 8/G cho sẵn, không còn phép chia nguyên.
+
+  Truy vấn có thống kê `QueryPath` luôn đi qua `query_head`.
+
+**Vì sao phép nhân vẫn chính xác.** Chỉ số tính bằng phép nhân có thể lệch 1 so với phép chia khi p cách biên tiểu ô vài ulp. Khi đó mặt nạ, hoặc lát cắt cần quét, là của tiểu ô hay ô con láng giềng. Kết quả vẫn đúng cho p vì ba lẽ:
+- tiểu ô của mặt nạ (`compute_masks`) đã nới biên an toàn m ≥ 1e-12 về phía láng giềng;
+- hộp con (`subgrid_box`) cũng nới như vậy, và m lớn hơn sai số chỉ số hàng triệu lần;
+- p vẫn được kiểm lại chính xác trong hộp con; nếu ngoài hộp con thì trả `BoxViolation` như `query_head`.
+
+Test `SimdStore.LeanHeadMatchesQueryPerCell` tìm được **12 144 điểm** có chỉ số tính bằng phép nhân khác phép chia, và cả 1.14M phép so khớp vẫn đúng.
+
+**2b. Kernel quét SoA** (`Options::scan`, kiểu `s2::ScanKernel`; đổi tại chỗ bằng `set_scan_kernel`).
+- **`Skip`**: `scan_simd` như Pha 4.
+- **`Hybrid`**: `scan_simd_hybrid`, chọn theo độ dài danh sách.
+  - Danh sách ≤ `kHybridPrefix` = 16 khe, tức gần như mọi ô của dữ liệu thật, chạy **không rẽ nhánh theo dữ liệu**: không có nhánh `am == 0`, không có nhánh đuôi, lane ngoài n bị che bằng bộ đếm ngược, parity tích lũy bằng XOR các mặt nạ (chỉ một `popcount` ở cuối). Chỉ còn nhánh cho lane không chắc chắn (chỉ có ở điểm suy biến) và lần thoát vòng lặp.
+  - Danh sách dài hơn đi nguyên đường `scan_simd`.
+  - Cho cùng quyết định với `Skip`, vì lane mà `Skip` bỏ qua không x-active.
+
+  Có cho AVX2 và AVX-512; mức Scalar dùng `scan_filtered` cho cả hai kernel.
+- **Thiết kế đi qua hai bản trước**, dữ liệu ở `docs/results/opt2_ab/`:
+  - **Full** (`run1_full/`): tính đủ mọi nhóm trên cả danh sách. Có lợi ở danh sách ngắn (USA res 6 ×1.12) nhưng thiệt ở danh sách dài: F100K res 10 (~86 khe mỗi lần quét) ×0.86, dù nhánh đoán sai giảm từ 3.0 xuống 1.0 mỗi lần quét, vì phần lớn trong khoảng 22 nhóm không phủ px nên tính đủ tốn hơn bỏ qua.
+  - **Tiền tố** (`run2_prefix/`): 16 khe đầu tính đủ, phần sau như Skip. Vẫn ×0.97 ở F100K res 10.
+  - Bản cuối chọn theo độ dài và gỡ được chỗ thiệt đó: ở F100K res 10, đo thử cho riêng 2b ×1.02.
+
+  Mã của hai bản trước không giữ lại.
+
+**Đo A/B.**
+- **Cách đo.** Công cụ là `tools/opt2_probe`, tổng hợp bằng `python/summarize_opt2_ab.py`; dữ liệu ở `docs/results/opt2_ab/` (`README.md` giải thích các lần chạy).
+  - Sáu biến thể chạy xen kẽ theo lượt, đổi tại chỗ trên cùng một chỉ mục: `base` = Call + Skip (đúng engine §12.3), `base_aa` (bản sao của base, đối chứng A/A), `inline` = Inline + Skip, `lean` = Lean + Skip, `hybrid` = Call + Hybrid, `both` = Lean + Hybrid.
+  - Cấu hình: 13 cấu hình E3 + E7, 1M điểm, 9 lượt. **Thước đo chính là chu kỳ lõi mỗi điểm** (PMU), lấy lượt ít chu kỳ nhất. Xung nhịp phiên này ~3.9–4.1 GHz nhưng chu kỳ không phụ thuộc xung nhịp.
+  - Kết quả đúng: mọi biến thể cho 0 điểm khác ground truth.
+- **Kết quả.** Bảng dưới là khối lượng bám biên E3/E7; × = chu kỳ của base ÷ chu kỳ của biến thể (> 1 là nhanh hơn).
+
+| Đa giác | res | base (chu kỳ/điểm) | lean (2a) | hybrid (2b) | both (2a + 2b) | Tri ÷ Juh (thông lượng): base → both |
+|---|---|---|---|---|---|---|
+| F1K | 10 | 227 | ×1.056 | ×1.045 | **×1.110** | 0.70 → 0.78 |
+| F1K | 12 | 200 | ×1.081 | ×1.001 | **×1.078** | 0.93 → **1.00** |
+| F10K | 10 | 353 | ×1.045 | ×1.011 | **×1.043** | 0.44 → 0.46 |
+| F10K | 12 | 263 | ×1.043 | ×1.064 | **×1.111** | 0.68 → 0.75 |
+| F100K | 10 | 499 | ×1.049 | ×1.000 | **×1.052** | 0.32 → 0.33 |
+| F100K | 12 | 401 | ×1.038 | ×1.031 | **×1.055** | 0.45 → 0.48 |
+| VNM | 9 | 235 | ×1.084 | ×1.003 | **×1.082** | 1.40 → 1.52 |
+| NOR | 9 | 334 | ×1.060 | ×0.997 | **×1.044** | 1.51 → 1.58 |
+| IDN | 8 | 265 | ×1.088 | ×1.005 | **×1.077** | 1.34 → 1.44 |
+| CHL | 8 | 259 | ×1.082 | ×1.001 | **×1.082** | 0.98 → **1.06** |
+| USA | 6 | 316 | ×1.030 | ×1.106 | **×1.149** | 0.57 → 0.66 |
+| RUS | 6 | 299 | ×1.026 | ×1.077 | **×1.114** | 0.65 → 0.73 |
+| CAN | 8 | 374 | ×1.062 | ×1.010 | **×1.069** | 0.83 → 0.89 |
+
+- **Các khối lượng khác.**
+  - A/A (base ÷ base_aa): ×0.992–1.012.
+  - `inline` (để trình biên dịch tự inline `query_head`): trung vị ×1.028, tức khoảng một nửa phần lợi của 2a đến từ riêng việc inline.
+  - Chỉ điểm lệch (giống dữ liệu thật): `both` ×1.029–1.175, trung vị ×1.069.
+  - Điểm đều: `both` trung vị ×1.004. Lần chạy chính có VNM ×0.943, nhưng đo lại 15 lượt (`rerun_uniform/`) cho ×1.013: hai biến thể chạy cùng số lệnh và cùng số nhánh sai mỗi điểm, nên đó là nhiễu bộ nhớ.
+  - **CAN res 8, điểm đều chậm ~2% thật** (lean ×0.972–0.982, both ×0.960–0.979 qua 4 lần đo). Khối lượng này nghẽn bộ nhớ ở tầng B (~130 chu kỳ mỗi điểm cho bảng khối), và việc inline tầng C vào cùng vòng lặp làm nó chậm đi một chút (chế độ `Inline` cũng ×0.98–0.99).
+- **Theo tầng** (bám biên, chu kỳ mỗi điểm).
+  - Tầng C giảm 24–35% với `lean`, ví dụ VNM 62 → 41, USA 47 → 32, F100K res 10 99 → 75. Số lệnh giảm theo: 125–192 → 82–162.
+  - Tầng D với `hybrid`: USA 125 → 96 chu kỳ (nhánh sai 2.03 → 1.11), RUS 101 → 80. Danh sách dài không đổi, đúng như thiết kế (F100K res 10: 262 → 261).
+
+**Đọc kết quả.**
+- **2a + 2b làm mọi cấu hình bám biên nhanh hơn** (×1.04–1.15, trung vị ×1.08), không cấu hình nào chậm đi. Tỉ lệ Tri-State ÷ Juhász tăng 0.01–0.12.
+  - Ở F1K res 12, Tri-State **ngang Juhász** trên điểm bám biên (1.00).
+  - Ở CHL, Tri-State vượt Juhász (0.98 → 1.06).
+  - Ở VNM, NOR, IDN, khoảng cách nới rộng (1.44–1.58), trong khi Juhász sai 46–48% số điểm bám biên.
+- **Thấp hơn ước lượng trần của §12.3 ở ô rất nhiều cạnh.** F100K res 10 chỉ được ×1.05, so với ước lượng ×1.37. Ở danh sách dài, tính đủ mọi nhóm tốn hơn phần nhánh sai tiết kiệm được (bản Full: ×0.86), nên tầng D ở đó giữ nguyên. Khoảng cách 0.33 với Juhász ở cấu hình này vẫn là việc quét ~86 khe mỗi điểm.
+- **USA và RUS res 6 (dữ liệu thật, Tri-State chậm nhất): 0.57 → 0.66 và 0.65 → 0.73.** Khoảng cách còn lại là 275 so với 181 chu kỳ mỗi điểm. Tri-State vẫn tốn 128 chu kỳ ở tầng C + D, cộng 46 chu kỳ tra bảng khối; Juhász chỉ tra bảng băm một lần (~75 chu kỳ). Cả hai đều trả thêm bước mã hóa chung (~105 chu kỳ). Đây là giá của việc trả lời đúng trên 50% số điểm bám biên mà Juhász trả lời sai.
+- **Điểm đều: trung tính**, trừ CAN chậm ~2%.
+
+**Quyết định: mặc định Lean + Hybrid** (2026-10-05, sau khi người dùng duyệt làm 2a + 2b). Lý do: mọi cấu hình bám biên đều nhanh hơn, và cái giá duy nhất đo được là ~2% trên điểm đều của CAN. Đặt `head = HeadPath::Call` và `scan = s2::ScanKernel::Skip` để quay lại engine Pha 4–6; `tools/phase4_report` ghim các giá trị này để vẫn tái lập §8. `cost_breakdown`, `opt2_probe` và `phase5_env.txt` đều ghi cấu hình hướng 2 vào env.
+
+**Kiểm chứng.** Có 87 test; ba test mới:
+- `Stage2Kernel.EdgeFlags2MatchesScalarPair`: 200K cặp cạnh, gồm cạnh lính canh, cạnh đứng/ngang, điểm trùng đỉnh, điểm trên cạnh, tọa độ kinh vĩ thật; 74.8K cặp có cạnh không chắc chắn.
+- `SimdStore.LeanHeadMatchesQueryPerCell`: 1.14M phép so khớp `head_lean` == `query` == `BBoxEdgeSet`; 12 144 điểm có chỉ số tính bằng phép nhân khác phép chia.
+- `SimdIndex.LeanHeadAndHybridScanMatchGroundTruth`: 288 cấu hình × 40K điểm mỗi đa giác, gồm cả đổi công tắc tại chỗ và bản có đo tầng.
+
+Ngoài ra, mọi test kernel cũ giờ chạy cả hai kernel ở mọi độ dài danh sách (0–257 khe, cả hai nhánh ≤ 16 và > 16).
+
+Kết quả: build g++, clang và ASan (mọi target) không cảnh báo; g++-13 87/87, clang-17 87/87, ASan + UBSan (quick) 87/87 với **0 báo cáo sanitizer**, Python 15/15, Intel SDE `-skx` 31/31. Nhật ký: `docs/results/opt2ab_verification.txt`. Sau lần kiểm chứng này chỉ đổi tên một test (`…FullScan…` thành `…HybridScan…`), và test đó đã chạy lại qua với g++.
+
+### 12.5 Đo lại E1/E3/E7 với cấu hình mặc định mới, và Pareto theo res (E4)
+
+**Mục tiêu.** Kiểm trên toàn bộ benchmark, chứ không chỉ trên các công cụ A/B, xem bốn tối ưu §12.1–12.4 thay đổi cán cân thông lượng · độ sai · bộ nhớ so với Juhász thế nào. Bốn tối ưu này hiện đều bật mặc định: fallback thích nghi, lưới con G=4/E=64, tầng C `Lean`, kernel quét `Hybrid`. Đo thêm E4 (res 7…12), vì biểu đồ Pareto cần nhiều res cho cả hai phương pháp. Người dùng duyệt ngày 2026-10-05, kèm yêu cầu dọn hạ tầng sau khi xong.
+
+**Cách đo.**
+- **Harness.** `tools/phase5_bench` giữ nguyên cách đo (lấy lượt nhanh nhất; ground truth chính xác chạy ngoài vùng đo). Thêm biến thể `tristate_phase5` (`Variant::phase5_engine`) = engine như lúc đo Pha 4–6: lưới con 0, `HeadPath::Call`, `ScanKernel::Skip`, `ExactFallback::Expansion`.
+  - Biến thể này đo trên **cùng chỉ mục** (`reflatten`), ngay sau bản mặc định, trong **cùng phiên**, nên so trước/sau không trộn phiên.
+  - Đường chính xác là công tắc toàn cục dùng chung với slab và R-tree, nên chỉ được đổi trong lúc chạy biến thể này.
+- **Hai máy, cùng mã nguồn, chạy song song:**
+  - **Laptop** Ryzen 5 PRO 7530U (WSL2, AVX2, L3 16 MiB), 16:59 → 17:22 UTC. Canary trung vị 4.02 GHz; 95% số hàng nằm trong 3.95–4.07 GHz. Có 4 phép đo F100K điểm bám biên bị đổi xung nhịp giữa chừng; các cặp trước/sau dính vào chúng được đánh `*` và không tính vào dải số liệu.
+  - **AWS c6i.xlarge**, Xeon Platinum 8375C (Ice Lake-SP, AVX-512, L3 54 MiB; CPU kế hoạch nêu cho bài báo), 16:57 → 17:26 UTC. Canary 3.46–3.47 GHz; không cặp nào bị đánh dấu.
+- **Tổng hợp.** `python/visualize_rerun.py` sinh `docs/results/rerun_opt/figures/` và `docs/results/rerun_opt_c6i/figures/`, gồm:
+  - `fig10_pareto_{uniform,cluster,boundary}`, mỗi hình có bản nền tối;
+  - `fig11_before_after`;
+  - `summary_rerun.md`;
+  - `tables/*.csv`.
+
+  Mỗi thư mục có `README.md` riêng.
+
+**Kiểm chứng.**
+- **Laptop:** 489 hàng. 362 hàng của các phương pháp exact (252 hàng Tri-State, cả hai engine) có **0 điểm sai và 0 điểm khác GEOS**.
+- **c6i:** 544 hàng. 417 hàng exact (284 hàng Tri-State) cũng 0/0.
+- **87/87 test chạy native trên Ice Lake.** Đây là lần đầu tầng C `Lean` và kernel `Hybrid` bản AVX-512 chạy trên phần cứng thật; ở §12.4 chúng chỉ được kiểm bằng Intel SDE.
+
+**Trước / sau (E1, E3, E7).** × = thông lượng của engine hiện tại ÷ engine Pha 4–6, cùng phiên. Đây là số đo toàn hệ thống trên 1M–10M điểm (lấy lượt nhanh nhất). Số đo chu kỳ PMU cho từng tối ưu riêng lẻ vẫn ở §12.1–12.4.
+
+| Khối lượng (số cấu hình) | Laptop, AVX2 | c6i, AVX-512 |
+|---|---|---|
+| Điểm đều, E1 + E7 (13) | ×0.99–1.06, trung vị ×1.01 | ×0.99–1.05, trung vị ×1.00 |
+| Cụm Gaussian, E3 (6) | ×0.99–1.18, trung vị ×1.04 | ×1.00–1.16, trung vị ×1.02 |
+| Điểm bám biên, E3 + E7 (13) | ×1.11–1.28, trung vị ×1.21; riêng F100K res 10 ×1.78 `*` | ×1.09–1.73, trung vị ×1.15 (F100K res 10 ×1.73) |
+| Tri ÷ Juh trên điểm bám biên, trung vị | 0.71 → 0.82 (12 cặp không `*`) | 0.65 → 0.73 |
+
+- **Tri ÷ Juh trên điểm bám biên, sau tối ưu, dữ liệu thật (E7):**
+  - laptop: VNM 1.51, NOR 1.54, IDN 1.32, CHL 1.19, CAN 0.87, RUS 0.72, USA 0.63;
+  - c6i: VNM 1.09, NOR 0.96, IDN 0.92, CHL 0.84, CAN 0.80, RUS 0.59, USA 0.57.
+- **Tri ÷ Juh trên điểm bám biên, sau tối ưu, đa giác tổng hợp (E3, res 10 / res 12):**
+  - laptop: F1K 0.76 / 1.00, F10K 0.46 / 0.73, F100K 0.33`*` / 0.47;
+  - c6i: F1K 0.73 / 0.92, F10K 0.48 / 0.67, F100K 0.32 / 0.45.
+- **Điểm đều sau tối ưu:** Tri-State nhanh hơn hoặc ngang Juhász ở mọi cấu hình. Laptop: 1.13–2.89 (dữ liệu thật), 1.01–1.07 (tổng hợp). c6i: 1.14–1.58 và 1.02–1.08.
+- **Tại sao Tri ÷ Juh trên dữ liệu thật chênh nhiều giữa hai máy.** Ví dụ VNM điểm bám biên: Juhász 12.95 Mpts/s trên laptop nhưng 13.25 trên c6i, dù c6i chạy xung nhịp thấp hơn (3.47 so với 4.02 GHz) và encoder AVX-512 của phiên đó chậm (xem dưới). Bảng băm của Juhász lớn: 50 MB (VNM res 9), 101 MB (NOR), 403 MB (CAN). §12.3 đo được rằng thời gian của nó là thời gian chờ bộ nhớ. Giả thuyết là L3 54 MiB của Xeon giữ được phần lớn bảng, còn 16 MiB của laptop thì không. Chưa đo PMU trên c6i.
+
+**Lưới con ở res thô (E4, F100K, mỗi ô biên vài trăm tới vài nghìn cạnh).** Engine hiện tại ÷ Pha 4–6 trên c6i (xung nhịp ổn định):
+
+| res | ×, theo các khối lượng |
+|---|---|
+| 7 | ×3.5–4.0 |
+| 8 | ×2.0–3.3 |
+| 9 | ×1.2–2.5 |
+| 10 | ×1.04–1.73 |
+| 11–12 | ×1.00–1.33 |
+
+Laptop cho cùng hình dạng (ví dụ cụm res 7 ×3.72). Trên toàn E4, c6i cho: bám biên ×1.07–3.71 (trung vị ×1.18), cụm ×0.98–4.03 (×1.03), đều ×1.00–3.54 (×1.01).
+
+**Bộ nhớ ×1.000–1.072.** Mức cao nhất là F100K res 11: 5.55 so với 5.18 MB. Con số này **vượt mức «≤ ×1.04» ghi ở §12.2**, vì §12.2 chỉ đo res 10/12 và dữ liệu thật; res 11 chưa từng được đo. Cấu hình giống nhau thì kích thước giống nhau từng byte trên hai máy.
+
+**Pareto theo res (E4, `fig10_pareto_*`).**
+- **Định nghĩa.** Một cấu hình Juhász (res r) **bị trội** nếu có một res của Tri-State hiện tại vừa nhanh hơn hoặc bằng, vừa tốn bộ nhớ ít hơn hoặc bằng. Tri-State luôn sai 0, nên khi đó Tri-State tốt hơn trên cả ba mục tiêu. «Trội trong sai số đo» nới thông lượng thêm 5%.
+- **Kết quả.** Trên 75 cấu hình Juhász (5 đa giác × 3 khối lượng × res):
+
+  | | c6i | laptop |
+  |---|---|---|
+  | bị trội | 24 | 25 |
+  | trội trong sai số đo | 2 | 2 |
+  | không bị trội | 49 | 48 |
+
+  Theo khối lượng (c6i): điểm đều 12 bị trội / 13 không; cụm 10 (+1 trong sai số) / 14; bám biên 2 (+1) / 22.
+
+1. **Dữ liệu thật (VNM, NOR), điểm đều và cụm: Tri-State ở res thô nhất trội gần hết.**
+   - Tri-State res 7 (VNM 1.06 MB, NOR 3.96 MB) vừa đúng tuyệt đối vừa nhanh hơn **mọi** res của Juhász: cả 8 cấu hình VNM (điểm đều + cụm) đều bị trội trên cả hai máy.
+   - NOR res 7 của Juhász là ngoại lệ: nhỏ hơn (3.15 MB), đổi lại sai 0.062% (điểm đều) và 0.80% (cụm).
+   - Để Juhász sai ≤ 0.1% trên VNM:
+     - điểm đều cần res 9: 50 MB, 13.9 Mpts/s trên c6i, 9.9 trên laptop;
+     - cụm cần res 10: 403 MB, 11.8 và 9.2 Mpts/s.
+
+     Trong khi đó Tri-State res 7 sai 0, dùng 1.06 MB, chạy 21.4 / 20.5 Mpts/s trên c6i (27.5 / 26.4 trên laptop). Tức là bộ nhớ ít hơn 47–380 lần và nhanh hơn 1.5–2.9 lần.
+2. **Đa giác tổng hợp (cỡ thành phố, bán kính ~5.5 km).**
+   - Ở res 7–9, Juhász gần như không có ô trong (0.8–25 KB), nên rất nhanh và nhỏ nhưng sai 2.8–17% trên điểm đều. Các cấu hình này không bị trội: chúng đổi độ sai lấy tốc độ.
+   - Khi Juhász xuống tới ~1% (res 10–12), Tri-State trội ở 6/9 cấu hình điểm đều: F1K res 10–12, F10K res 11–12, F100K res 12.
+   - Ba ngoại lệ là F10K res 10 và F100K res 10–11. Ở đây Juhász (sai 0.51–1.29%, 98–786 KB) nhỏ hơn mọi res của Tri-State (F10K ≥ 499 KB; F100K ≥ 4.67 MB, chủ yếu là 100K cạnh).
+   - Trong dải res 7–12, Juhász **không bao giờ** đạt ≤ 0.1% trên đa giác tổng hợp (tốt nhất 0.17–0.24% ở res 12, 6.29 MB). Trên cụm của F10K/F100K, nó cũng không đạt ≤ 1%.
+3. **Điểm bám biên.**
+   - Juhász sai 37–51% ở mọi res và không bao giờ xuống dưới 1%.
+   - 22/25 cấu hình của nó không bị trội chỉ vì nhanh hơn mọi res của Tri-State (13–25 Mpts/s trên c6i), tức là nhanh nhưng sai gần một nửa.
+   - Tri-State nhanh nhất ở res mịn nhất (res 12 với đa giác tổng hợp, res 8–9 với quốc gia), đạt 8–16 Mpts/s trên c6i và 11–21 trên laptop, và đúng tuyệt đối.
+4. **Đối chiếu với luận điểm của bài báo** («cân bằng thời gian – độ chính xác tốt hơn Juhász»):
+   - **Đúng khi độ chính xác là ràng buộc.**
+     - Với mọi mục tiêu độ sai ≤ ~1% trên quốc gia thật, Tri-State vừa nhanh hơn vừa nhỏ hơn.
+     - Juhász không đạt sai 0 ở res nào, và trên điểm bám biên luôn sai 40–50%.
+   - **Không đúng khi chấp nhận sai vài %.** Khi đó Juhász ở res 7 nhanh hơn Tri-State tốt nhất ~1.2× trên điểm đều, và nhỏ hơn nhiều bậc.
+   - **Trên điểm bám biên, Tri-State vẫn chậm hơn hoặc chỉ ngang Juhász ở nhiều cấu hình**, dù Juhász sai gần một nửa số điểm:
+     - mọi đa giác tổng hợp: c6i 0.32–0.92, laptop 0.33–1.00;
+     - USA / RUS / CAN: c6i 0.57–0.80, laptop 0.63–0.87;
+     - trên c6i, nơi bảng băm vừa L3, còn cả CHL / IDN / NOR (0.84–0.96).
+
+**Encoder AVX-512 trên c6i chậm hơn lần Pha 5b khoảng 16% (chưa rõ nguyên nhân).**
+- **Hiện tượng.** So với `docs/results/avx512_c6i/` (cùng loại máy, phiên khác), các phương pháp dùng encoder H3 vector AVX-512 đều chậm hơn: Tri-State ×0.82–0.90 trên điểm đều (E1, E7), Juhász ×0.81–0.88 ở mọi khối lượng. Riêng Tri-State trên điểm bám biên ×0.96–1.03, vì phần lợi Stage 2 bù lại.
+- **Những gì không đổi** (±3%): GEOS, R-tree, slab (vô hướng, AVX2, cả AVX-512), ground truth, các bản dùng encoder libh3, các bản ép AVX2.
+- **Đã loại trừ.** Mã nguồn encoder AVX-512 (`src/h3_encoder_avx512.cpp`) và các header của nó không đổi từ 2026-10-03, tức trước cả hai lần chạy Pha 5b. Compiler, cờ biên dịch, kernel, microcode và canary (3.47 GHz) cũng giống lần trước.
+- **Giả thuyết, chưa kiểm:** máy chủ vật lý khác hạ xung nhịp với lệnh FP64 512-bit nặng. Encoder dùng nhiều FMA đa thức, còn canary là chuỗi nhân số nguyên nên không thấy được việc này.
+- **Hệ quả.**
+  - So sánh trước/sau và Tri ÷ Juh trong phiên này vẫn đúng chiều, vì hai bên dùng cùng encoder. Có thể bị pha loãng nhẹ, vì phần chung chiếm tỉ lệ lớn hơn.
+  - Số tuyệt đối AVX-512 thấp hơn §10.9.
+  - AVX-512 ÷ AVX2 trên điểm đều E1 chỉ còn 1.08–1.09 (E7: 1.00–1.06), so với 1.27–1.31 ở §10.9, nên không đại diện.
+- **AVX-512 với AVX2 trên điểm bám biên.** Bản ép AVX2 (engine hiện tại, `tristate_avx2`) nhanh hơn bản AVX-512 2–10% ở 12/13 cấu hình E3/E7; riêng F1K res 12, AVX-512 nhanh hơn 2%. Ở Pha 5b, AVX-512 nhanh hơn 1.04–1.21×. Phần chênh này khớp với độ chậm của encoder (USA: 7.7 ns mỗi điểm chênh, so với 8.3 ns encoder chậm đi trên điểm đều; CAN: 8.6 so với 10.1 ns). Nếu trừ phần đó, AVX-512 xấp xỉ AVX2 ở Stage 2, đúng như kết luận §10. Phép tách này chưa đo trực tiếp vì không chạy E6.
+
+**Hạ tầng AWS và chi phí.**
+- Cùng cách làm như §10.7: VPC 10.79.0.0/16 với subnet, IGW, route table, security group (cổng 22 chỉ mở cho IP của người chạy), key pair, gắn thẻ `Project=tdgg-pip-opt`.
+- Instance `c6i.xlarge` On-Demand, volume gp3 40 GB `DeleteOnTermination`, IMDSv2. Có hẹn giờ tự tắt sau 4 giờ (instance-initiated shutdown = terminate) làm lưới an toàn chi phí.
+- Instance chạy 16:46:18 → 17:26:49 UTC (≈ 41 phút; build, 87 test, benchmark 29 phút) ≈ **0.13 USD** theo giá niêm yết (không phải hóa đơn), cộng EBS và IPv4 công khai không đáng kể.
+- **Đã dọn sạch** ngay sau khi tải kết quả:
+  - instance đã terminate; volume tự xóa theo instance;
+  - đã xóa security group, route table, IGW, subnet, VPC, key pair;
+  - khóa `.pem` đã xóa ở cả Windows lẫn WSL.
+- Kiểm tra lại (chỉ đọc) ở **cả 17 vùng** đang bật: không còn instance chưa hủy, volume, snapshot, Elastic IP hay NAT gateway. Ở `ap-southeast-1` cũng không còn VPC, subnet, IGW, security group hay key pair. Trên máy cục bộ không còn tiến trình đo hay theo dõi nào; Docker chỉ có container của dự án khác, đã dừng sẵn và không bị động tới.
+
+**Đọc chung.**
+- **Không đổi mặc định.** Trên toàn bộ E1/E3/E7, không cấu hình nào chậm đi ngoài dải nhiễu: điểm đều ×0.99–1.06.
+  - Mức ~2% chậm ở CAN điểm đều thấy trong A/B §12.4 không hiện ra ở đây: laptop ×1.01, c6i ×1.00.
+  - Phần lợi tập trung đúng nơi đã nhắm: điểm bám biên ×1.09–1.28 nói chung, và ô rất nhiều cạnh ×1.7–4.0 nhờ lưới con.
+- **Khoảng cách trên điểm bám biên chưa đóng lại.** Tri ÷ Juh trung vị trên điểm bám biên chỉ tăng từ 0.65 lên 0.73 (c6i). Chi phí còn lại là mã hóa H3 (dùng chung với Juhász) cộng tầng C + D (§12.3); Juhász chỉ trả một lần tra bảng băm. Hướng 2c (sắp điểm theo ô) và giảm chi phí encoder là các hướng còn lại, chưa làm.
+- **Giới hạn.**
+  - Mỗi máy chạy một lần; laptop còn dao động ±5% giữa các phép đo.
+  - Pareto chỉ có 5 đa giác và res 7–12 (VNM 7–10, NOR 7–9).
+  - Không đo đa luồng hay join nhiều đa giác.
+  - Nguyên nhân encoder AVX-512 chậm trên c6i chưa được kiểm chứng.
+
+## 13. Benchmark chuẩn (kết quả cuối)
+
+**Yêu cầu** (người dùng, 2026-10-06): thay cho nhiều bảng rời rạc, cần **một benchmark cố định** so độ chính xác và tốc độ của Tri-State với Juhász và 1–2 phương pháp cùng loại, kèm 1–2 bảng và biểu đồ. Báo cáo duy nhất: `docs/results/benchmark/README.md`. `docs/results/README.md` là trang mục lục, chỉ người đọc tới báo cáo đó trước.
+
+**Định nghĩa (phiên bản 1, cố định; muốn đổi thì tạo phiên bản mới).**
+- **Dữ liệu.** 7 quốc gia Natural Earth ở res như E7: VNM 9, NOR 9, IDN 8, CHL 8, USA 6, RUS 6, CAN 8 (4K–68K đỉnh).
+- **Khối lượng.** 10M điểm đều trong hộp bao (seed 101) và 1M điểm sát biên (lệch 1e-3…1e-9°, gồm điểm trùng đỉnh và nằm trên cạnh; seed 102).
+- **Bốn phương pháp.**
+  - Tri-State, cấu hình mặc định.
+  - Juhász, dùng cùng encoder H3 vector nên chỉ khác ở cấu trúc dữ liệu.
+  - GEOS 3.13 PreparedGeometry: thư viện exact chuẩn của PostGIS / Shapely.
+  - Slab theo x ở mức SIMD cao nhất của máy: cài đặt của dự án, không phải Simba.
+- **Cách đo.** Ground truth chính xác cho mọi điểm, GEOS làm oracle thứ hai. Một luồng. Đo **xoay vòng** 5 lượt (`measure_rr`: mỗi lượt chạy cả 4 phương pháp, thứ tự xoay theo lượt), lấy lượt nhanh nhất. Nhờ vậy xung nhịp trôi rơi đều lên mọi phương pháp.
+- **Bảng 2.** VNM res 7–10, 1M điểm đều và 1M điểm sát biên (seed 103/104); GEOS và slab là mốc không phụ thuộc res.
+
+**Mã.**
+- `phase5_bench bench bench_res` (`exp_bench`, `exp_bench_res`, `measure_rr`); phần ghi một hàng của `measure` tách thành `finish_row` để dùng chung.
+- `python/report_benchmark.py` sinh `README.md`, 4 hình (`fig_b1_throughput`, `fig_b2_speed_accuracy`, `fig_b3_tradeoff_vnm`, `fig_b4_memory`, mỗi hình có bản nền tối) và `tables/`.
+- `scripts/run_benchmark.sh` chạy tất cả bằng một lệnh, ~6 phút.
+
+**Kết quả** (laptop Ryzen 5 PRO 7530U, AVX2, canary 3.91–4.04 GHz, 2026-10-06 02:08 UTC):
+- **Độ chính xác.** Tri-State, GEOS và slab: 0 điểm sai trên toàn bộ 85M điểm đo của Tri-State, và 0 điểm khác GEOS. Juhász sai 0.008–0.20% trên điểm đều, 46–50% trên điểm sát biên.
+- **So với phương pháp exact.** Tri-State nhanh hơn GEOS ×2.4–14.2 (trung vị ×8.5) và slab ×2.1–12.3 (trung vị ×3.6). Mức ×12.3 là slab ở Chile sát biên (1.4 Mpts/s, lặp lại ở ba phiên đo): phân dải theo x kém với đa giác hẹp theo kinh độ nhưng dài theo vĩ độ.
+- **So với Juhász.**
+  - Điểm đều: ×1.05–2.68 (trung vị ×1.53).
+  - Điểm sát biên: ×0.64–1.51 (trung vị ×0.91). Tri-State nhanh hơn ở VNM, NOR, IDN; Juhász nhanh hơn ở CHL, USA, RUS, CAN nhưng sai 46–50% số điểm.
+- **Đánh đổi theo res (VNM).**
+  - Juhász giảm độ sai trên điểm đều 0.40% → 0.023% (res 7 → 10) bằng cách tăng bộ nhớ 1.57 → 403 MB; thông lượng tụt 24.0 → 7.7 Mpts/s.
+  - Trên điểm sát biên, Juhász vẫn sai 43–50% ở mọi res.
+  - Tri-State res 7 đúng tuyệt đối với 1.06 MB và 27.2 Mpts/s.
+- **Bộ nhớ.** Juhász 6.3–403 MB, Tri-State 4.6–47 MB. GEOS (0.3–3.4 MB) và slab (0.15–2.4 MB) nhỏ nhất vì chỉ lưu cạnh.
+
+**Đọc chung.**
+- Trên dữ liệu thật, Tri-State là phương pháp **exact nhanh nhất** với khoảng cách lớn.
+- So với Juhász, Tri-State nhanh hơn trên điểm đều và vẫn đúng tuyệt đối.
+- Trên điểm sát biên, Tri-State chậm hơn Juhász ở 4/7 quốc gia; đó là cái giá của việc trả lời đúng gần một nửa số điểm mà Juhász trả lời sai.
+- Để Juhász đến gần độ đúng của Tri-State thì phải tăng res, và khi đó nó vừa chậm hơn vừa tốn bộ nhớ hơn nhiều lần.
+- **Giới hạn.** Một máy, một luồng. Thứ hạng giữa các phương pháp đã được kiểm lại trên Xeon AVX-512 ở §10 và §12.5. Juhász dùng libh3 gốc chỉ đạt 1.05–1.57 Mpts/s, tức encoder của dự án làm nó nhanh hơn 8–16 lần.
+- **Ghi chú (2026-10-06, sau §14).** Số ở mục này là lượt 02:08 UTC với build không LTO; báo cáo của lượt đó (Bảng 1–2 đủ từng hàng) khôi phục ở `docs/results/archive/benchmark_s13_2026-10-06_0208/`, còn dữ liệu thô không còn (§14.4). Từ §14, `docs/results/benchmark/` là lượt đo lại với build LTO, có thêm Bảng 3 đa luồng, và `run_benchmark.sh` mất ~21 phút.
+
+## 14. LTO mặc định và truy vấn đa luồng
+
+**Yêu cầu** (người dùng, 2026-10-06): sau thử nghiệm Rust tách riêng (`pip_engine_rs/`), «tập trung vào bản C++»: đưa vào engine hai đòn bẩy mà thử nghiệm chỉ ra — (1) bật LTO mặc định, (2) truy vấn đa luồng — rồi đo trước/sau như các lần trước.
+
+**Bối cảnh: thử nghiệm Rust** (`pip_engine_rs/results/README.md`).
+- Bản port Rust (~2 200 dòng, cùng thuật toán, chỉ mục chép nguyên byte từ bản C++) cho 0 điểm sai trên 385M phép kiểm và encoder trùng từng ô.
+- Rust nhanh hơn bản C++ build bằng g++ ×1.03 (trung vị). Khoảng cách đến từ việc cargo tối ưu xuyên module trong cả crate, không phải từ ngôn ngữ: bật LTO cho C++ thì tỉ số thành ×0.98.
+- Đòn bẩy lớn hơn nhiều là đa luồng: ×3.5–6.4 ở 12 luồng ngay trong bản Rust.
+
+### 14.1 LTO mặc định
+
+**Cấu hình** (`CMakeLists.txt`):
+- `option(PIP_ENABLE_LTO ON)`. Khi bật và không dùng sanitizer: `check_ipo_supported`, rồi `CMAKE_INTERPROCEDURAL_OPTIMIZATION_RELEASE ON`.
+- Biến được đặt **sau** FetchContent, nên chỉ áp lên target của dự án (`pip_core`, `pip_datagen`, công cụ, test, module Python). libh3, GEOS, GoogleTest giữ nguyên cờ.
+- g++-13 dùng `-flto=auto`, clang-17 dùng ThinLTO (`-flto=thin`, `llvm-ar-17`).
+- Tắt khi bật sanitizer (bản ASan / UBSan không cần LTO).
+- Tắt bằng `-DPIP_ENABLE_LTO=OFF`. `pip_engine_rs/bench/CMakeLists.txt` ghim cờ này theo từng biến thể để kết quả của thử nghiệm Rust tái lập được.
+
+**Vì sao không đổi kết quả.**
+- **Không gộp FMA.** Với LTO, phần sinh mã chạy ở bước link, nên `-ffp-contract=off` được truyền cả ở bước link. Mọi cận sai số của `orient2d` giả định không có phép gộp a·b+c.
+- **Đa ISA.** Kernel AVX2 / AVX-512 nằm ở TU riêng, biên dịch với `-mavx2 -mfma` (+ cờ AVX-512); LTO giữ tùy chọn đích theo từng hàm.
+  - Trình biên dịch chỉ inline hàm có tập lệnh con của hàm gọi. Vì vậy hàm nền có thể bị kéo vào kernel AVX2, nhưng kernel không bao giờ bị kéo vào đường nền chạy trước bước kiểm tra CPU.
+  - Kiểm bằng Intel SDE giả lập CPU không có AVX (`-nhm`, chip-check) trên bản LTO: toàn bộ test chạy hết, 0 lệnh không hỗ trợ (§14.3).
+
+**A/B** (`docs/results/opt4_lto/`, `scripts/run_lto_ab.sh`):
+- Cùng mã nguồn, `build/` (LTO) so với `build-nolto/`, benchmark chuẩn `bench` (một luồng, 7 quốc gia). Hai bản chạy xen kẽ theo quốc gia, đổi thứ tự mỗi quốc gia.
+- **Tri-State ×1.048** (trung vị LTO ÷ không LTO; điểm đều ×1.056, sát biên ×1.012). Juhász ×1.025, slab ×1.011.
+- **GEOS ×1.011.** GEOS không LTO ở cả hai bản, nên làm mốc: phiên đo ổn định ở mức trung vị.
+- Tỉ số từng quốc gia lệch vài % giữa hai tiến trình (×0.986–1.107), nên chỉ đọc trung vị. Cả hai bản 0 điểm sai.
+- Giải thích phù hợp với số đo: đường nóng `TriStateIndex::batch_staged` gọi encoder ở TU khác (`h3_encoder.cpp`), và LTO cho phép tối ưu xuyên ranh giới đó. Đây là suy luận, chưa đo trực tiếp.
+
+### 14.2 Truy vấn đa luồng
+
+**Hàm nền** `pip::parallel_chunks(n, chunk, threads, f)` (`include/pip/core/parallel.hpp`):
+- **Chia khúc động.** Một bộ đếm nguyên tử phát khúc tiếp theo cho luồng nào rảnh. Luồng gọi là worker 0 và cũng làm việc.
+- **Mã worker.** `f(worker, begin, end)` nhận mã worker cố định theo luồng, nên mỗi luồng có vùng nhớ tạm riêng.
+- **Ngoại lệ.** Ngoại lệ trong một worker dừng việc phát khúc và được ném lại ở luồng gọi sau khi join.
+- **Số luồng.** `threads = 0` nghĩa là mọi luồng phần cứng. Không tạo được luồng thì chạy tiếp với số luồng đã có. n ≤ chunk thì chạy ngay trên luồng gọi.
+- **Khúc mặc định** `kParallelChunk = 16384` điểm (~272 KB lon/lat/out), vừa L2 512 KB mỗi lõi của Zen 3.
+
+**API C++.**
+- `TriStateIndex::contains_batch_mt(lon, lat, n, out, threads = 0, chunk = kParallelChunk)`: mỗi khúc đi qua đúng pipeline `batch_staged`. Kết quả mỗi điểm không phụ thuộc cách chia, nên trùng từng bit với bản một luồng.
+- **`PolygonJoin`: số luồng.** `Options::query_threads` (mặc định 1; 0 = mọi luồng phần cứng), ghi đè theo từng lần gọi bằng `join(..., threads)` / `contains(..., method, threads)`.
+- **`PolygonJoin`: thứ tự kết quả.** `join` ghi kết quả mỗi khúc vào vector riêng rồi nối theo thứ tự khúc. Các cặp (điểm, đa giác) **và thứ tự của chúng** trùng bản một luồng.
+- **`PolygonJoin`: bộ nhớ tạm.** Bộ đệm encoder và danh sách ứng viên cấp một lần mỗi luồng mỗi lần gọi.
+- **`contains`.** Tri-State dùng `contains_batch_mt`; Exact và Juhász dùng `parallel_chunks`.
+- **`JoinMetrics`.** Gộp từ các worker: `seconds_*` từng tầng là **tổng thời gian các luồng**, `seconds_total` là thời gian thực.
+
+**Python và pipeline.**
+- `PolygonIndex.build(..., query_threads=1)`, `join(lon, lat, *, threads=None)`, `contains(poly_id, lon, lat, method="tristate", *, threads=None)`, thuộc tính `query_threads`. Các truy vấn vẫn nhả GIL như trước.
+- `python/pipeline.py`: `run(..., threads=1)`, CLI `--threads` (mặc định 0 = mọi luồng phần cứng).
+
+**Benchmark** `phase5_bench bench_mt`:
+- 7 quốc gia, 1 / 2 / 4 / 6 / 8 / 12 luồng, cả bốn phương pháp cùng sơ đồ chia khúc (`parallel_chunks`, 16384 điểm).
+- GEOS mỗi luồng một `PreparedGeometry` + context riêng.
+- Khối lượng như Bảng 1 (10M điểm đều, 1M điểm sát biên); đo xoay vòng 5 lượt cho từng số luồng.
+- `results.csv` thêm cột `threads`; nối vào tệp schema cũ thì báo lỗi. Báo cáo thêm Bảng 3 và Hình 5 (`fig_b5_threads`).
+
+**Không có thread pool.** Mỗi lần gọi tự tạo luồng (cỡ chục µs mỗi luồng). Không đáng kể khi lô ≥ 10^5 điểm; lô nhỏ hơn một khúc chạy một luồng.
+
+### 14.3 Kiểm chứng (`docs/results/opt4_lto_mt_verification.txt`)
+
+**Kết quả chạy test:**
+- g++-13 có LTO: 93/93 test.
+- clang-17 ThinLTO: 93/93.
+- g++ + ASan + UBSan: 93/93, 0 báo cáo sanitizer.
+- Python: `pip install -e .` + pytest 16/16.
+- Intel SDE `-skx` (AVX-512), nhóm test SIMD + đa luồng: 37/37.
+- Intel SDE `-nhm` (không AVX, chip-check), toàn bộ test: 92 đạt + 1 bỏ qua có chủ đích, 0 lệnh không hỗ trợ. Test bỏ qua là `Encoder.ScalarAndSimdBackendsAreBitIdentical`: không có backend SIMD để so.
+
+**Test mới:**
+- `tests/test_parallel.cpp`:
+  - `Parallel.*`: mỗi chỉ số đúng một lần; một luồng chạy trên luồng gọi; mã worker gắn với một luồng; ngoại lệ ném lại ở luồng gọi.
+  - `TriStateMt.MatchesSingleThreadAndGroundTruth`: đa giác fractal res 9, luồng {0, 1, 2, 5, 12} × khúc {300, 4096, 16384}.
+- `PolygonJoin.MultiThreadedJoinIsIdenticalIncludingOrder`: cặp, thứ tự và metrics; `query_threads = 0`; `contains` với cả ba phương pháp.
+- Python: `test_internal_threads_give_identical_output`; `pipeline.run(..., threads=0)` cho khung dữ liệu trùng bản một luồng.
+
+### 14.4 Benchmark chuẩn đo lại: build LTO + Bảng 3 đa luồng
+
+Lượt chuẩn của mục này: 2026-10-06 15:26 UTC — build LTO, `bench bench_res bench_mt`, ~19.5 phút, cắm sạc suốt lượt. Bảng 1–2 giữ nguyên định nghĩa phiên bản 1 (§13); Bảng 3 là phần thêm. Từ §15, lượt này nằm nguyên vẹn ở `docs/results/archive/benchmark_2026-10-06_1526_s14/` (dữ liệu thô, README, hình); `docs/results/benchmark/` là lượt đo lại của §15.
+
+**Một luồng (Bảng 1–2; canary các hàng một luồng 4.05 GHz, 3.74–4.20):**
+- **Độ chính xác.** Tri-State, GEOS, slab: 0 điểm sai trên toàn bộ 547M điểm đo của Tri-State (kể cả Bảng 3), 0 điểm khác GEOS.
+- **So với phương pháp exact.** Tri-State ÷ GEOS ×2.4–14.0 (trung vị ×8.2); ÷ slab ×2.09–11.73 (trung vị ×3.36).
+- **So với Juhász.** Điểm đều ×0.94–2.87 (trung vị ×1.77). Sát biên ×0.66–1.56 (trung vị ×1.12): Tri-State nhanh hơn ở VNM, NOR, IDN, CHL; Juhász nhanh hơn ở USA, RUS, CAN.
+- **Bảng 2 và bộ nhớ** như §13. Juhász giảm độ sai 0.40% → 0.023% (res 7 → 10) với bộ nhớ 1.57 → 403 MB. Tri-State res 7 đúng tuyệt đối với 1.06 MB và 27.3 Mpts/s.
+
+**So với §13** (khác phiên đo, nên chỉ so tỉ số giữa các phương pháp):
+- Tri ÷ Juhász trung vị đổi từ ×1.53 / ×0.91 (§13) thành ×1.77 / ×1.12 (điểm đều / sát biên). LTO chỉ giải thích khoảng ×1.02 (A/B: Tri-State ×1.048, Juhász ×1.025).
+- Phần còn lại là dao động giữa các phiên. Cùng ngày, các phiên không bị nhiễu cho:
+  - điểm đều: ×1.65 (A/B, không LTO), ×1.69 (A/B, LTO), ×1.78 (phần Bảng 1 của lượt `_sleep`, đo trước lúc rút sạc), ×1.77 (lượt chuẩn);
+  - sát biên: ×1.00, ×1.07, ×1.10 và ×1.12 theo cùng thứ tự.
+- Phiên A/B chạy ở xung nhịp thấp hơn (canary 3.78 so với 3.98–4.07 GHz). Phù hợp với việc Tri-State thiên về tính toán còn Juhász thiên về truy cập bộ nhớ.
+- Tỉ số với GEOS ổn định hơn nhiều: ×7.46–7.58 trên điểm đều ở cả bốn phiên.
+- Kết luận của §13 giữ nguyên về hướng:
+  - Tri-State nhanh hơn Juhász rõ trên điểm đều.
+  - Trên điểm sát biên hai phương pháp ngang nhau (×0.9–1.1 tùy phiên), trong khi Juhász sai 46–50%.
+
+**Đa luồng (Bảng 3, trung vị 7 nước; Mpts/s và ×so với một luồng của chính phương pháp đó):**
+
+| Khối lượng, số luồng | Tri-State | Juhász | GEOS | Slab |
+|---|---|---|---|---|
+| điểm đều, 6 | 110 (×4.3) | 67 (×4.9) | 13.4 (×3.6) | 32 (×4.0) |
+| điểm đều, 12 | 140 (×5.7) | 91 (×6.5) | 14.2 (×4.5) | 38 (×5.4) |
+| sát biên, 6 | 52 (×3.8) | 66 (×4.6) | 6.4 (×3.8) | 12.1 (×3.9) |
+| sát biên, 12 | 62 (×4.7) | 87 (×6.2) | 6.4 (×4.6) | 15.9 (×5.0) |
+
+- **Ở 12 luồng.** Tri-State ÷ Juhász / GEOS / slab = ×1.59 / ×10.1 / ×3.43 trên điểm đều và ×0.94 / ×9.1 / ×3.60 trên điểm sát biên.
+- **Khoảng cách theo số luồng.**
+  - Với Juhász khoảng cách hẹp lại: điểm đều ×1.80 → ×1.59, sát biên ×1.19 → ×0.94 (1 → 12 luồng).
+  - Với GEOS khoảng cách rộng ra: ×7.4 → ×10.1 trên điểm đều.
+- **Juhász tăng tốc tốt hơn Tri-State.** Giải thích phù hợp với số đo, chưa đo trực tiếp:
+  - Khi chạy toàn lõi, laptop hạ xung nhịp (canary các hàng nhiều luồng trung vị 3.54 GHz, thấp nhất 2.96).
+  - Tri-State thiên về tính toán nên chịu trọn mức hạ đó.
+  - Juhász chủ yếu chờ bộ nhớ nên ít bị ảnh hưởng, và SMT che bớt độ trễ của nó.
+- **Độ lặp lại trong lượt.** Cùng cấu hình một luồng đo hai lần (Bảng 1 và hàng 1 luồng của Bảng 3) cho tỉ số trung vị ×0.98, khoảng ×0.75–1.08 trên 56 cặp. Vì vậy chỉ đọc trung vị 7 nước. Ví dụ NOR sát biên: phép đo một luồng của Bảng 3 gặp nhiễu, nên hệ số ở 2 luồng thành ×2.65.
+- **Sát biên nhiễu hơn.** 1M điểm chỉ là 62 khúc: ở 12 luồng trần hiệu suất chia việc ~86%, mỗi lượt đo của Tri-State / Juhász chỉ ~12–16 ms.
+
+**Sự cố khi đo.** Hai lượt chạy trước lượt chuẩn không dùng. Dữ liệu và README giải thích nằm trong `docs/results/archive/`:
+- `benchmark_2026-10-06_disturbed/` (10:00 UTC): tác vụ nền làm chậm theo mức phụ thuộc bộ nhớ (Juhász −31…41%, Tri-State VNM −24%, GEOS −9%). Canary không bắt được; phát hiện nhờ đối chiếu với phiên A/B vừa chạy.
+- `benchmark_2026-10-06_sleep/` (10:41 UTC): máy rút sạc rồi gập nắp, vào Modern Standby, rồi ngủ đông; lượt kéo dài 4 giờ 40 phút.
+  - Phần đa luồng từ khoảng USA tới CAN đo bằng pin hoặc trong standby (canary 1.8–2.9 GHz).
+  - Phát hiện qua thời gian chạy và nhật ký System của Windows (Kernel-Power 105 / 506 / 42).
+- Lượt chuẩn: nhật ký Windows không có sự kiện ngủ, standby hay đổi nguồn điện trong suốt lượt.
+- Quy tắc từ nay (ghi ở đầu `scripts/run_benchmark.sh`):
+  - cắm sạc, mở nắp, không chạy việc nặng trong lúc đo;
+  - sau mỗi lượt, đối chiếu với phiên trước và kiểm nhật ký nguồn điện.
+
+**Dữ liệu thô của §13.** `scripts/run_benchmark.sh` ghi đè `docs/results/benchmark/`.
+- Lượt đo lại đầu tiên đã thay `results.csv` / `bench_log.txt` của lượt §13 (02:08 UTC, build không LTO).
+- Bản sao cuối trong thư mục WSL bị `sync_to_wsl.sh` (rsync --delete) xóa sau đó.
+- **Báo cáo của lượt §13** (Bảng 1–2 đủ từng hàng) được khôi phục từ nhật ký phiên làm việc: `docs/results/archive/benchmark_s13_2026-10-06_0208/README.md`. Đây là căn cứ của các số trong §13. `results.csv`, nhật ký và hình của lượt đó không còn.
+- Dữ liệu thô gần nhất của build không LTO là `docs/results/opt4_lto/results_nolto.csv` (chỉ Bảng 1, phiên A/B).
+- Từ nay, trước khi đo lại phải chuyển lượt chuẩn cũ vào `archive/` (ghi ở đầu `scripts/run_benchmark.sh`).
+
+**Giới hạn.**
+- **Một máy.** Laptop 6 lõi / 12 luồng; mức tăng tốc đa luồng phụ thuộc giới hạn công suất và nhiệt khi chạy toàn lõi. Chưa đo đa luồng trên máy chủ (Xeon).
+- **Không có thread pool**, như đã nêu ở §14.2.
+- **Canary có điểm mù.** Nó chỉ đo xung nhịp lõi, không thấy tranh chấp cache / băng thông bộ nhớ hay máy ngủ. Cần đối chiếu giữa các phiên và kiểm nhật ký nguồn điện.
+- **Lợi ích LTO mới đo với g++-13.** clang-17 ThinLTO chỉ được kiểm đúng (93/93), chưa đo tốc độ.
+
+## 15. So sánh theo thước đo của Juhász (Fig. 3–5 của bài demo)
+
+**Yêu cầu** (người dùng, 2026-10-07): bài demo của Juhász (SIGSPATIAL '26, `docs/Accelerating Point-in-Polygon Predicates via Algebraic.pdf`) đo bằng total latency, encode rate, vector matched, DGGS matched, join speedup qua Fig. 3–5; vì sao benchmark không dùng các chỉ số đó. Phạm vi người dùng chọn: đủ ba kịch bản của bài (on-the-fly, pre-indexed Level 1, Level 2); phía vector là GEOS C++ như hiện tại; chỉ dùng Natural Earth, không tải gì thêm.
+
+**Vì sao trước đó không dùng.**
+- Kế hoạch tái lập bài Tri-State quy định các cột đo theo RQ1–RQ4 (Mpts/s, FPR/FNR, bộ nhớ, thời gian dựng). Juhász chỉ là một phương pháp đối chứng; dự án cài lại *phương pháp* của ông (phủ ô theo tâm + hash-join), không dựng lại dashboard DuckDB + Python.
+- Phần lớn chỉ số của bài đã có trong dữ liệu dưới tên khác: vector matched = `tp + fn`, DGGS matched = `tp + fp`, missed / extra = `fn` / `fp` (lâu nay báo thành FNR / FPR %), total latency = số điểm ÷ thông lượng. Thiếu thật sự: thời gian phủ ô trong total latency, encode rate trong benchmark chuẩn, hai kịch bản pre-indexed, dữ liệu kiểu của bài và bản đồ kiểu Fig. 4.
+
+### 15.1 Định nghĩa (Bảng 4 của benchmark chuẩn, phiên bản 1)
+
+**Ba pha đo riêng cho từng phương pháp:**
+
+| Pha | Juhász | Tri-State | GEOS («vector») |
+|---|---|---|---|
+| encode | encoder vector của dự án; biến thể `juhasz_h3`: `latLngToCell` của libh3 như bài | cùng encoder vector | không có |
+| cover | `polygonToCells` của libh3 (đúng hàm phía H3 trong dashboard của bài) + dựng bảng băm | `TriStateIndex::build` (bố cục Fast, mặc định) | `GEOSBuildArea` + prepare + một truy vấn để dựng chỉ mục lười |
+| join | tra bảng băm theo cell id | bảng khối + kiểm exact ô biên (cần lon/lat) | `PreparedIntersects` từng điểm |
+
+- **Kịch bản:** on-the-fly = encode + cover + join; Level 1 = cover + join; Level 2 = join. Ở Level 2 hình học của GEOS cũng coi như đã prepare sẵn.
+- **Chỉ số:** encode rate = n ÷ encode; join speedup theo cách bài = thời gian cả truy vấn vector (GEOS cover + join) ÷ pha join của DGGS (bài: 8.7 s ÷ 0.015 s = 566×); thêm tốc độ so với GEOS đầu–cuối (on-the-fly) và ở Level 2.
+- **Dữ liệu:**
+  - urban (như Fig. 3–4): vùng đô thị London từ `ne_10m_urban_areas` (đa giác chứa −0.1276, 51.5072; 4 vòng, 1,685 đỉnh), 1M điểm hỗn hợp Gaussian 5 tâm bốc đều trong đa giác, σ = 0.12 × đường chéo hộp bao (seed 201), H3 res 9 và 10.
+  - global (như Fig. 5): Brazil (43 vòng, 11,078 đỉnh) res 5 / 6 và Nam Phi (4 vòng, 2,203 đỉnh) res 6 / 7 — res thô / mịn chọn theo cỡ tập phủ ≈ 30K / ≈ 220K ô; lưới Fibonacci toàn cầu 100k / 1M / 5M điểm.
+- **Cách đo:** mỗi pha lấy lượt nhanh nhất của nhiều lượt xoay vòng giữa các phương pháp; encode và join ở 1 và 12 luồng (`parallel_chunks`, khúc 16384), cover một luồng (cả ba bộ dựng đều một luồng), tối đa 3 lần dựng. Ground truth chính xác cho mọi điểm. Phần δ trong bộ dựng Tri-State (`estimate_delta_deg`) và phần `polygonToCells` trong cover của Juhász được đo tách.
+
+### 15.2 Mã
+
+- `tools/juhasz_bench.cpp` (target `juhasz_bench`): đo, ghi `results_juhasz.csv`, `juhasz_env.txt` và dữ liệu bản đồ `juhasz_map_*` (đa giác; mẫu điểm của Juhász theo loại tp / tn / fn / fp; khung zoom quanh ô lưới 0.02° dày lỗi nhất, vuông theo km, với biên các ô biên H3 gắn cờ «cover» / «gap»). Chế độ `probe POLY res...` chỉ đo bước phủ ô, dùng để chọn res.
+- `JuhaszBaseline`: `h3_cover(poly, res)` (gọi `polygonToCells` cho từng phần: vòng ngoài và lỗ xác định bằng độ lồng chẵn-lẻ của các vòng), hàm dựng từ danh sách ô, `contains_batch_cells` (join với ô mã hóa sẵn).
+- `benchmark/data_generator`: `fill_fibonacci_soa` (lưới Fibonacci toàn cầu, đều theo diện tích) và `make_urban_points` (hỗn hợp Gaussian quanh tâm trong đa giác).
+- `tools/export_ne.py --at=LON,LAT --name TÊN`: lấy bản ghi chứa một điểm, cho lớp không có mã (vùng đô thị). `~/pip_data` có thêm `BRA`, `ZAF`, `LON_URBAN`.
+- `python/report_juhasz.py`: Bảng 4a (đúng 5 chỉ số trên telemetry của bài), Bảng 4b (phân rã pha và ba kịch bản), các ý «Đọc Bảng 4» sinh từ số đo, Hình 6 (`fig_b6_pipeline_breakdown`, như Fig. 3), Hình 7 (`fig_b7_boundary_map`, như Fig. 4), Hình 8 (`fig_b8_global_scaling`, như Fig. 5). Màu ba pha dùng slot 3 / 6 / 7 của bảng màu chung, đã chạy bộ kiểm bảng màu ở cả nền sáng và tối.
+- `scripts/run_benchmark.sh` chạy `phase5_bench bench bench_res bench_mt` rồi `juhasz_bench` trong cùng lượt (~20 phút).
+
+### 15.3 Kiểm chứng (`docs/results/opt5_juhasz_metrics_verification.txt`)
+
+- **Tập phủ:** tập ô của `polygonToCells` trùng tuyệt đối với tập Cin + ô biên có tâm trong đa giác của Tri-State, lệch 0 ô ở mọi cấu hình đo và probe (London res 9–10, Nam Phi res 5–8, Brazil res 4–6). Cài đặt Juhász của dự án vì vậy khớp với H3 gốc.
+- **Test:** thêm `TriState.JuhaszH3CoverEqualsCenterInSetAndPreIndexedJoinAgrees` (đa giác có lỗ và hai phần, res 7–8; join với ô mã hóa sẵn bằng đường mã hóa + join), `DataGenerator.FibonacciLatticeIsGlobalAndEqualArea`, `DataGenerator.UrbanPointsAreDeterministicClustersAroundInteriorCenters`. g++-13 LTO 96/96, clang-17 96/96, ASan + UBSan 96/96 (0 báo cáo), pytest 16/16.
+- **Trong lượt đo:** Tri-State và GEOS 0 missed / 0 extra ở mọi hàng; encoder vector trùng `latLngToCell` từng điểm; đường gộp (mã hóa + join một lượt) cho cùng kết quả với đường tách pha.
+
+### 15.4 Kết quả (lượt chuẩn 2026-10-07 04:39 UTC; canary hàng một luồng 3.97 GHz)
+
+Lượt này đo lại toàn bộ benchmark chuẩn (Bảng 1–4) trong một lượt; cắm sạc suốt lượt, nhật ký Windows không có sự kiện ngủ / standby. Bảng 1 khớp lượt §14: tỉ số mới ÷ cũ trung vị 0.98–1.01 cho cả bốn phương pháp.
+
+**Bảng 4, một luồng (trích):**
+
+| Kịch bản | Total latency on-the-fly: Tri-State / Juhász / Juhász·libh3 / GEOS | Missed / extra của Juhász | Join speedup (cách bài): Tri-State / Juhász |
+|---|---|---|---|
+| London res 9, 1M | 268 ms / 248 ms / 947 ms / 159 ms | 3,634 / 3,365 (vector matched 404,845; Juhász 404,576) | ×11.5 / ×10.9 |
+| London res 10, 1M | 384 ms / 1.21 s / 1.96 s / 156 ms | 1,347 / 1,320 | ×12.2 / ×10.3 |
+| Brazil res 6, 5M | 479 ms / 6.18 s / 9.18 s / 110 ms | 220 / 210 | ×2.97 / ×1.65 |
+| Nam Phi res 7, 5M | 474 ms / 1.47 s / 5.04 s / 74 ms | 17 / 13 | ×1.78 / ×1.06 |
+
+- **Hiện tượng của Fig. 4 tái hiện được:** tổng số điểm Juhász trả về gần khớp số thật (London res 9 lệch −269), nhưng tập điểm sai 3,634 + 3,365 điểm bù trừ nhau. Tri-State 0 / 0 ở mọi cấu hình.
+- **Encode rate:** `latLngToCell` 1.3–1.8M ops/s một luồng (bài: 1.1M ops/s cho H3; libh3 mã hóa 1M điểm trong 0.72 s, khớp câu «under one second» của bài); encoder vector 38–43M ops/s, ×23–32.
+- **Phủ ô chi phối on-the-fly:** `polygonToCells` 0.2 s (London res 9) tới 6.0 s (Brazil res 6), chiếm tới 99% total latency của Juhász và tăng ~×6 mỗi res (×5.6–6.2). Bộ dựng Tri-State 0.22–0.35 s, trong đó δ ~0.18 s không phụ thuộc đa giác. GEOS chỉ cần prepare 0.6–25 ms.
+- **Một truy vấn đơn lẻ (on-the-fly): GEOS nhanh nhất ở cả 14/14 cấu hình** (GEOS ÷ phương pháp: Tri-State ×0.012–0.60, Juhász ×0.003–0.64; thấp nhất ở 100k điểm toàn cầu, nơi GEOS chỉ mất vài ms). Ước tính (chưa đo): nếu δ tính sẵn theo res, Tri-State nhanh hơn GEOS ở London res 9 (≈86 ms so với 159 ms); ở kịch bản toàn cầu GEOS loại phần lớn điểm bằng hộp bao còn DGGS phải mã hóa mọi điểm (riêng mã hóa 5M điểm đã 115–132 ms).
+- **Level 2 (phần phủ / hình học dựng sẵn):** Tri-State nhanh hơn GEOS ở 14/14 cấu hình (×1.73–12.2), Juhász ở 11/14 (×0.95–10.8). Join của Juhász ÷ Tri-State ×1.06–2.02 (trung vị ×1.78): join của Tri-State nhanh hơn — join của Juhász ở đây là tra bảng băm từng điểm không prefetch, của Tri-State là pipeline lô có prefetch. Ở 12 luồng, Level 2 của Tri-State cho 1M điểm London mất 2.6 ms so với 30 ms của GEOS.
+- **Join speedup theo cách bài:** Tri-State ×1.78–37.3, Juhász ×1.03–20.7 — xa con số 566× của bài vì (1) bài chỉ tính pha join, và (2) phía vector của bài là DuckDB `ST_Intersects`, ~0.11 triệu điểm/s, trong khi GEOS PreparedGeometry gọi trực tiếp ở đây đạt ~6.4 triệu điểm/s trên kịch bản đô thị.
+
+**Đọc chung.** Đo theo đúng thước đo của bài, Tri-State giữ được điều bài nhắm tới — join nhanh sau khi đã dựng sẵn — mà không có sai số biên. Nhưng đo đủ các pha cho thấy chi phí dựng (phủ ô / chỉ mục) quyết định kết quả on-the-fly: với một truy vấn đơn lẻ, GEOS dùng trực tiếp nhanh hơn cả hai phương pháp DGGS; lợi thế của DGGS là ở Level 1–2, khi phần phủ được dùng lại nhiều lần. Phủ ô của Juhász ÷ bộ dựng Tri-State = ×0.91–18.5: ở res thô (London res 9, Nam Phi res 6) Tri-State chậm hơn 6–9% vì δ, ở res mịn nhanh hơn ×3.4–18.5 (Brazil res 6); δ (~0.18 s / lần dựng) là chi phí cố định có thể bỏ được.
+
+**Giới hạn.**
+- Không lặp lại nguyên cấu hình của bài: phía vector là GEOS C++ chứ không phải DuckDB `ST_Intersects`; London là vùng đô thị Natural Earth chứ không phải ranh giới OSM; độ rộng cụm Gaussian và res thô / mịn của bài không được công bố nên là lựa chọn của dự án; pipeline của bài qua Python / DuckDB, ở đây mọi pha là C++.
+- Pha encode đo 1 và 12 luồng xen kẽ trong cùng vòng xoay (join đo riêng từng số luồng), nên số mã hóa một luồng có thể hơi thấp. 4/14 cấu hình (cuối lượt) có canary đầu và cuối lệch > 15% do phần 12 luồng làm máy hạ xung, như Bảng 3.
+- Một máy (laptop AVX2). Chưa thử cache δ theo res: đó là thay đổi engine, chờ người dùng quyết định.
+- Lượt chuẩn của §14 (2026-10-06 15:26 UTC) được chuyển nguyên vẹn vào `docs/results/archive/benchmark_2026-10-06_1526_s14/` trước khi đo lại, theo quy tắc mới.
