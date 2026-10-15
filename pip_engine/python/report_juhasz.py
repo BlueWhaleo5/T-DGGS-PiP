@@ -6,8 +6,11 @@
     encode_s  mã hóa điểm → cell id      (GEOS: 0, không có pha này)
     cover_s   phủ ô đa giác / dựng chỉ mục (Juhász: polygonToCells libh3 + bảng băm; Tri-State: TriStateIndex::build; GEOS: prepare)
     join_s    join với điểm đã mã hóa      (GEOS: PreparedIntersects từng điểm)
+    fused_s   đường một lệnh contains_batch (nhận lon/lat thô; Tri-State: lưới thô §17 loại điểm ở xa trước khi mã hóa ở res mịn)
+Ở hàng nhiều luồng, cover_s của Tri-State là bộ dựng song song (§18); Juhász / GEOS không có bộ dựng song song nên giữ số một luồng.
 Các chỉ số của bài suy ra như sau:
-    total latency (on-the-fly)  = encode + cover + join
+    total latency (on-the-fly)  = encode + cover + join   (tách pha, như bài)
+    on-the-fly một lệnh         = cover + fused           (Tri-State, Juhász; GEOS: prepare + join) — cách một người dùng gọi engine
     pre-indexed Level 1         = cover + join        (điểm đã mã hóa sẵn)
     pre-indexed Level 2         = join                (cả điểm lẫn phần phủ đã có sẵn; GEOS: hình học đã prepare sẵn)
     encode rate                 = số điểm ÷ encode_s
@@ -44,6 +47,7 @@ def load(d: Path) -> pd.DataFrame:
     df["note"] = df["note"].fillna("")
     df["encode_s"] = df.encode_s.fillna(0.0)
     df["onfly"] = df.encode_s + df.cover_s + df.join_s
+    df["onfly1"] = np.where(df.fused_s.notna(), df.cover_s + df.fused_s, df.onfly)
     df["l1"] = df.cover_s + df.join_s
     df["l2"] = df.join_s
     df["enc_rate"] = np.where(df.method == "geos", np.nan, df.n_points / df.encode_s.replace(0, np.nan) / 1e6)
@@ -53,7 +57,8 @@ def load(d: Path) -> pd.DataFrame:
     gj = g.join_s.rename("geos_join")
     df = df.join(vec, on=key).join(gj, on=key)
     df["speedup_paper"] = df.vec_lat / df.join_s          # định nghĩa của bài: cả truy vấn vector ÷ pha join DGGS
-    df["speedup_onfly"] = df.vec_lat / df.onfly           # đầu–cuối, on-the-fly
+    df["speedup_onfly"] = df.vec_lat / df.onfly           # đầu–cuối, on-the-fly tách pha
+    df["speedup_onfly1"] = df.vec_lat / df.onfly1         # đầu–cuối, on-the-fly một lệnh
     df["speedup_l2"] = df.geos_join / df.join_s           # Level 2 công bằng: GEOS cũng đã prepare sẵn
     return df
 
@@ -124,27 +129,33 @@ def readme_section(df: pd.DataFrame) -> list[str]:
          "DuckDB `ST_Intersects`. Bảng ở 1 luồng." + flag_text(df), ""]
     # ---- 4a: telemetry
     L += ["**Bảng 4a — Các chỉ số trên bảng telemetry của bài** (Fig. 3 và 5)", "",
-          "| Kịch bản | Phương pháp | Total latency (on-the-fly) | Encode rate | Vector matched | DGGS matched | Missed / Extra | Join speedup (cách bài) | So với GEOS, đầu–cuối |",
-          "|---|---|---|---|---|---|---|---|---|"]
+          "| Kịch bản | Phương pháp | Total latency (on-the-fly, tách pha) | On-the-fly một lệnh | Encode rate | Vector matched | DGGS matched | Missed / Extra | Join speedup (cách bài) | So với GEOS, đầu–cuối (tách pha / một lệnh) |",
+          "|---|---|---|---|---|---|---|---|---|---|"]
     for c in cs:
         for m in METHODS:
             r = row(df, c, m)
             if r is None:
                 continue
             name = f"**{NAME[m]}**" if m == "tristate" else NAME[m]
+            one = sec(r.onfly1) if r.fused_s == r.fused_s or m == "geos" else "—"
             if m == "geos":
-                L.append(f"| {cfg_label(c)} | {name} | {sec(r.onfly)} | — | {int(r.vector_matched):,} | {int(r.matched):,} (exact) | "
+                L.append(f"| {cfg_label(c)} | {name} | {sec(r.onfly)} | {one} | — | {int(r.vector_matched):,} | {int(r.matched):,} (exact) | "
                          f"{int(r.missed):,} / {int(r.extra):,} | mốc | mốc |")
             else:
-                L.append(f"| {cfg_label(c)} | {name} | {sec(r.onfly)} | {r.enc_rate:.1f}M ops/s | {int(r.vector_matched):,} | {int(r.matched):,} | "
-                         f"{int(r.missed):,} / {int(r.extra):,} | {times(r.speedup_paper)} | {times(r.speedup_onfly)} |")
+                vs = times(r.speedup_onfly) + (f" / {times(r.speedup_onfly1)}" if r.fused_s == r.fused_s else "")
+                L.append(f"| {cfg_label(c)} | {name} | {sec(r.onfly)} | {one} | {r.enc_rate:.1f}M ops/s | {int(r.vector_matched):,} | {int(r.matched):,} | "
+                         f"{int(r.missed):,} / {int(r.extra):,} | {times(r.speedup_paper)} | {vs} |")
     L += ["", "«Join speedup (cách bài)» = thời gian cả truy vấn vector (GEOS: prepare + join) ÷ chỉ pha join của phương pháp DGGS — đúng cách "
-          "bài tính 566× (8.7 s ÷ 0.015 s), tức **không** tính mã hóa điểm và phủ ô. «So với GEOS, đầu–cuối» chia cho total latency on-the-fly; "
-          "nhỏ hơn 1 nghĩa là chậm hơn GEOS.", ""]
+          "bài tính 566× (8.7 s ÷ 0.015 s), tức **không** tính mã hóa điểm và phủ ô. Có hai cách tính on-the-fly, cả hai đều không có gì dựng "
+          "sẵn: **tách pha** = mã hóa mọi điểm + phủ ô + join, như pipeline của bài; **một lệnh** = phủ ô / dựng + một lệnh `contains_batch` "
+          "nhận lon/lat thô — cách người dùng gọi engine. Với Tri-State, lệnh này dùng lưới thô (§17) loại điểm ở xa đa giác trước khi mã hóa ở "
+          "res mịn, nên rẻ hơn hẳn khi phần lớn điểm nằm ngoài (kịch bản toàn cầu); với Juhász nó chỉ gộp mã hóa và tra băm (≈ tách pha). "
+          "GEOS: prepare + join ở cả hai cách. «So với GEOS» = thời gian GEOS ÷ thời gian phương pháp; nhỏ hơn 1 nghĩa là chậm hơn GEOS.", ""]
     # ---- 4b: phân rã pha + kịch bản
     L += ["**Bảng 4b — Phân rã theo pha và ba kịch bản** (thanh pipeline breakdown của Fig. 3; Level 2 là Fig. 5)", "",
-          f"| Kịch bản | Phương pháp | Mã hóa điểm | Phủ ô / dựng | Join | On-the-fly | Level 1 | Level 2 | Level 2, {hw} luồng |",
-          "|---|---|---|---|---|---|---|---|---|"]
+          f"| Kịch bản | Phương pháp | Mã hóa điểm | Phủ ô / dựng | Join | On-the-fly | On-the-fly một lệnh | Level 1 | Level 2 | "
+          f"On-the-fly một lệnh, {hw} luồng | Level 2, {hw} luồng |",
+          "|---|---|---|---|---|---|---|---|---|---|---|"]
     for c in cs:
         for m in ("tristate", "juhasz", "geos"):
             r, rm = row(df, c, m), row(df, c, m, hw)
@@ -153,14 +164,17 @@ def readme_section(df: pd.DataFrame) -> list[str]:
             cover = sec(r.cover_s)
             if m == "tristate" and r.cover_delta_s == r.cover_delta_s:
                 cover += f" (δ tính sẵn; ước lượng cũ {sec(r.cover_delta_s)})"
+            if m == "tristate" and rm is not None and rm.cover_s < r.cover_s * 0.97:  # lượt từ sau §19 có bộ dựng song song ở hàng nhiều luồng
+                cover += f" ({sec(rm.cover_s)} với {hw} luồng)"
             if m == "juhasz" and r.cover_polyfill_s == r.cover_polyfill_s:
                 cover += f" (polygonToCells {sec(r.cover_polyfill_s)})"
             name = f"**{NAME[m]}**" if m == "tristate" else NAME[m]
             enc = "—" if m == "geos" else sec(r.encode_s)
-            L.append(f"| {cfg_label(c)} | {name} | {enc} | {cover} | {sec(r.join_s)} | {sec(r.onfly)} | {sec(r.l1)} | {sec(r.l2)} | "
-                     f"{sec(rm.l2) if rm is not None else '—'} |")
+            L.append(f"| {cfg_label(c)} | {name} | {enc} | {cover} | {sec(r.join_s)} | {sec(r.onfly)} | {sec(r.onfly1)} | {sec(r.l1)} | {sec(r.l2)} | "
+                     f"{sec(rm.onfly1) if rm is not None else '—'} | {sec(rm.l2) if rm is not None else '—'} |")
     L += ["", "GEOS không có pha mã hóa; ở Level 2 hình học của GEOS cũng coi như đã prepare sẵn (chỉ còn join), cho công bằng với phần phủ ô "
-          "đã dựng sẵn của hai phương pháp DGGS. Từ §19 bộ dựng Tri-State dùng hộp cung chính xác của từng ô thay cho δ(res) ước lượng "
+          f"đã dựng sẵn của hai phương pháp DGGS. Cột {hw} luồng: mã hóa / join chạy song song ở mọi phương pháp; phủ ô của Tri-State dùng bộ "
+          "dựng song song (§18), còn `polygonToCells` của libh3 và prepare của GEOS không có bản song song nên giữ thời gian một luồng. Từ §19 bộ dựng Tri-State dùng hộp cung chính xác của từng ô thay cho δ(res) ước lượng "
           "bằng lấy mẫu, nên không còn chi phí δ (lượt §15–§18 trong history.zip có thêm số «ước lượng cũ» = thời gian chạy riêng "
           "`estimate_delta_deg(res)`, không nằm trong cột phủ ô / dựng).", ""]
     L += findings(df)
@@ -209,9 +223,10 @@ def findings(df: pd.DataFrame) -> list[str]:
                  + (f" (δ đã tính sẵn từ §16; ước lượng lúc chạy từng tốn thêm {sec(t_big.cover_delta_s)}). " if t_big.cover_delta_s == t_big.cover_delta_s
                     else " (hộp cung chính xác của từng ô, §19; không còn bước ước lượng δ). ")
                  +
-                 f"GEOS chỉ cần prepare {sec(geos.cover_s.min())}–{sec(geos.cover_s.max())}, nên với một truy vấn đơn lẻ (on-the-fly) GEOS nhanh hơn "
-                 f"Tri-State ở {int((tri.speedup_onfly < 1).sum())}/{len(tri)} cấu hình và nhanh hơn Juhász ở {int((juh.speedup_onfly < 1).sum())}/{len(juh)} "
-                 "cấu hình." + win_text(tri, juh) + " Ở kịch bản toàn cầu GEOS loại phần lớn điểm bằng hộp bao, còn DGGS phải mã hóa mọi điểm.")
+                 f"GEOS chỉ cần prepare {sec(geos.cover_s.min())}–{sec(geos.cover_s.max())}, nên với một truy vấn đơn lẻ (on-the-fly, tách pha như "
+                 f"bài) GEOS nhanh hơn Tri-State ở {int((tri.speedup_onfly < 1).sum())}/{len(tri)} cấu hình và nhanh hơn Juhász ở "
+                 f"{int((juh.speedup_onfly < 1).sum())}/{len(juh)} cấu hình: ở kịch bản toàn cầu GEOS loại phần lớn điểm bằng hộp bao, còn pipeline "
+                 "tách pha bắt DGGS mã hóa mọi điểm ở res mịn." + onecall_text(df) + win_text(tri, juh))
     # 4. join speedup kiểu bài vs công bằng
     if len(tri):
         L.append(f"4. **Join speedup.** Tính như bài (truy vấn vector ÷ pha join): Tri-State {times(tri.speedup_paper.min())}–{times(tri.speedup_paper.max())}, "
@@ -229,6 +244,31 @@ def findings(df: pd.DataFrame) -> list[str]:
     return L
 
 
+def onecall_text(df: pd.DataFrame) -> str:
+    """On-the-fly theo đường một lệnh của Tri-State (phủ ô / dựng + contains_batch), 1 luồng và mọi luồng, so với GEOS."""
+    hw = int(df.threads.max())
+    parts = []
+    for T in sorted({1, hw}):
+        t = df[(df.threads == T) & (df.method == "tristate") & df.fused_s.notna()]
+        if not len(t):
+            return ""
+        lose = t[t.speedup_onfly1 < 1]
+        s = f"{len(lose)}/{len(t)} cấu hình ở {T} luồng"
+        if len(lose):
+            s += " (" + ", ".join(f"{r.polygon} res {int(r.res)} {pts_label(int(r.n_points))}" for _, r in lose.iterrows()) + ")"
+        parts.append(s)
+    g = df[df.method == "geos"]
+    t1 = df[(df.threads == 1) & (df.method == "tristate")]
+    return (" Tính theo đường một lệnh của Tri-State (dựng + `contains_batch`, lưới thô loại điểm ở xa trước khi mã hóa), GEOS nhanh hơn ở "
+            + "; ".join(parts) + ". Chỗ còn thua là khi số điểm quá ít để bù chi phí dựng: dựng chỉ mục Tri-State "
+            f"({sec(t1.cover_s.min())}–{sec(t1.cover_s.max())} một luồng) đắt hơn cả truy vấn GEOS, mà prepare của GEOS chỉ "
+            f"{sec(g.cover_s.min())}–{sec(g.cover_s.max())}; bộ dựng song song (§18) thu hẹp nhưng không xóa được khoảng này.")
+
+
+def pts_label(n: int) -> str:
+    return f"{n / 1e6:g}M" if n >= 1e6 else f"{n / 1e3:g}k"
+
+
 def win_text(tri: pd.DataFrame, juh: pd.DataFrame) -> str:
     """Câu về chỗ DGGS thắng GEOS, theo số đo (không viết sẵn)."""
     on = [(NAME[m], q[q.speedup_onfly > 1]) for m, q in (("tristate", tri), ("juhasz", juh))]
@@ -236,10 +276,10 @@ def win_text(tri: pd.DataFrame, juh: pd.DataFrame) -> str:
     parts = []
     wins = [(n, q) for n, q in on if len(q)]
     if wins:
-        parts.append("On-the-fly vẫn nhanh hơn GEOS ở: " + "; ".join(
+        parts.append("On-the-fly tách pha vẫn nhanh hơn GEOS ở: " + "; ".join(
             f"{n} — " + ", ".join(cfg_label((r.scenario, r.polygon, int(r.res), int(r.n_points))) for _, r in q.iterrows()) for n, q in wins) + ".")
     else:
-        parts.append(f"Trong mọi cấu hình đo (tới {int(tri.n_points.max()):,} điểm), on-the-fly của DGGS chưa bù được chi phí phủ ô / dựng chỉ mục.")
+        parts.append(f"Trong mọi cấu hình đo (tới {int(tri.n_points.max()):,} điểm), on-the-fly tách pha của DGGS chưa bù được chi phí phủ ô / dựng chỉ mục.")
     parts.append("Khi phần phủ đã dựng sẵn (Level 2), DGGS nhanh hơn GEOS ở " + ", ".join(f"{a}/{b} cấu hình của {n}" for n, a, b in l2) + ".")
     return " " + " ".join(parts)
 
@@ -410,9 +450,14 @@ def fig_b8(df: pd.DataFrame, st, out: Path) -> None:
     fine = {p: int(g[g.polygon == p].res.max()) for p in polys}
     keys = ["tristate", "juhasz", "geos"]
     fig_w = 11.0
-    lines = vrr.wrap(["Lưới Fibonacci toàn cầu (như Fig. 5 của bài), res mịn của mỗi nước, 1 luồng. Trái: on-the-fly (mã hóa + phủ ô + join); "
+    split = g.fused_s.notna().any()  # lượt cũ không có fused_s thì panel trái là on-the-fly tách pha như trước
+    left = "on-the-fly một lệnh (phủ ô / dựng + contains_batch; GEOS: prepare + join), nét đứt: Tri-State tách pha (mã hóa + dựng + join)" if split \
+        else "on-the-fly (mã hóa + phủ ô + join)"
+    lines = vrr.wrap([f"Lưới Fibonacci toàn cầu (như Fig. 5 của bài), res mịn của mỗi nước, 1 luồng. Trái: {left}; "
                       "phải: Level 2, phần phủ / hình học đã dựng sẵn, chỉ còn join. Hai trục log."], fig_w)
     handles = [Line2D([], [], color=st.color(k), lw=2.0, marker="o", ms=5.5, mfc=st.color(k), mec=st.t["surface"], label=NAME[k]) for k in keys]
+    if split:
+        handles.append(Line2D([], [], color=st.color("tristate"), lw=1.6, ls="--", label="Tri-State, tách pha"))
     hd = vrr.head_h(len(lines), len(handles), 3)
     fig_h = 2.7 * len(polys) + hd + vr.FOOT_IN + 0.25
     fig, axes = plt.subplots(len(polys), 2, figsize=(fig_w, fig_h), squeeze=False)
@@ -420,12 +465,18 @@ def fig_b8(df: pd.DataFrame, st, out: Path) -> None:
     rows_out = []
     for i, p in enumerate(polys):
         q = g[(g.polygon == p) & (g.res == fine[p])]
-        for j, col in enumerate(("onfly", "l2")):
+        for j, col in enumerate(("onfly1" if split else "onfly", "l2")):
             ax = axes[i][j]
             vr.style_axes(ax, st, ylabel="giây" if j == 0 else None)
             ax.set_xscale("log")
             ax.set_yscale("log")
             ends = []
+            if j == 0 and split:
+                s = q[q.method == "tristate"].sort_values("n_points")
+                ax.plot(s.n_points, s.onfly, color=st.color("tristate"), lw=1.6, ls="--", zorder=2)
+                for _, rr in s.iterrows():
+                    rows_out.append(dict(polygon=p, res=fine[p], method="tristate", scenario="onfly_split", n_points=int(rr.n_points),
+                                         seconds=float(rr.onfly)))
             for k in keys:
                 s = q[q.method == k].sort_values("n_points")
                 ax.plot(s.n_points, s[col], color=st.color(k), lw=2.0, marker="o", ms=5.5, mfc=st.color(k), mec=st.t["surface"], zorder=3)
@@ -450,7 +501,8 @@ def fig_b8(df: pd.DataFrame, st, out: Path) -> None:
             ax.tick_params(axis="both", labelsize=7.8, labelcolor=st.t["ink2"])
             ax.set_xlim(float(q.n_points.min()) / 1.5, float(q.n_points.max()) * 2.2)
             where = {"BRA": "Brazil", "ZAF": "Nam Phi"}.get(p, p)
-            ax.set_title(f"{where} · res {fine[p]} · {'on-the-fly' if col == 'onfly' else 'Level 2 (chỉ join)'}", loc="left", fontsize=9.0,
+            ax.set_title(f"{where} · res {fine[p]} · {'Level 2 (chỉ join)' if col == 'l2' else ('on-the-fly một lệnh' if split else 'on-the-fly')}",
+                         loc="left", fontsize=9.0,
                          color=st.t["ink2"], pad=6)
             if i == len(polys) - 1:
                 ax.set_xlabel("số điểm Fibonacci toàn cầu", fontsize=8.4, color=st.t["ink2"])
@@ -477,7 +529,8 @@ def definition_rows(df: pd.DataFrame) -> list[str]:
     u = df[df.scenario == "urban"]
     return [f"| Bảng 4 (thước đo Juhász, §15) | urban: vùng đô thị London (Natural Earth), {int(u.n_points.max()) / 1e6:g}M điểm hỗn hợp Gaussian 5 cụm "
             f"(seed 201), res {', '.join(str(int(r)) for r in sorted(u.res.unique()))}; global: lưới Fibonacci toàn cầu {gn} điểm, {gres}; mỗi pha "
-            f"(mã hóa / phủ ô / join) đo riêng ở 1 và {int(df.threads.max())} luồng, phủ ô một luồng |"]
+            f"(mã hóa / phủ ô / join) đo riêng ở 1 và {int(df.threads.max())} luồng, cộng đường một lệnh `contains_batch`; phủ ô một luồng, riêng "
+            "Tri-State có thêm bộ dựng song song ở hàng nhiều luồng |"]
 
 
 def headline(df: pd.DataFrame) -> str | None:
@@ -493,8 +546,10 @@ def headline(df: pd.DataFrame) -> str | None:
     return (f"**Theo thước đo của Juhász (Bảng 4, Hình 6–8):** ở kịch bản đô thị London res {int(r0.res)}, Juhász báo {int(r0.matched):,} điểm so với "
             f"{int(r0.vector_matched):,} điểm thật nhưng sai {int(r0.missed):,} missed + {int(r0.extra):,} extra; Tri-State 0 / 0 ở mọi cấu hình. "
             f"Join speedup tính như bài: Tri-State {times(tri.speedup_paper.min())}–{times(tri.speedup_paper.max())}, Juhász "
-            f"{times(juh.speedup_paper.min())}–{times(juh.speedup_paper.max())}; nhưng tính cả mã hóa và phủ ô (on-the-fly) thì GEOS nhanh hơn ở "
-            f"{int((tri.speedup_onfly < 1).sum())}/{len(tri)} cấu hình của Tri-State, vì phủ ô / dựng chỉ mục là pha đắt nhất.")
+            f"{times(juh.speedup_paper.min())}–{times(juh.speedup_paper.max())}; nhưng tính cả mã hóa và phủ ô (on-the-fly, tách pha như bài) thì "
+            f"GEOS nhanh hơn ở {int((tri.speedup_onfly < 1).sum())}/{len(tri)} cấu hình của Tri-State, vì phủ ô / dựng chỉ mục là pha đắt nhất"
+            + (f"; theo đường một lệnh của Tri-State (dựng + `contains_batch`) còn {int((tri.speedup_onfly1 < 1).sum())}/{len(tri)}."
+               if tri.fused_s.notna().all() else "."))
 
 
 def limitation_rows(df: pd.DataFrame) -> list[str]:

@@ -541,6 +541,10 @@ void H3VecEncoder::finish_run(const std::int32_t* face, std::int32_t* I, std::in
       st.fb_hex_boundary += (fl & enc::kFlagHexBoundary) != 0;
       st.near_center += (fl & enc::kFlagNearCenter) != 0;
     }
+    if (__builtin_expect((fl & enc::kFlagDomain) != 0, 0)) {  // §19: ngoài miền lon/lat (hoặc NaN): ô 0, không để libh3 quấn kinh độ
+      out[k] = 0;
+      continue;
+    }
     if ((fl & enc::kFlagFallbackMask) == 0) {
       H3Index h = 0;
       if (vec_digits) {

@@ -27,7 +27,7 @@ namespace pip {
 class PolygonJoin {
  public:
   struct Options {
-    StoreLayout layout = StoreLayout::Fast;     // cấu hình nhanh nhất đã đo ở Pha 5 (Fast + Stage 1 tự động + SIMD tự chọn)
+    StoreLayout layout = StoreLayout::Succinct;  // §21: kho gọn như bài báo, tốc độ ≈ Fast (Fast: nhanh nhất, tốn ×1.5–2.3 bộ nhớ)
     Stage1Mode stage1 = Stage1Mode::Auto;
     s2::SimdLevel simd = s2::SimdLevel::Auto;
     // Điểm mỗi khúc (bộ nhớ trung gian ~ 60 byte/điểm của khúc). Khúc nhỏ giữ dữ liệu trung gian trong cache: cùng phiên đo,

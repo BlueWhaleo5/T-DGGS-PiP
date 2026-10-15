@@ -436,7 +436,8 @@ def readme(df: pd.DataFrame, t: pd.DataFrame, t2: pd.DataFrame, t3: pd.DataFrame
                                                                        zip(u.polygon, u.n_vertices, u.res)) + " |",
           f"| Khối lượng | **điểm đều** trong hộp bao ({int(u.n_points.max()) / 1e6:g}M điểm, seed 101) và **điểm sát biên** "
           f"({int(bd.n_points.max()) / 1e6:g}M điểm lệch 1e-3…1e-9° khỏi biên, gồm điểm trùng đỉnh và nằm trên cạnh; seed 102) |",
-          "| Phương pháp | **Tri-State** (cấu hình mặc định hiện tại, exact) · **Juhász** (polyfill H3 theo tâm ô + hash-join, xấp xỉ; dùng CÙNG encoder "
+          "| Phương pháp | **Tri-State** (cấu hình mặc định hiện tại, exact; bố cục kho ô biên "
+          + ", ".join(f"`{v}`" for v in sorted(df[df.method == "tristate"].layout.dropna().unique())) + ") · **Juhász** (polyfill H3 theo tâm ô + hash-join, xấp xỉ; dùng CÙNG encoder "
           "H3 vector với Tri-State, nên chỉ khác ở cấu trúc dữ liệu) · **GEOS 3.13 PreparedGeometry** (thư viện exact chuẩn mà PostGIS / Shapely "
           f"dùng) · **Slab theo x** ({env.get('simd', 'SIMD')}; cài đặt của dự án theo hướng phân dải, đối thủ exact mạnh nhất trong các lần đo — không phải "
           "Simba) |",

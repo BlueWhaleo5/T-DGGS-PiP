@@ -109,6 +109,7 @@ add_library(pip_core STATIC
   src/stage2_kernel.cpp
   src/boundary_store.cpp
   src/fast_boundary_store.cpp
+  src/succinct_boundary_store.cpp
   src/rtree_baseline.cpp
   src/slab_baseline.cpp
   src/polygon_join.cpp)
@@ -238,7 +239,8 @@ if(PIP_BUILD_TESTS)
     tests/test_coarse.cpp
     tests/test_coarse_index.cpp
     tests/test_parallel_build.cpp
-    tests/test_input_domain.cpp)
+    tests/test_input_domain.cpp
+    tests/test_succinct_store.cpp)
   target_link_libraries(pip_tests PRIVATE pip_core pip_datagen pip_options GTest::gtest_main)
   include(GoogleTest)
   gtest_discover_tests(pip_tests DISCOVERY_TIMEOUT 120)

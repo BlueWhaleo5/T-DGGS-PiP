@@ -8,11 +8,13 @@
 // có sẵn: chỉ join). Ở đây đo RIÊNG từng pha cho mỗi phương pháp; báo cáo cộng các pha theo kịch bản:
 //   pha     Juhász (hash-join)                          Tri-State                                       GEOS («vector»)
 //   encode  encoder vector của dự án; juhasz_h3: libh3   cùng encoder vector                             không có
-//   cover   polygonToCells của libh3 + dựng bảng băm     TriStateIndex::build (bố cục Fast, mặc định)    BuildArea + prepare + chỉ mục
+//   cover   polygonToCells của libh3 + dựng bảng băm     TriStateIndex::build (bố cục Succinct, §21)     BuildArea + prepare + chỉ mục
 //   join    tra bảng băm theo cell id                    bảng khối + kiểm exact ô biên (cần lon/lat)     PreparedIntersects từng điểm
-// encode và join đo ở 1 luồng và ở mọi luồng phần cứng (parallel_chunks, khúc 16384); cover một luồng (cả ba bộ dựng đều một luồng).
-// Mỗi pha lấy lượt nhanh nhất của nhiều lượt đo xoay vòng giữa các phương pháp. Cột fused_s = đường thật của engine (mã hóa + join
-// trong một lượt, contains_batch) để so với tổng hai pha đo rời.
+// encode và join đo ở 1 luồng và ở mọi luồng phần cứng (parallel_chunks, khúc 16384). cover: hàng 1 luồng là bộ dựng một luồng; ở hàng
+// nhiều luồng, Tri-State dùng bộ dựng song song (build_threads = số luồng phần cứng, §18), còn polygonToCells của libh3 và prepare của
+// GEOS không có bản song song nên giữ số một luồng. Mỗi pha lấy lượt nhanh nhất của nhiều lượt đo xoay vòng giữa các phương pháp.
+// Cột fused_s = đường một lệnh của engine (contains_batch: nhận lon/lat thô, tự mã hóa; với Tri-State lưới thô §17 loại điểm ở xa
+// trước khi mã hóa ở res mịn), nên on-the-fly theo đường này = cover_s + fused_s (report_juhasz.py báo cả hai cách tính).
 // Dữ liệu (chỉ Natural Earth, xuất bằng tools/export_ne.py): «urban» = vùng đô thị London (ne_10m_urban_areas) + điểm hỗn hợp Gaussian
 // 5 cụm; «global» = Brazil, Nam Phi + lưới Fibonacci toàn cầu. Ground truth chính xác (AcceleratedPip) cho mọi điểm.
 #include <h3api.h>
@@ -87,32 +89,41 @@ struct Built {
   std::unique_ptr<JuhaszBaseline> juh;
   std::vector<std::unique_ptr<GeosBaseline>> geos;  // [0] dùng cho 1 luồng; đủ một bản mỗi luồng cho đo đa luồng
   double t_tri = 1e300, t_juh = 1e300, t_juh_fill = 1e300, t_geos = 1e300;
+  double t_tri_mt = 1e300;  // bộ dựng Tri-State với build_threads = số luồng phần cứng (§18); Juhász và GEOS không có bộ dựng song song
   std::size_t ram_tri = 0, ram_juh = 0, ram_geos = 0, n_cover = 0, n_tri_cells = 0;
   long long cover_only_h3 = 0, cover_only_tri = 0;  // ô chỉ có trong phủ libh3 / chỉ có trong tập «tâm trong» của Tri-State
 };
 
 bool g_coarse = true;  // --no-coarse: không dựng lưới thô (§17), tức Tri-State phẳng như §1–§16
 
-TriStateOptions tri_options() {
+TriStateOptions tri_options(unsigned threads = 1) {
   TriStateOptions o;
   o.coarse = g_coarse;
-  o.layout = StoreLayout::Fast;  // như benchmark chuẩn; retain_reference = false (cấu hình dùng thật)
+  o.layout = StoreLayout::Succinct;  // như benchmark chuẩn (§21); retain_reference = false (cấu hình dùng thật)
+  o.build_threads = threads;
   return o;
 }
 
-// Dựng cả ba phương pháp, xoay vòng thứ tự, lấy lần nhanh nhất của mỗi bước. Một vòng > 20 s thì chỉ đo một vòng.
+// Dựng cả ba phương pháp (Tri-State thêm một lần với `pool` luồng), xoay vòng thứ tự, lấy lần nhanh nhất của mỗi bước. Một vòng > 20 s
+// thì chỉ đo một vòng.
 Built build_all(const Polygon& poly, int res, unsigned pool, bool quick) {
   Built b;
   const int max_rounds = quick ? 1 : 3;
   for (int round = 0; round < max_rounds; ++round) {
     const double r0 = now_s();
-    for (int k = 0; k < 3; ++k) {
-      switch ((k + round) % 3) {
+    for (int k = 0; k < 4; ++k) {
+      switch ((k + round) % 4) {
         case 0: {
           const double t0 = now_s();
           auto idx = std::make_unique<TriStateIndex>(TriStateIndex::build(poly, res, tri_options()));
           b.t_tri = std::min(b.t_tri, now_s() - t0);
           b.tri = std::move(idx);
+          break;
+        }
+        case 3: {
+          const double t0 = now_s();
+          const TriStateIndex idx = TriStateIndex::build(poly, res, tri_options(pool));
+          b.t_tri_mt = std::min(b.t_tri_mt, now_s() - t0);
           break;
         }
         case 1: {
@@ -449,7 +460,7 @@ void run_config(Ctx& c, const Built& b, int res, const Points& p, const std::vec
       std::printf("  %-10s T=%-2u enc %8.4f  cover %8.4f  join %8.4f  fused %8.4f  | tổng %8.4f s  matched %9zu (vector %zu) miss %zu extra %zu\n",
                   method, T, std::isnan(e) ? 0.0 : e, cov, jn, std::isnan(fu) ? 0.0 : fu, tot, acc.matched, vec_pos, acc.missed, acc.extra);
     };
-    row("tristate", te[m ? 2 : 0], b.t_tri, j.tri, j.ftri, a_tri, b.tri->stats().n_interior + b.tri->stats().n_boundary, b.ram_tri);
+    row("tristate", te[m ? 2 : 0], m ? b.t_tri_mt : b.t_tri, j.tri, j.ftri, a_tri, b.tri->stats().n_interior + b.tri->stats().n_boundary, b.ram_tri);
     row("juhasz", te[m ? 2 : 0], b.t_juh, j.juh, j.fjuh, a_juh, b.n_cover, b.ram_juh, b.t_juh_fill);
     row("juhasz_h3", te[m ? 3 : 1], b.t_juh, j.juh, kNaN, a_juh, b.n_cover, b.ram_juh, b.t_juh_fill);
     row("geos", 0.0, b.t_geos, j.geos, kNaN, a_geos, 0, b.ram_geos);

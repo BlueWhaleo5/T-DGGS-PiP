@@ -85,15 +85,18 @@ void expect_all_paths_exact(const Polygon& poly, int res, const char* what) {
     check(got, "batch (QueryPath)");
     for (std::size_t i = 0; i < n; ++i) got[i] = idx.contains({q.lon[i], q.lat[i]}) ? 1 : 0;
     check(got, "contains");
-    // cell id cho sẵn: ô của điểm địa lý (libh3 tự quấn kinh độ) — với điểm ngoài miền, ô đó KHÔNG được dùng
+    // cell id cho sẵn theo hợp đồng của contains_batch_cells: ô của encoder (0 cho điểm ngoài miền)
     std::vector<CellId> cells(n, 0);
-    for (std::size_t i = 0; i < n; ++i) {
-      LatLng ll{q.lat[i] * kPi / 180.0, q.lon[i] * kPi / 180.0};
-      if (latLngToCell(&ll, res, &cells[i]) != E_SUCCESS) cells[i] = 0;
-    }
+    idx.encoder().encode(q.lon.data(), q.lat.data(), n, cells.data());
     idx.contains_batch_cells(q.lon.data(), q.lat.data(), cells.data(), n, got.data());
     check(got, "batch_cells");
-    for (std::size_t i = 0; i < n; ++i) got[i] = idx.contains_cell({q.lon[i], q.lat[i]}, cells[i]) ? 1 : 0;
+    // contains_cell một điểm còn tự chặn: kể cả khi được đưa ô của libh3 (đã quấn kinh độ) cho điểm ngoài miền
+    for (std::size_t i = 0; i < n; ++i) {
+      LatLng ll{q.lat[i] * kPi / 180.0, q.lon[i] * kPi / 180.0};
+      CellId c = 0;
+      if (latLngToCell(&ll, res, &c) != E_SUCCESS) c = 0;
+      got[i] = idx.contains_cell({q.lon[i], q.lat[i]}, c) ? 1 : 0;
+    }
     check(got, "contains_cell");
     idx.set_batch_mode(BatchMode::Simple);
     idx.contains_batch(q.lon.data(), q.lat.data(), n, got.data());
@@ -104,6 +107,48 @@ void expect_all_paths_exact(const Polygon& poly, int res, const char* what) {
 }
 
 }  // namespace
+
+// Encoder vector (mọi backend có trên máy): ngoài miền -> 0; trong miền, kể cả đúng ±180° / ±90° và sát chúng, trùng latLngToCell.
+TEST(InputDomain, EncoderReturnsZeroOutsideDomainAndMatchesLibh3Inside) {
+  std::mt19937_64 rng(5);
+  std::uniform_real_distribution<double> u(0.0, 1.0);
+  std::vector<double> lon, lat;
+  for (int i = 0; i < pip_test::scaled(100000); ++i) {
+    lon.push_back(1080.0 * u(rng) - 540.0);
+    lat.push_back(200.0 * u(rng) - 100.0);
+  }
+  for (double x : {-180.0, 180.0, std::nextafter(180.0, 0.0), std::nextafter(180.0, 400.0), std::nextafter(-180.0, -400.0)})
+    for (double y : {-90.0, 90.0, 0.0, 45.0, std::nextafter(90.0, 0.0), std::nextafter(90.0, 100.0), std::nextafter(-90.0, -100.0)}) {
+      lon.push_back(x);
+      lat.push_back(y);
+    }
+  const double nan = std::numeric_limits<double>::quiet_NaN(), inf = std::numeric_limits<double>::infinity();
+  for (double v : {nan, inf, -inf}) {
+    lon.push_back(v), lat.push_back(10.0);
+    lon.push_back(10.0), lat.push_back(v);
+  }
+  const std::size_t n = lon.size();
+  for (EncoderBackend b : {EncoderBackend::Scalar, EncoderBackend::Auto}) {
+    for (int res : {0, 5, 9, 15}) {
+      const H3VecEncoder enc(res, b);
+      std::vector<CellId> got(n);
+      enc.encode(lon.data(), lat.data(), n, got.data());
+      std::size_t bad = 0, outside = 0;
+      for (std::size_t i = 0; i < n; ++i) {
+        const bool in = lon[i] >= -180.0 && lon[i] <= 180.0 && lat[i] >= -90.0 && lat[i] <= 90.0;
+        outside += !in;
+        CellId want = 0;
+        if (in) {
+          LatLng ll{lat[i] * kPi / 180.0, lon[i] * kPi / 180.0};
+          if (latLngToCell(&ll, res, &want) != E_SUCCESS) want = 0;
+        }
+        bad += got[i] != want;
+      }
+      EXPECT_EQ(bad, 0u) << "backend " << static_cast<int>(b) << " res " << res;
+      EXPECT_GT(outside, n / 2);
+    }
+  }
+}
 
 TEST(InputDomain, OutOfRangeCoordinatesFollowExactOnRawCoordinates) {
   // đa giác của lỗi cũ: vĩ độ cao, cạnh dài 340° kinh độ

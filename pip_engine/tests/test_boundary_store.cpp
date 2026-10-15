@@ -98,7 +98,7 @@ TEST(TriStateBlocks, BoundaryIndexRoundTripAndCounts) {
     const TriStateIndex idx = TriStateIndex::build(poly, res, opt);
     const auto& ref = idx.boundary_cells();
     ASSERT_EQ(ref.size(), idx.stats().n_boundary);
-    ASSERT_EQ(idx.store().size(), ref.size());
+    ASSERT_EQ(idx.boundary_count(), ref.size());
     for (std::size_t i = 0; i < ref.size(); ++i) {
       ASSERT_EQ(idx.state_of(ref[i].id), CellState::Boundary);
       ASSERT_EQ(idx.boundary_index_of(ref[i].id), i) << "res " << res;

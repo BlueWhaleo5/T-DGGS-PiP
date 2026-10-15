@@ -80,9 +80,10 @@ struct Variant {
   int g;
   std::uint32_t min_edges;
 };
-// off_aa = bản sao của off (đối chứng A/A): chênh lệch off_aa ÷ off là dải nhiễu đo của chính phiên này.
-const std::vector<Variant> kVariants = {{"off", 0, 0},     {"off_aa", 0, 0},   {"g4_e8", 4, 8},
-                                         {"g4_e16", 4, 16}, {"g4_e32", 4, 32}, {"g4_e64", 4, 64}};
+// off_aa = bản sao của off (đối chứng A/A): chênh lệch off_aa ÷ off là dải nhiễu đo của chính phiên này. E = 2 / 4 (mọi ô > 2 / > 4
+// cạnh có lưới con) thêm ở §20 cho dữ liệu thật res thô (USA/RUS res 6: phần lớn ô biên nhiều cạnh có 3–15 khe, dưới mọi E của §12.2).
+const std::vector<Variant> kVariants = {{"off", 0, 0},       {"off_aa", 0, 0},   {"g4_e2", 4, 2},   {"g2_e2", 2, 2},   {"g4_e4", 4, 4},
+                                         {"g4_e8", 4, 8},     {"g4_e16", 4, 16}, {"g4_e32", 4, 32}, {"g4_e64", 4, 64}};
 
 struct Cell {  // kết quả của một (biến thể, khối lượng)
   double best = 1e300;

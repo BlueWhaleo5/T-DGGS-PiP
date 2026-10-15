@@ -367,13 +367,21 @@ TEST(Encoder, CellIdsMatchLibh3OnAdversarialPoints) {
   }
 }
 
-TEST(Encoder, InvalidInputsFollowLibh3) {
+// §19: ngoài miền lon [-180, 180] × lat [-90, 90] (và NaN / Inf) encoder trả 0. (Trước §19 nó đi theo libh3, tức quấn kinh độ: 200° thành
+// -160°, là ô của một điểm khác với điểm phẳng mà engine xét.) Trong miền vẫn trùng libh3 — các test trên và InputDomain.*.
+TEST(Encoder, InvalidInputsReturnZero) {
   H3VecEncoder e(9);
   const double nan = std::nan(""), inf = HUGE_VAL;
   Pts p;
   p.add(nan, 10); p.add(10, nan); p.add(inf, 0); p.add(0, -inf); p.add(1e9, 0); p.add(0, 1e9);
   p.add(200, 10); p.add(-400, -20); p.add(10, 95); p.add(10, -123);
-  EXPECT_EQ(count_mismatches(e, p, "invalid"), 0u);
+  while (p.size() % 8 != 0) p.add(-500, 0);
+  std::vector<CellId> out(p.size(), 1);
+  e.encode(p.lon.data(), p.lat.data(), p.size(), out.data());
+  for (std::size_t i = 0; i < p.size(); ++i) EXPECT_EQ(out[i], 0u) << "lon=" << p.lon[i] << " lat=" << p.lat[i];
+  CellId one = 1;  // lô một điểm (đường đuôi / vô hướng)
+  e.encode(&p.lon[6], &p.lat[6], 1, &one);
+  EXPECT_EQ(one, 0u);
 }
 
 TEST(Encoder, BatchTailsAndEncodeOne) {

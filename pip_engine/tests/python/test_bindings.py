@@ -51,6 +51,18 @@ def test_join_matches_shapely_and_exact(index, shapes, points):
     assert s["pairs"] == len(pt) and s["points"] == len(lon)
 
 
+def test_layouts_agree(shapes, points):
+    """Ba bố cục kho ô biên (fast / compact / succinct, §21) cho cùng cặp join; succinct nhỏ nhất."""
+    lon, lat = points
+    idx = {name: pe.PolygonIndex.build(pe.from_shapely(shapes), 9, layout=name) for name in ("fast", "compact", "succinct")}
+    ref = sorted_pairs(*idx["fast"].join(lon, lat))
+    for name in ("compact", "succinct"):
+        got = sorted_pairs(*idx[name].join(lon, lat))
+        np.testing.assert_array_equal(got[0], ref[0])
+        np.testing.assert_array_equal(got[1], ref[1])
+    assert idx["succinct"].memory_bytes < idx["compact"].memory_bytes < idx["fast"].memory_bytes
+
+
 def test_output_is_zero_copy_and_strided_input_works(index, points):
     lon, lat = points
     pt, _ = index.join(lon, lat)

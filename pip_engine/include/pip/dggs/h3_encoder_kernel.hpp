@@ -33,7 +33,7 @@ inline constexpr double kUnitRoundoff = 1.1102230246251565e-16;  // 2^-53
 inline constexpr double kGuardKa = 256.0;
 inline constexpr double kGuardKb = 16.0;
 inline constexpr double kFaceGap = 1e-12;       // chênh lệch v·c giữa hai mặt tốt nhất để coi là "hòa"
-inline constexpr double kAngleLimit = 8.0;      // |lat|,|lng| (rad) tối đa mà thu hẹp miền đảm bảo
+inline constexpr double kAngleLimit = 8.0;      // |góc| (rad) tối đa mà thu hẹp miền của sincos_cw đảm bảo (miền encoder ±π nằm trong)
 inline constexpr double kInvSqrt3 = 0.57735026918962576451;
 inline constexpr double kTwoOverSqrt3 = 1.15470053837925152902;
 
@@ -121,9 +121,13 @@ void encode_kernel(const KernelParams& P, const double* lon_deg, const double* l
   const double* c_z = P.tab + 2 * 20;
 
   for (std::size_t i = 0; i < n; i += L) {
-    const Vec lat = V::mul(V::load(lat_deg + i), V::set1(kDeg2Rad));
-    const Vec lng = V::mul(V::load(lon_deg + i), V::set1(kDeg2Rad));
-    const auto in_domain = V::mand(V::le(V::abs(lat), V::set1(kAngleLimit)), V::le(V::abs(lng), V::set1(kAngleLimit)));
+    const Vec lat_d = V::load(lat_deg + i), lng_d = V::load(lon_deg + i);
+    const Vec lat = V::mul(lat_d, V::set1(kDeg2Rad));
+    const Vec lng = V::mul(lng_d, V::set1(kDeg2Rad));
+    // §19: miền của encoder là lon [-180, 180] × lat [-90, 90] (NaN -> sai). Ngoài miền libh3 vẫn mã hóa (quấn kinh độ) nhưng đó là ô của một
+    // điểm khác với điểm phẳng (lon, lat) mà engine xét, nên lane bị cờ miền và encoder trả ô 0 (người gọi đưa về exact). Cùng số lệnh như
+    // phép kiểm |góc| <= kAngleLimit trước đây (miền mới chặt hơn nên vẫn bảo đảm thu hẹp góc của sincos_cw).
+    const auto in_domain = V::mand(V::le(V::abs(lat_d), V::set1(90.0)), V::le(V::abs(lng_d), V::set1(180.0)));
 
     Vec slat, clat, slng, clng;
     sincos_cw<V>(lat, slat, clat);

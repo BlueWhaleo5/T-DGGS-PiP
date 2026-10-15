@@ -113,8 +113,9 @@ bool cell_box_deg(CellId c, BBox& out) {
     lat_min = std::min(lat_min, std::min(ya, ye) - bulge);
     lat_max = std::max(lat_max, std::max(ya, ye) + bulge);
   }
-  out = {lng_min * kRad2Deg - kCellBoxMarginDeg, lat_min * kRad2Deg - kCellBoxMarginDeg, lng_max * kRad2Deg + kCellBoxMarginDeg,
-         lat_max * kRad2Deg + kCellBoxMarginDeg};
+  const double x0 = lng_min * kRad2Deg, x1 = lng_max * kRad2Deg, y0 = lat_min * kRad2Deg, y1 = lat_max * kRad2Deg;
+  const double pad = kCellBoxMarginDeg + kCellBoxMarginRel * std::max(x1 - x0, y1 - y0);
+  out = {x0 - pad, y0 - pad, x1 + pad, y1 + pad};
   return true;
 }
 

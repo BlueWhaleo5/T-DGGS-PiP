@@ -65,6 +65,16 @@ ScanFn scan_fn(SimdLevel resolved, ScanKernel kernel) {
   }
 }
 
+IdsScanFn ids_scan_fn(SimdLevel resolved) {
+  switch (resolved) {
+#if defined(PIP_HAVE_AVX2_KERNEL)
+    case SimdLevel::Avx2:
+    case SimdLevel::Avx512: return &scan_ids_avx2;  // TU AVX-512 cũng có AVX2; 4 cạnh / lượt đã đủ cho danh sách ngắn của bố cục Succinct
+#endif
+    default: return &scan_ids_pairs;
+  }
+}
+
 const char* name(ScanKernel kernel) { return kernel == ScanKernel::Hybrid ? "hybrid" : "skip"; }
 
 const char* name(SimdLevel resolved) {

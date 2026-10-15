@@ -526,7 +526,7 @@ Tri build_tri(const Dataset& ds, int res, bool retain, bool with_juhasz = true) 
   Tri t;
   t.res = res;
   TriStateOptions opt;
-  opt.layout = StoreLayout::Fast;
+  opt.layout = StoreLayout::Succinct;  // build_seconds là thời gian dựng của bố cục đường chính (§21)
   opt.coarse = g_coarse;
   opt.retain_reference = true;  // tri_spec đổi cấu hình bằng reflatten nên luôn cần bản tham chiếu (retain chỉ còn để tương thích chữ ký)
   (void)retain;
@@ -551,22 +551,23 @@ void tri_stats(const TriStateIndex& idx, bool vec_encoder, const Workload& w, st
   }
   r.stage1_resolved_ratio = s1 + s2n ? static_cast<double>(s1) / static_cast<double>(s1 + s2n) : kNaN;
   r.enc_fallback_ratio = vec_encoder ? es.fallback_rate() : 0.0;
-  if (idx.layout() != StoreLayout::Fast) return;
+  if (idx.layout() == StoreLayout::Compact) return;
   std::vector<CellId> cells(m);
   idx.encoder().encode(w.lon.data(), w.lat.data(), m, cells.data());
-  const FastBoundaryStore& fs = idx.fast_store();
   std::uint64_t active = 0, unsure = 0;
   for (std::size_t i = 0; i < m; ++i) {
     if (paths[i] != QueryPath::Stage2) continue;
     const std::size_t k = idx.boundary_index_of(cells[i]);
     if (k == TriStateIndex::kNoBoundary) continue;
     const double px = w.lon[i], py = w.lat[i];
-    fs.for_each_scanned_edge(k, {px, py}, [&](const double* e) {  // đúng các cạnh Stage 2 quét (gồm lưới con nếu bật)
+    auto count = [&](const double* e) {  // đúng các cạnh Stage 2 quét (gồm lưới con nếu bật)
       if (e[0] <= px && px <= e[2]) {
         ++active;
         unsure += (s2::edge_flags(e, px, py) & 2U) != 0;
       }
-    });
+    };
+    if (idx.layout() == StoreLayout::Fast) idx.fast_store().for_each_scanned_edge(k, {px, py}, count);
+    else idx.succinct_store().for_each_scanned_edge(k, {px, py}, count);
   }
   r.fallback_ratio = active ? static_cast<double>(unsure) / static_cast<double>(active) : 0.0;
 }
@@ -574,7 +575,7 @@ void tri_stats(const TriStateIndex& idx, bool vec_encoder, const Workload& w, st
 // Cấu hình một biến thể của Tri-State (đổi kho / encoder / chế độ lô trên CÙNG chỉ mục bằng reflatten, không dựng lại).
 struct Variant {
   std::string method;
-  StoreLayout layout = StoreLayout::Fast;
+  StoreLayout layout = StoreLayout::Succinct;  // §21: bố cục của đường chính
   Stage1Mode s1 = Stage1Mode::Auto;
   s2::SimdLevel simd = s2::SimdLevel::Auto;
   BoundaryStore::Scheme scheme = BoundaryStore::Scheme::Succinct;
@@ -586,23 +587,24 @@ struct Variant {
   bool phase5_engine = false;
 };
 
-// Tri-State «toàn vô hướng»: encoder scalar + FMA phần cứng và Stage 2 vô hướng; cùng bố cục Fast, Stage 1 tự động và pipeline lô như bản
+// Tri-State «toàn vô hướng»: encoder scalar + FMA phần cứng và Stage 2 vô hướng; cùng bố cục, Stage 1 tự động và pipeline lô như bản
 // đầy đủ. Là đường cơ sở scalar công bằng cho mọi tỉ số «SIMD ×» và cho so sánh scalar-với-scalar với slab (plan: «scalar + AVX2»).
 Variant scalar_variant() {
-  return {"tristate_scalar", StoreLayout::Fast, Stage1Mode::Auto, s2::SimdLevel::Scalar, BoundaryStore::Scheme::Succinct, BatchMode::Staged,
+  return {"tristate_scalar", StoreLayout::Succinct, Stage1Mode::Auto, s2::SimdLevel::Scalar, BoundaryStore::Scheme::Succinct, BatchMode::Staged,
           EncoderBackend::ScalarFma};
 }
 
 // Chỉ khi CPU có AVX-512 (Pha 5b): «tristate» mặc định (SimdLevel::Auto, encoder Auto) tự chọn AVX-512, nên cần thêm bản ÉP AVX2 (cả encoder
 // lẫn Stage 2) đo CÙNG PHIÊN để so AVX-512 với AVX2 trên cùng phần cứng. Phải gọi SAU khi các bản dùng cấu hình Auto đã đo xong (đổi cấu hình chỉ mục).
 Variant avx2_variant() {
-  return {"tristate_avx2", StoreLayout::Fast, Stage1Mode::Auto, s2::SimdLevel::Avx2, BoundaryStore::Scheme::Succinct, BatchMode::Staged,
+  return {"tristate_avx2", StoreLayout::Succinct, Stage1Mode::Auto, s2::SimdLevel::Avx2, BoundaryStore::Scheme::Succinct, BatchMode::Staged,
           EncoderBackend::Avx2};
 }
 
-// Engine Pha 4–6 (xem Variant::phase5_engine). Như mọi biến thể khác, tri_spec cấu hình lại chỉ mục ⇒ đo sau các bản dùng cấu hình mặc định.
+// Engine Pha 4–6 (xem Variant::phase5_engine; bố cục Fast như lúc đó). Như mọi biến thể khác, tri_spec cấu hình lại chỉ mục ⇒ đo sau các bản
+// dùng cấu hình mặc định.
 Variant phase5_variant() {
-  Variant v{"tristate_phase5"};
+  Variant v{"tristate_phase5", StoreLayout::Fast};
   v.phase5_engine = true;
   return v;
 }
@@ -619,6 +621,11 @@ Spec tri_spec(Tri& t, const Variant& v) {
       fo.scan = s2::ScanKernel::Skip;
     }
     idx.reflatten(fo);
+  } else if (v.layout == StoreLayout::Succinct) {
+    SuccinctBoundaryStore::Options so;
+    so.simd = v.simd;
+    so.stage1 = v.s1 != Stage1Mode::Off;
+    idx.reflatten(so);
   } else {
     BoundaryStore::Options so;
     so.scheme = v.scheme;
@@ -633,9 +640,9 @@ Spec tri_spec(Tri& t, const Variant& v) {
   s.method = v.method;
   s.res = t.res;
   s.build_seconds = t.build_seconds;
-  s.layout = v.layout == StoreLayout::Fast
-                 ? "fast"
-                 : (v.scheme == BoundaryStore::Scheme::Succinct ? "compact_succinct" : "compact_csr");
+  s.layout = v.layout == StoreLayout::Fast       ? "fast"
+             : v.layout == StoreLayout::Succinct ? "succinct"
+                                                 : (v.scheme == BoundaryStore::Scheme::Succinct ? "compact_succinct" : "compact_csr");
   s.simd = s2::name(s2::resolve(v.simd));
   s.encoder = v.libh3 ? "libh3" : (v.enc_backend == EncoderBackend::Auto ? "vec" : (v.enc_backend == EncoderBackend::ScalarFma ? "vec_scalar" : (v.enc_backend == EncoderBackend::Avx2 ? "vec_avx2" : "vec")));
   s.ram_bytes = idx.memory_report().total();
@@ -731,11 +738,11 @@ void exp_e1(Csv& csv, const Profile& P, double tsc) {
                   t.idx->stats().n_boundary);
       std::vector<Spec> ts;
       ts.push_back(tri_spec(t, {"tristate"}));
-      ts.push_back(tri_spec(t, {"tristate", StoreLayout::Fast, Stage1Mode::Auto, s2::SimdLevel::Auto, BoundaryStore::Scheme::Succinct,
+      ts.push_back(tri_spec(t, {"tristate", StoreLayout::Succinct, Stage1Mode::Auto, s2::SimdLevel::Auto, BoundaryStore::Scheme::Succinct,
                                 BatchMode::Staged, EncoderBackend::Auto, true}));
       ts.push_back(juhasz_spec(t, false));
       ts.push_back(juhasz_spec(t, true));
-      // tri_spec cấu hình chỉ mục lúc gọi: hai bản tristate dùng cùng cấu hình Fast nên an toàn khi chạy lần lượt
+      // tri_spec cấu hình chỉ mục lúc gọi: hai bản tristate dùng cùng cấu hình (Succinct) nên an toàn khi chạy lần lượt
       run_specs(c, ts);
       Spec p5 = tri_spec(t, phase5_variant());  // các bản dưới đây đều cấu hình lại chỉ mục ⇒ chỉ gọi sau khi bản mặc định đã đo xong
       measure(p5, c);
@@ -978,7 +985,7 @@ void exp_e7(Csv& csv, const Profile& P, double tsc) {
       std::printf("  workload %s\n", kind);
       std::vector<Spec> specs = baseline_specs(b, false);
       specs.push_back(tri_spec(t, {"tristate"}));
-      specs.push_back(tri_spec(t, {"tristate", StoreLayout::Fast, Stage1Mode::Auto, s2::SimdLevel::Auto, BoundaryStore::Scheme::Succinct,
+      specs.push_back(tri_spec(t, {"tristate", StoreLayout::Succinct, Stage1Mode::Auto, s2::SimdLevel::Auto, BoundaryStore::Scheme::Succinct,
                                    BatchMode::Staged, EncoderBackend::Auto, true}));
       specs.push_back(juhasz_spec(t, false));
       specs.push_back(juhasz_spec(t, true));
@@ -1206,9 +1213,9 @@ void write_env(const std::string& path, double tsc_hz) {
   f << "avx2_supported=" << s2::avx2_supported() << " avx512_supported=" << s2::avx512_supported() << '\n';
   f << "đường chính xác cho lane không chắc (s2::ExactFallback): " << s2::name(s2::exact_fallback()) << '\n';
   {
-    const FastBoundaryStore::Options fo;  // mặc định của bố cục Fast (các biến thể tristate* dùng mặc định này)
-    f << "lưới con mặc định (§12.2): G = " << fo.subgrid << ", ô > " << fo.subgrid_min_edges << " cạnh" << (fo.subgrid == 0 ? " (tắt)" : "") << '\n';
-    f << "hướng 2 mặc định (§12.4): tầng C = " << name(fo.head) << ", kernel quét = " << s2::name(fo.scan) << '\n';
+    const SuccinctBoundaryStore::Options so;  // các biến thể tristate* (trừ tristate_phase5) dùng bố cục Succinct mặc định
+    f << "bố cục kho ô biên của tristate* (§21): Succinct (bản ghi 32 byte + bảng cạnh dùng chung); tristate_phase5: Fast\n";
+    f << "lưới con mặc định (§12.2): G = " << so.subgrid << ", ô > " << so.subgrid_min_edges << " khe" << (so.subgrid == 0 ? " (tắt)" : "") << '\n';
     f << "tristate_phase5 (e1/e3/e4/e7, cùng chỉ mục): lưới con 0, tầng C = " << name(HeadPath::Call) << ", kernel quét = "
       << s2::name(s2::ScanKernel::Skip) << ", đường chính xác = " << s2::name(s2::ExactFallback::Expansion) << " (engine Pha 4–6)\n";
     f << "bench_mt (§14): chia khúc động parallel_chunks, khúc " << kParallelChunk

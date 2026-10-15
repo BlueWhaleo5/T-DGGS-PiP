@@ -111,9 +111,11 @@ static inline unsigned edge_flags(const double* e, double px, double py) {
 // của edge_flags (trừ, nhân, |·|, cộng, nhân, so sánh có thứ tự; != là so sánh không thứ tự như toán tử C++), nên cho cùng quyết định
 // trên mọi đầu vào, kể cả cạnh lính canh (lane không x-active luôn cho 0 bất kể NaN). Chừng 25 lệnh thay ~80 lệnh của hai lần
 // edge_flags vô hướng (phép AND giữa các bool bị dịch thành chuỗi setcc). e phải căn 16 byte (vùng cạnh nhúng của bản ghi căn 64).
-static inline unsigned edge_flags2(const double* e, double px, double py) {
+// edge_flags2p: cùng phép tính cho hai cạnh [x0, y0, x1, y1] ở hai địa chỉ rời nhau (bảng cạnh dùng chung của bố cục Succinct, §21);
+// mỗi con trỏ căn 16 byte.
+static inline unsigned edge_flags2p(const double* e, const double* f, double px, double py) {
 #if defined(__SSE2__)
-  const __m128d a0 = _mm_load_pd(e), a1 = _mm_load_pd(e + 2), b0 = _mm_load_pd(e + 4), b1 = _mm_load_pd(e + 6);
+  const __m128d a0 = _mm_load_pd(e), a1 = _mm_load_pd(e + 2), b0 = _mm_load_pd(f), b1 = _mm_load_pd(f + 2);
   const __m128d ax = _mm_unpacklo_pd(a0, b0), ay = _mm_unpackhi_pd(a0, b0);  // (x0, x0'), (y0, y0')
   const __m128d bx = _mm_unpacklo_pd(a1, b1), by = _mm_unpackhi_pd(a1, b1);  // (x1, x1'), (y1, y1')
   const __m128d vpx = _mm_set1_pd(px), vpy = _mm_set1_pd(py);
@@ -129,10 +131,11 @@ static inline unsigned edge_flags2(const double* e, double px, double py) {
   const unsigned u = static_cast<unsigned>(_mm_movemask_pd(_mm_andnot_pd(certain, active)));
   return ((t ^ (t >> 1U)) & 1U) | (u != 0 ? 2U : 0U);
 #else
-  const unsigned a = edge_flags(e, px, py), b = edge_flags(e + 4, px, py);
+  const unsigned a = edge_flags(e, px, py), b = edge_flags(f, px, py);
   return ((a ^ b) & 1U) | ((a | b) & 2U);
 #endif
 }
+static inline unsigned edge_flags2(const double* e, double px, double py) { return edge_flags2p(e, e + 4, px, py); }
 
 // Cạnh thứ j của SoA, kiểm vô hướng chính xác (tham chiếu orient2d / đường cho lane không chắc).
 static inline bool edge_exact(const double* X0, const double* Y0, const double* X1, const double* Y1, std::size_t j, double px,
@@ -254,6 +257,29 @@ inline bool scan_simd_hybrid(const double* X0, const double* Y0, const double* X
 }
 
 using ScanFn = bool (*)(const double*, const double*, const double*, const double*, std::size_t, double, double, bool);
+
+// Quét theo CHỈ SỐ (bố cục Succinct, §21): cạnh j là E[4·ids[j] … 4·ids[j]+3] = [x0, y0, x1, y1] trong bảng cạnh AoS căn 32 byte; n chẵn
+// (danh sách đã đệm bằng cạnh lính canh). Cùng ngữ nghĩa và cùng quyết định với scan_filtered trên các cạnh đó: lane không chắc đi đường
+// chính xác của riêng cạnh đó. Bản chung: từng cặp cạnh bằng edge_flags2p (SSE2); bản AVX2: 4 cạnh một lượt (chuyển vị 4×4).
+using IdsScanFn = bool (*)(const double* E, const std::uint32_t* ids, std::uint32_t n, double px, double py, bool parity);
+static inline bool scan_ids_pairs(const double* E, const std::uint32_t* ids, std::uint32_t n, double px, double py, bool parity) {
+  unsigned odd = 0;
+  for (std::uint32_t j = 0; j < n; j += 2) {
+    const double *e = E + 4 * static_cast<std::size_t>(ids[j]), *f = E + 4 * static_cast<std::size_t>(ids[j + 1]);
+    const unsigned fl = edge_flags2p(e, f, px, py);
+    if (__builtin_expect((fl & 2U) != 0, 0)) {  // lane không chắc: cả cặp qua đường chính xác (cạnh chắc chắn cho cùng kết quả)
+      bool flip = false;
+      if (edge_filtered(e[0], e[1], e[2], e[3], px, py, &flip)) return true;
+      if (edge_filtered(f[0], f[1], f[2], f[3], px, py, &flip)) return true;
+      odd ^= flip ? 1U : 0U;
+    } else {
+      odd ^= fl;
+    }
+  }
+  return parity ^ ((odd & 1U) != 0U);
+}
+bool scan_ids_avx2(const double* E, const std::uint32_t* ids, std::uint32_t n, double px, double py, bool parity);
+IdsScanFn ids_scan_fn(SimdLevel resolved);  // Avx2 / Avx512: scan_ids_avx2; Scalar: scan_ids_pairs
 
 // Kernel quét SoA của tầng D (§12.4). Skip = scan_simd (như Pha 4: bỏ qua nhóm L cạnh không cạnh nào phủ px); Hybrid = scan_simd_hybrid
 // (danh sách ≤ kHybridPrefix khe không rẽ nhánh theo dữ liệu, dài hơn như Skip). Mức Scalar dùng scan_filtered cho cả hai (từng cạnh).

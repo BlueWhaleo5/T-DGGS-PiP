@@ -18,6 +18,10 @@
 #include "pip/dggs/delta_bound.hpp"
 #include "test_util.hpp"
 
+extern "C" {
+#include "coordijk.h"
+}
+
 using namespace pip;
 
 namespace {
@@ -101,6 +105,117 @@ TEST(CellBox, ContainsArcSamples) {
     }
     EXPECT_EQ(bad, 0u) << "res " << res << ": điểm trên cạnh ô nằm ngoài hộp ô";
     std::printf("[cellbox] res %2d: cung phồng ra ngoài hộp các đỉnh ở %zu mẫu, tối đa %.3g° — hộp cung đã bao\n", res, bulged, max_bulge);
+  }
+}
+
+// §19.6: _hex2dToCoordIJK của libh3 (hàm thật, mọi góc phần tư — gồm cả phép gập theo dấu x, y) trả tâm lục giác GẦN NHẤT. Chứng minh
+// chính xác cho cây so sánh ở góc phần tư thứ nhất: tools/verify_hex_rounding.py; ở đây kiểm mã C thật, kể cả phép gập, so với tâm gần nhất
+// tìm vét cạn (bỏ điểm cách đều hai tâm trong 1e-9, nơi hai câu trả lời đều đúng).
+TEST(H3Geometry, Hex2dRoundingIsNearestCenter) {
+  std::mt19937_64 rng(31);
+  std::uniform_real_distribution<double> u(-50.0, 50.0);
+  const double s60 = std::sqrt(3.0) / 2.0;
+  std::size_t checked = 0, bad = 0;
+  auto check = [&](double x, double y) {
+    Vec2d v{x, y};
+    CoordIJK h;
+    _hex2dToCoordIJK(&v, &h);
+    const double gi = h.i - h.k, gj = h.j - h.k;  // tâm (i - j/2, j·sin60) với k = 0
+    // vét cạn quanh điểm: các tâm có |j·sin60 - y| ≤ 2, |i - j/2 - x| ≤ 2
+    double best = 1e300, second = 1e300, bi = 0, bj = 0;
+    const int j0 = static_cast<int>(std::floor(y / s60)) - 2;
+    for (int j = j0; j <= j0 + 4; ++j) {
+      const int i0 = static_cast<int>(std::floor(x + 0.5 * j)) - 2;
+      for (int i = i0; i <= i0 + 4; ++i) {
+        const double dx = i - 0.5 * j - x, dy = j * s60 - y, d = dx * dx + dy * dy;
+        if (d < best) second = best, best = d, bi = i, bj = j;
+        else if (d < second) second = d;
+      }
+    }
+    if (second - best < 1e-9) return;  // gần như cách đều: cả hai tâm đều là "gần nhất"
+    ++checked;
+    if (gi != bi || gj != bj) {
+      if (bad < 5) ADD_FAILURE() << "(" << x << ", " << y << "): libh3 (" << gi << ", " << gj << "), gần nhất (" << bi << ", " << bj << ")";
+      ++bad;
+    }
+  };
+  for (int k = 0; k < pip_test::scaled(400000); ++k) check(u(rng), u(rng));
+  for (int a = -256; a <= 256; ++a)  // lưới nhị phân 1/64 quanh gốc (mọi góc phần tư, gồm các trục x = 0, y = 0)
+    for (int b = -256; b <= 256; ++b) check(a / 64.0, b / 64.0);
+  EXPECT_EQ(bad, 0u);
+  EXPECT_GT(checked, 500000u);
+}
+
+// §19.6: MỌI ô ở res 0..2 (PIP_EXHAUSTIVE: 0..4), gồm 12 ngũ giác và mọi ô vắt qua cạnh mặt icosahedron. Lấy điểm sát từng cạnh ô (trên cung và
+// lệch hai phía theo pháp tuyến cung, ở ba thang 1e-9 / 1e-6 / 1e-3 độ dài cạnh) và quanh từng đỉnh; mỗi điểm phải nằm trong hộp của ô mà
+// latLngToCell gán cho nó — tức là kiểm vùng ô ở đúng chỗ dễ sai nhất (biên), không chỉ ở điểm ngẫu nhiên.
+TEST(CellBox, EveryCellCoarseResBoundaryNeighbourhood) {
+  const int max_res = pip_test::exhaustive_factor() > 1 ? 4 : 2;
+  using coarse_test::V3;
+  auto vec = [](const LatLng& g) { return V3{std::cos(g.lat) * std::cos(g.lng), std::cos(g.lat) * std::sin(g.lng), std::sin(g.lat)}; };
+  auto cross = [](V3 a, V3 b) { return V3{a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x}; };
+  for (int res = 0; res <= max_res; ++res) {
+    std::int64_t n_cells = 0;
+    ASSERT_EQ(getNumCells(res, &n_cells), E_SUCCESS);
+    std::vector<H3Index> res0(122), cells;
+    ASSERT_EQ(getRes0Cells(res0.data()), E_SUCCESS);
+    for (H3Index r0 : res0) {
+      std::int64_t nk = 0;
+      ASSERT_EQ(cellToChildrenSize(r0, res, &nk), E_SUCCESS);
+      std::vector<H3Index> kids(static_cast<std::size_t>(nk));
+      ASSERT_EQ(cellToChildren(r0, res, kids.data()), E_SUCCESS);
+      for (H3Index k : kids)
+        if (k != 0) cells.push_back(k);
+    }
+    ASSERT_EQ(static_cast<std::int64_t>(cells.size()), n_cells);
+    std::size_t samples = 0, in_box = 0, fallback = 0, outside = 0;
+    double worst = 0.0;
+    auto probe = [&](V3 p) {
+      double x, y;
+      coarse_test::to_deg(p, x, y);
+      LatLng ll{y / kR2D, x / kR2D};
+      CellId c = 0;
+      if (latLngToCell(&ll, res, &c) != E_SUCCESS) return;
+      ++samples;
+      BBox b;
+      if (!cell_box_deg(c, b)) {
+        ++fallback;
+        return;
+      }
+      if (inside(b, x, y)) {
+        ++in_box;
+      } else {
+        ++outside;
+        worst = std::max({worst, b.xmin - x, x - b.xmax, b.ymin - y, y - b.ymax});
+      }
+    };
+    for (H3Index c : cells) {
+      CellBoundary cb;
+      ASSERT_EQ(cellToBoundary(c, &cb), E_SUCCESS);
+      for (int k = 0; k < cb.numVerts; ++k) {
+        const V3 a = vec(cb.verts[k]), e = vec(cb.verts[(k + 1) % cb.numVerts]);
+        V3 nrm = cross(a, e);
+        const double len = std::sqrt(coarse_test::dot(nrm, nrm));  // ≈ góc của cạnh (rad)
+        if (!(len > 0)) continue;
+        nrm = nrm * (1.0 / len);
+        for (int t = 1; t < 8; ++t) {
+          const V3 on = coarse_test::normalize(a * (1.0 - t / 8.0) + e * (t / 8.0));
+          probe(on);
+          for (double sc : {1e-9, 1e-6, 1e-3})
+            for (double sg : {1.0, -1.0}) probe(coarse_test::normalize(on + nrm * (sg * sc * len)));
+        }
+        // quanh đỉnh a: 8 điểm trên vòng tròn nhỏ, ba bán kính
+        const V3 t1 = coarse_test::normalize(cross(a, nrm)), t2 = nrm;
+        for (double sc : {1e-9, 1e-6, 1e-3})
+          for (int q = 0; q < 8; ++q) {
+            const double ang = q * coarse_test::kPi / 4.0;
+            probe(coarse_test::normalize(a + (t1 * std::cos(ang) + t2 * std::sin(ang)) * (sc * len)));
+          }
+      }
+    }
+    EXPECT_EQ(outside, 0u) << "res " << res << ": " << outside << " điểm sát biên nằm ngoài hộp ô của mình (vượt tối đa " << worst << "°)";
+    std::printf("[cellbox-all] res %d: %zu ô, %zu điểm sát biên / đỉnh: %zu trong hộp, %zu ở ô Fallback, %zu ngoài hộp\n", res, cells.size(), samples,
+                in_box, fallback, outside);
   }
 }
 

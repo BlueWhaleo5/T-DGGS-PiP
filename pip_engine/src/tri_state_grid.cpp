@@ -35,28 +35,13 @@ constexpr std::array<std::uint32_t, kStagedChunk> kIota = [] {
 constexpr std::size_t kCoarseSkipMin = 16, kCoarseSkipMax = 256;
 
 // §19: miền tọa độ của đường ô. Ngoài miền (kinh độ ngoài [-180, 180], vĩ độ ngoài [-90, 90], NaN) H3 vẫn mã hóa được nhưng cho ô của
-// MỘT ĐIỂM KHÁC (kinh độ bị quấn: 196° thành -164°), trong khi vị từ exact, GEOS và PolygonJoin xét điểm phẳng (lon, lat) gốc. Mọi đường
-// truy vấn đưa các điểm này về exact toàn đa giác trên tọa độ gốc, nên đáp án không phụ thuộc đường đi.
+// MỘT ĐIỂM KHÁC (kinh độ bị quấn: 196° thành -164°), trong khi vị từ exact, GEOS và PolygonJoin xét điểm phẳng (lon, lat) gốc. Vì vậy mọi
+// đường mã hóa trả ô 0 cho điểm ngoài miền (encoder vector: cờ miền trong kernel, không tốn thêm lệnh; libh3: hàm encode dưới đây), và ô 0
+// đi đường exact toàn đa giác trên tọa độ gốc — đáp án không phụ thuộc đường đi.
 inline bool valid_lonlat(double x, double y) { return x >= -180.0 && x <= 180.0 && y >= -90.0 && y <= 90.0; }
 
-// Cả khúc hợp lệ? Phép so sánh không đoản mạch (& thay cho &&) nên vòng không rẽ nhánh và được vector hóa; khúc vừa được nạp vào cache
-// cho encoder ngay sau đó, nên phép kiểm gần như không tốn thêm truy cập bộ nhớ. NaN làm mọi phép so sánh sai, tức là "ngoài miền".
-bool chunk_valid(const double* lon, const double* lat, std::size_t m) {
-  int ok = 1;
-  for (std::size_t i = 0; i < m; ++i) ok &= (lon[i] >= -180.0) & (lon[i] <= 180.0) & (lat[i] >= -90.0) & (lat[i] <= 90.0);
-  return ok != 0;
-}
-
-// Bản sao khúc với điểm ngoài miền thay bằng (0, 0) — chỉ để mã hóa an toàn; đáp án của các điểm đó được ghi đè bằng exact sau.
-void sanitize_chunk(const double* lon, const double* lat, std::size_t m, double* lon_out, double* lat_out) {
-  for (std::size_t i = 0; i < m; ++i) {
-    const bool ok = valid_lonlat(lon[i], lat[i]);
-    lon_out[i] = ok ? lon[i] : 0.0;
-    lat_out[i] = ok ? lat[i] : 0.0;
-  }
-}
-
 bool encode(Point p, int res, CellId& out) {
+  if (!valid_lonlat(p.x, p.y)) return false;
   LatLng ll{p.y * kDeg2Rad, p.x * kDeg2Rad};
   H3Index c = 0;
   if (latLngToCell(&ll, res, &c) != E_SUCCESS || c == 0) return false;
@@ -70,7 +55,15 @@ struct CellInfo {
 };
 
 // delta < 0 (mặc định, §19): hộp cung chính xác của vùng ô (cell_box_deg). delta >= 0: cách của §1–§18 — hộp các đỉnh nới đều δ.
+// Mọi bố cục dùng cùng hộp đã nới tới dạng biểu diễn được của bản ghi Succinct (§21: góc double + bề rộng float, nới ≤ 1 ulp float của
+// bề rộng), nên ba bố cục có cùng ô biên, cùng tập cạnh.
+CellInfo make_info_raw(CellId c, double delta);
 CellInfo make_info(CellId c, double delta) {
+  CellInfo info = make_info_raw(c, delta);
+  if (!info.wrap) info.box = SuccinctBoundaryStore::representable(info.box);
+  return info;
+}
+CellInfo make_info_raw(CellId c, double delta) {
   CellInfo info;
   if (delta < 0.0) {
     info.wrap = !cell_box_deg(c, info.box);
@@ -393,6 +386,7 @@ TriStateIndex TriStateIndex::build(const Polygon& poly, int res, const TriStateO
 
   // ---- 5. Dẹt hóa ô biên vào kho phẳng -----------------------------------------------------------------
   if (opt.layout == StoreLayout::Fast) idx.fast_ = FastBoundaryStore::build(bcells, opt.fast);
+  else if (opt.layout == StoreLayout::Succinct) idx.succ_ = SuccinctBoundaryStore::build(bcells, opt.succinct);
   else idx.store_ = BoundaryStore::build(bcells, opt.store);
   lap(ph.flatten);
 
@@ -417,6 +411,7 @@ void TriStateIndex::reflatten(const BoundaryStore::Options& opt) {
     throw std::logic_error("TriStateIndex::reflatten cần dựng với retain_reference = true");
   store_ = BoundaryStore::build(reference_, opt);
   fast_ = FastBoundaryStore();
+  succ_ = SuccinctBoundaryStore();
   opts_.layout = layout_ = StoreLayout::Compact;
   opts_.store = opt;
 }
@@ -426,8 +421,19 @@ void TriStateIndex::reflatten(const FastBoundaryStore::Options& opt) {
     throw std::logic_error("TriStateIndex::reflatten cần dựng với retain_reference = true");
   fast_ = FastBoundaryStore::build(reference_, opt);
   store_ = BoundaryStore();
+  succ_ = SuccinctBoundaryStore();
   opts_.layout = layout_ = StoreLayout::Fast;
   opts_.fast = opt;
+}
+
+void TriStateIndex::reflatten(const SuccinctBoundaryStore::Options& opt) {
+  if (reference_.empty() && stats_.n_boundary != 0)
+    throw std::logic_error("TriStateIndex::reflatten cần dựng với retain_reference = true");
+  succ_ = SuccinctBoundaryStore::build(reference_, opt);
+  store_ = BoundaryStore();
+  fast_ = FastBoundaryStore();
+  opts_.layout = layout_ = StoreLayout::Succinct;
+  opts_.succinct = opt;
 }
 
 TriStateMemory TriStateIndex::memory_report() const {
@@ -443,6 +449,14 @@ TriStateMemory TriStateIndex::memory_report() const {
     m.store.slots = m.fast.ext_slots;
     m.store.real_edges = m.fast.real_edges;
     m.store.bp_count = m.fast.pseudo_edges;
+  } else if (layout_ == StoreLayout::Succinct) {
+    m.succinct = succ_.memory();
+    m.store.recs = m.succinct.recs;
+    m.store.edges = m.succinct.total() - m.succinct.recs;  // bảng cạnh dùng chung + khe chỉ số + bản ghi phụ + lưới con + center_in
+    m.store.cells = m.succinct.cells;
+    m.store.slots = m.succinct.slot_count;
+    m.store.real_edges = m.succinct.real_refs;
+    m.store.bp_count = m.succinct.pseudo_refs;
   } else {
     m.store = store_.memory();
   }
@@ -473,6 +487,8 @@ bool TriStateIndex::boundary_box(CellId c, BBox& out) const {
   if (layout_ == StoreLayout::Fast) {
     const FastBoundaryStore::Rec& r = fast_.rec(k);
     out = {r.xmin, r.ymin, r.xmax, r.ymax};
+  } else if (layout_ == StoreLayout::Succinct) {
+    out = SuccinctBoundaryStore::box_of(succ_.rec(k));
   } else {
     const BoundaryRec& r = store_.rec(k);
     out = {r.xmin, r.ymin, r.xmax, r.ymax};
@@ -482,7 +498,7 @@ bool TriStateIndex::boundary_box(CellId c, BBox& out) const {
 
 bool TriStateIndex::contains(Point p, QueryPath* path) const {
   CellId c = 0;
-  if (!valid_lonlat(p.x, p.y) || !encode(p, res_, c)) c = 0;  // ngoài miền (§19): không mã hóa, contains_cell đưa về exact
+  if (!encode(p, res_, c)) c = 0;
   return contains_cell(p, c, path);
 }
 
@@ -506,17 +522,19 @@ void TriStateIndex::contains_batch_mt(const double* lon, const double* lat, std:
 void TriStateIndex::dispatch_batch(const double* lon, const double* lat, std::size_t n, std::uint8_t* out, QueryPath* paths,
                                    bool use_vec_encoder, EncodeStats* stats, const CellId* pre) const {
   if (opts_.batch == BatchMode::Simple) return batch_simple(lon, lat, n, out, paths, use_vec_encoder, stats, pre);
-  if (layout_ == StoreLayout::Fast) {
+  constexpr StoreLayout F = StoreLayout::Fast;
+  if (layout_ == F) {
     switch (fast_.options().head) {
       case HeadPath::Lean:
-        if (paths == nullptr) return batch_staged<true, false, HeadPath::Lean>(lon, lat, n, out, paths, use_vec_encoder, stats, pre);
+        if (paths == nullptr) return batch_staged<F, false, HeadPath::Lean>(lon, lat, n, out, paths, use_vec_encoder, stats, pre);
         break;  // thống kê QueryPath: qua query_head
-      case HeadPath::Call: return batch_staged<true, false, HeadPath::Call>(lon, lat, n, out, paths, use_vec_encoder, stats, pre);
+      case HeadPath::Call: return batch_staged<F, false, HeadPath::Call>(lon, lat, n, out, paths, use_vec_encoder, stats, pre);
       case HeadPath::Inline: break;
     }
-    return batch_staged<true, false, HeadPath::Inline>(lon, lat, n, out, paths, use_vec_encoder, stats, pre);
+    return batch_staged<F, false, HeadPath::Inline>(lon, lat, n, out, paths, use_vec_encoder, stats, pre);
   }
-  return batch_staged<false>(lon, lat, n, out, paths, use_vec_encoder, stats, pre);
+  if (layout_ == StoreLayout::Succinct) return batch_staged<StoreLayout::Succinct>(lon, lat, n, out, paths, use_vec_encoder, stats, pre);
+  return batch_staged<StoreLayout::Compact>(lon, lat, n, out, paths, use_vec_encoder, stats, pre);
 }
 
 // Pha 3: từng điểm một, prefetch bảng khối trước 12 điểm.
@@ -525,20 +543,13 @@ void TriStateIndex::batch_simple(const double* lon, const double* lat, std::size
   constexpr std::size_t kBlock = 1024;
   constexpr std::size_t kAhead = 12;  // khoảng cách prefetch (điểm) cho bảng khối
   CellId cells_buf[kBlock];
-  double fix_lon[kBlock], fix_lat[kBlock];
   for (std::size_t base = 0; base < n; base += kBlock) {
     const std::size_t m = std::min(kBlock, n - base);
     const CellId* cells = cells_buf;
     if (pre != nullptr) {
       cells = pre + base;
     } else if (use_vec_encoder) {
-      // §19: điểm ngoài miền mã hóa trên bản sao (0, 0); contains_cell bên dưới đưa chúng về exact trên tọa độ gốc
-      if (__builtin_expect(!chunk_valid(lon + base, lat + base, m), 0)) {
-        sanitize_chunk(lon + base, lat + base, m, fix_lon, fix_lat);
-        enc_->encode(fix_lon, fix_lat, m, cells_buf, stats);
-      } else {
-        enc_->encode(lon + base, lat + base, m, cells_buf, stats);
-      }
+      enc_->encode(lon + base, lat + base, m, cells_buf, stats);
     } else {
       for (std::size_t k = 0; k < m; ++k) {
         CellId c = 0;
@@ -567,9 +578,15 @@ void TriStateIndex::batch_simple(const double* lon, const double* lat, std::size
 // kProf (chỉ dùng để đo, §12.3): đọc bộ đếm ở ranh giới mỗi tầng và cộng dồn vào *prof; bản thường (kProf = false) không đổi.
 // kHead (§12.4): đường của tầng C — Call = query_head_call (lời gọi hàm thật, như §12.3), Inline = query_head, Lean = head_lean (chỉ khi
 // paths == nullptr).
-template <bool kFast, bool kProf, HeadPath kHead>
+//
+// Succinct (§21): cạnh nằm ở bảng dùng chung nên tầng C chỉ đọc bản ghi 32 byte rồi prefetch cạnh (ô ≤ 2 khe) hoặc bản ghi phụ (ô nhiều
+// khe); C2 xử lý bản ghi phụ (mặt nạ, lưới con), prefetch cạnh nếu danh sách nằm trong bản ghi phụ, hoặc dòng chỉ số nếu nằm ở slots;
+// D kiểm cặp cạnh của ô ≤ 2 khe, D2 quét ô nhiều khe. (Đã thử thêm tầng C3 «đọc dòng chỉ số rồi prefetch cạnh» cho danh sách ở slots:
+// chậm hơn — USA res 6 +3.7 ns mỗi điểm ở nhóm đó — vì bảng cạnh vốn nằm trong L2/L3 và một lượt duyệt thêm tốn hơn phần che được.)
+template <StoreLayout kLayout, bool kProf, HeadPath kHead>
 void TriStateIndex::batch_staged(const double* lon, const double* lat, std::size_t n, std::uint8_t* out, QueryPath* paths,
                                  bool use_vec_encoder, EncodeStats* stats, const CellId* pre, StageProfile* prof) const {
+  constexpr bool kFast = kLayout == StoreLayout::Fast, kSucc = kLayout == StoreLayout::Succinct;
   constexpr std::size_t kChunk = kStagedChunk;
   struct Pend {
     std::uint32_t i, k;
@@ -578,6 +595,13 @@ void TriStateIndex::batch_staged(const double* lon, const double* lat, std::size
     std::uint32_t i;
     FastBoundaryStore::Scan s;
   };
+  struct PendSucc {  // Succinct: cặp cạnh / lát cắt chỉ số phải kiểm (pend3), hoặc ô nhiều khe chờ bản ghi phụ (pend: dùng lại Pend)
+    std::uint32_t i;
+    SuccinctBoundaryStore::Scan s;
+  };
+  [[maybe_unused]] PendSucc pend3[kSucc ? kChunk : 1];
+  [[maybe_unused]] PendSucc pend4[kSucc ? kChunk : 1];
+  [[maybe_unused]] Pend pendm[kSucc ? kChunk : 1];
   static const CellBlockTable::Entry kEmpty{};
   CellId cells_buf[kChunk];
   CellBlockTable::Probe probes[kChunk];
@@ -590,19 +614,9 @@ void TriStateIndex::batch_staged(const double* lon, const double* lat, std::size
   const CoarseView coarse_view = coarse_.view();
   std::uint32_t sel_buf[kChunk];
   std::size_t coarse_skip = 0, coarse_backoff = kCoarseSkipMin;
-  double fix_lon[kChunk], fix_lat[kChunk];
   for (std::size_t base = 0; base < n; base += kChunk) {
     const std::size_t m = std::min(kChunk, n - base);
     if constexpr (kProf) stage_mark(prof, mark);
-    // §19: khúc có điểm ngoài miền (hiếm) chạy trên bản sao đã thay các điểm đó bằng (0, 0), rồi ghi đè đáp án của chúng bằng exact ở cuối khúc
-    const double* L = lon + base;
-    const double* A = lat + base;
-    const bool dirty = !chunk_valid(L, A, m);
-    if (__builtin_expect(dirty, 0)) {
-      sanitize_chunk(L, A, m, fix_lon, fix_lat);
-      L = fix_lon;
-      A = fix_lat;
-    }
     const CellId* cells = cells_buf;
     const std::uint32_t* sel = kIota.data();  // chỉ số trong khúc của điểm thứ j còn phải xử lý (cells[j], probes[j])
     std::size_t mu = m;                       // số điểm còn lại sau lưới thô
@@ -610,7 +624,7 @@ void TriStateIndex::batch_staged(const double* lon, const double* lat, std::size
       cells = pre + base;
     } else if (use_vec_encoder) {
       if (coarse_path && coarse_skip == 0) {
-        mu = enc_->encode_coarse(L, A, m, coarse_view, out + base, sel_buf, cells_buf);  // điểm đã giải quyết ghi thẳng vào out
+        mu = enc_->encode_coarse(lon + base, lat + base, m, coarse_view, out + base, sel_buf, cells_buf);  // điểm đã giải quyết ghi thẳng vào out
         sel = sel_buf;
         if (m == kChunk) {
           if (mu * 5 > m * 4) {  // giải quyết dưới 20%: bỏ lưới thô một quãng, lần sau bỏ lâu hơn
@@ -621,13 +635,13 @@ void TriStateIndex::batch_staged(const double* lon, const double* lat, std::size
           }
         }
       } else {
-        enc_->encode(L, A, m, cells_buf, stats);
+        enc_->encode(lon + base, lat + base, m, cells_buf, stats);
         if (coarse_skip != 0) --coarse_skip;
       }
     } else {
       for (std::size_t i = 0; i < m; ++i) {
         CellId c = 0;
-        if (!encode({L[i], A[i]}, res_, c)) c = 0;
+        if (!encode({lon[base + i], lat[base + i]}, res_, c)) c = 0;
         cells_buf[i] = c;
       }
     }
@@ -655,17 +669,18 @@ void TriStateIndex::batch_staged(const double* lon, const double* lat, std::size
         out[base + i] = in ? 1 : 0;
         const std::size_t kk = bnd ? k : 0;  // ô không biên: prefetch bản ghi 0 (luôn nằm trong cache)
         if constexpr (kFast) fast_.prefetch(kk);
+        else if constexpr (kSucc) succ_.prefetch(kk);
         else store_.prefetch(kk);
         pend[np] = {static_cast<std::uint32_t>(i), static_cast<std::uint32_t>(k)};
         np += bnd ? 1 : 0;
         if (__builtin_expect(c == 0 || (e->in_mask & CellBlockTable::kFallbackBit) != 0, 0)) {  // hiếm
-          const Point p{L[i], A[i]};
+          const Point p{lon[base + i], lat[base + i]};
           if (c == 0 || (!in && !bnd && fallback_.contains(c))) out[base + i] = pip_->contains(p) ? 1 : 0;
         }
       }
     } else {  // đường có thống kê QueryPath: giữ dạng rẽ nhánh cho dễ đọc (không dùng khi đo tốc độ)
       for (std::size_t i = 0; i < m; ++i) {
-        const Point p{L[i], A[i]};
+        const Point p{lon[base + i], lat[base + i]};
         QueryPath* path = &paths[base + i];
         const CellId c = cells[i];
         if (c == 0) {
@@ -688,6 +703,7 @@ void TriStateIndex::batch_staged(const double* lon, const double* lat, std::size
         if ((e->bnd_mask & bit) != 0) {
           const std::size_t k = e->rank_base + static_cast<std::size_t>(__builtin_popcountll(e->bnd_mask & (bit - 1)));
           if constexpr (kFast) fast_.prefetch(k);
+          else if constexpr (kSucc) succ_.prefetch(k);
           else store_.prefetch(k);
           pend[np++] = {static_cast<std::uint32_t>(i), static_cast<std::uint32_t>(k)};
           continue;
@@ -705,9 +721,54 @@ void TriStateIndex::batch_staged(const double* lon, const double* lat, std::size
 
     // C: đầu truy vấn ô biên. Kết quả 0/1 dùng trực tiếp; >= 2 là trường hợp hiếm.
     std::size_t n2 = 0;
+    [[maybe_unused]] std::size_t n3 = 0, n4 = 0, nm = 0;
+    if constexpr (kSucc) {
+      if (paths == nullptr) {
+        using St = SuccinctBoundaryStore::Step;
+        for (std::size_t j = 0; j < np; ++j) {  // C: bản ghi 32 byte → prefetch cặp cạnh hoặc bản ghi phụ
+          const std::size_t i = pend[j].i, k = pend[j].k;
+          SuccinctBoundaryStore::Scan sc{};
+          const St st = succ_.head(k, {lon[base + i], lat[base + i]}, &sc);
+          if (__builtin_expect(st == St::BoxViolation, 0)) {
+            out[base + i] = pip_->contains({lon[base + i], lat[base + i]}) ? 1 : 0;
+            continue;
+          }
+          const bool many = st == St::NeedMany;
+          succ_.prefetch_next(k, sc, many);
+          pend3[n3] = {static_cast<std::uint32_t>(i), sc};
+          n3 += many ? 0 : 1;
+          pendm[nm] = pend[j];
+          nm += many ? 1 : 0;
+        }
+        for (std::size_t j = 0; j < nm; ++j) {  // C2: bản ghi phụ (mặt nạ Stage 1, lưới con) → prefetch lát cắt chỉ số
+          const std::size_t i = pendm[j].i;
+          const Point p{lon[base + i], lat[base + i]};
+          SuccinctBoundaryStore::Scan sc{};
+          const St st = succ_.head_many(pendm[j].k, p, &sc);
+          const unsigned s = static_cast<unsigned>(st);
+          if (s < 2U) {
+            out[base + i] = static_cast<std::uint8_t>(s);
+          } else if (st == St::BoxViolation) {
+            out[base + i] = pip_->contains(p) ? 1 : 0;
+          } else {
+            succ_.prefetch_scan(sc);
+            pend4[n4++] = {static_cast<std::uint32_t>(i), sc};
+          }
+        }
+        for (std::size_t j = 0; j < n3; ++j) {  // D: cặp cạnh của ô ≤ 2 khe
+          const std::size_t i = pend3[j].i;
+          out[base + i] = succ_.pair(pend3[j].s, {lon[base + i], lat[base + i]}) ? 1 : 0;
+        }
+        for (std::size_t j = 0; j < n4; ++j) {  // D2: lát cắt chỉ số của ô nhiều khe
+          const std::size_t i = pend4[j].i;
+          out[base + i] = succ_.scan(pend4[j].s, {lon[base + i], lat[base + i]}) ? 1 : 0;
+        }
+        continue;
+      }
+    }
     for (std::size_t j = 0; j < np; ++j) {
       const std::size_t i = pend[j].i, k = pend[j].k;
-      const Point p{L[i], A[i]};
+      const Point p{lon[base + i], lat[base + i]};
       QueryPath* path = paths ? &paths[base + i] : nullptr;
       if constexpr (kFast) {
         FastBoundaryStore::Scan sc;
@@ -725,7 +786,7 @@ void TriStateIndex::batch_staged(const double* lon, const double* lat, std::size
           pend2[n2++] = {static_cast<std::uint32_t>(i), sc};
         }
       } else {
-        const auto res = store_.query(k, p, path);
+        const auto res = kSucc ? succ_.query(k, p, path) : store_.query(k, p, path);  // Succinct ở đây: chỉ đường có thống kê QueryPath
         const unsigned s = static_cast<unsigned>(res);
         out[base + i] = __builtin_expect(s < 2U, 1) ? static_cast<std::uint8_t>(s) : (pip_->contains(p) ? 1 : 0);
       }
@@ -736,7 +797,7 @@ void TriStateIndex::batch_staged(const double* lon, const double* lat, std::size
     if constexpr (kFast) {
       for (std::size_t j = 0; j < n2; ++j) {
         const std::size_t i = pend2[j].i;
-        out[base + i] = fast_.stage2_scan(pend2[j].s, {L[i], A[i]}) ? 1 : 0;
+        out[base + i] = fast_.stage2_scan(pend2[j].s, {lon[base + i], lat[base + i]}) ? 1 : 0;
       }
     }
     if constexpr (kProf) {
@@ -746,14 +807,6 @@ void TriStateIndex::batch_staged(const double* lon, const double* lat, std::size
       prof->ext += n2;
       for (std::size_t j = 0; j < n2; ++j) prof->ext_slots += pend2[j].s.n;
     }
-    if (__builtin_expect(dirty, 0)) {
-      for (std::size_t i = 0; i < m; ++i) {
-        const Point p{lon[base + i], lat[base + i]};
-        if (valid_lonlat(p.x, p.y)) continue;
-        out[base + i] = pip_->contains(p) ? 1 : 0;
-        if (paths != nullptr) paths[base + i] = QueryPath::Fallback;
-      }
-    }
   }
 }
 
@@ -761,9 +814,9 @@ void TriStateIndex::contains_batch_profiled(const double* lon, const double* lat
                                             const CellId* cells) const {
   if (layout_ != StoreLayout::Fast) throw std::logic_error("contains_batch_profiled: chỉ hỗ trợ layout Fast");
   switch (fast_.options().head) {
-    case HeadPath::Call: batch_staged<true, true, HeadPath::Call>(lon, lat, n, out, nullptr, true, nullptr, cells, &prof); break;
-    case HeadPath::Inline: batch_staged<true, true, HeadPath::Inline>(lon, lat, n, out, nullptr, true, nullptr, cells, &prof); break;
-    case HeadPath::Lean: batch_staged<true, true, HeadPath::Lean>(lon, lat, n, out, nullptr, true, nullptr, cells, &prof); break;
+    case HeadPath::Call: batch_staged<StoreLayout::Fast, true, HeadPath::Call>(lon, lat, n, out, nullptr, true, nullptr, cells, &prof); break;
+    case HeadPath::Inline: batch_staged<StoreLayout::Fast, true, HeadPath::Inline>(lon, lat, n, out, nullptr, true, nullptr, cells, &prof); break;
+    case HeadPath::Lean: batch_staged<StoreLayout::Fast, true, HeadPath::Lean>(lon, lat, n, out, nullptr, true, nullptr, cells, &prof); break;
   }
 }
 
@@ -785,7 +838,7 @@ bool TriStateIndex::contains_cell(Point p, CellId c, QueryPath* path) const {
   auto set_path = [&](QueryPath q) {
     if (path) *path = q;
   };
-  if (c == 0 || !valid_lonlat(p.x, p.y)) {  // mã hóa lỗi, hoặc điểm ngoài miền (§19): exact trên tọa độ gốc
+  if (c == 0 || !valid_lonlat(p.x, p.y)) {  // mã hóa lỗi / ngoài miền, hoặc cell id cho sẵn của điểm ngoài miền (§19): exact trên tọa độ gốc
     set_path(QueryPath::Fallback);
     return pip_->contains(p);
   }

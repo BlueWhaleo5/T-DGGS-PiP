@@ -18,6 +18,7 @@
 #include "pip/index/cell_hash.hpp"
 #include "pip/index/coarse_raster.hpp"
 #include "pip/index/fast_boundary_store.hpp"
+#include "pip/index/succinct_boundary_store.hpp"
 
 namespace pip {
 
@@ -37,9 +38,10 @@ struct BuildStats {
   std::size_t n_cell_infos = 0;      // số lần cellToBoundary (hộp ô) ở pha 1–2
 };
 
-// Bố cục kho ô biên: Compact = Pha 3 (nhỏ nhất, chỉ mục Rank/Select/CSR); Fast = Pha 4 (bản ghi 128 byte nhúng 2 cạnh,
-// ít trượt cache hơn, tốn bộ nhớ hơn). Cả hai cho KẾT QUẢ GIỐNG HỆT (đều bằng ground truth).
-enum class StoreLayout : std::uint8_t { Compact, Fast };
+// Bố cục kho ô biên: Compact = Pha 3 (bản ghi 64 byte + SoA cạnh, chỉ mục Rank/Select/CSR như bài báo); Fast = Pha 4 (bản ghi 128 byte
+// nhúng 2 cạnh, ít trượt cache hơn, tốn bộ nhớ hơn); Succinct = §21 (bản ghi 32 byte trỏ vào bảng cạnh dùng chung, mỗi cạnh lưu một lần).
+// Mọi bố cục cho KẾT QUẢ GIỐNG HỆT (đều bằng ground truth).
+enum class StoreLayout : std::uint8_t { Compact, Fast, Succinct };
 
 // Cách xử lý lô điểm: Simple = vòng lặp từng điểm có prefetch bảng khối trước 12 điểm (đúng như Pha 3);
 // Staged = pipeline nhiều tầng theo khúc 256 điểm (encode → prefetch bảng khối → tra bảng + prefetch bản ghi ô →
@@ -51,9 +53,10 @@ struct TriStateOptions {
   // đỉnh nới đều δ độ (vd. estimate_delta_deg(res)); chỉ còn để đối chứng.
   double delta_deg = -1.0;
   FloodMode flood = FloodMode::Blocks;  // §16.5: loang vùng Cin theo khối 49 ô (res >= 2); Cells = loang từng ô như §1–§15
-  StoreLayout layout = StoreLayout::Compact;
+  StoreLayout layout = StoreLayout::Succinct;  // §21: mặc định của mọi đường chính (PolygonJoin, module Python, benchmark chuẩn)
   BoundaryStore::Options store{};   // Compact: sơ đồ offset (Succinct/CSR) và đệm khe cạnh
   FastBoundaryStore::Options fast{};  // Fast: mức SIMD của kernel quét cạnh, bật/tắt Stage 1
+  SuccinctBoundaryStore::Options succinct{};  // Succinct: lưới con, Stage 1
   BatchMode batch = BatchMode::Staged;
   bool coarse = true;               // §17: dựng lưới thô (Tri-State phân cấp); truy vấn lô giải quyết sớm điểm ở ô thô chắc chắn trong / ngoài
   EncoderBackend encoder_backend = EncoderBackend::Auto;     // backend của encoder vector hóa (Auto = rộng nhất khả dụng)
@@ -67,6 +70,7 @@ struct TriStateMemory {
   std::size_t fallback = 0;  // tập ô Fallback (hiếm)
   BoundaryStore::Memory store;   // Compact: chi tiết đầy đủ; Fast: recs = bản ghi 128 byte, edges = SoA cạnh
   FastBoundaryStore::Memory fast;  // chỉ có ý nghĩa với layout Fast
+  SuccinctBoundaryStore::Memory succinct;  // chỉ có ý nghĩa với layout Succinct (store.recs = bản ghi, store.edges = phần còn lại)
   std::size_t coarse = 0;    // lưới thô (§17)
   std::size_t total() const { return blocks + fallback + store.total() + coarse; }
 };
@@ -98,7 +102,9 @@ class TriStateIndex {
   void contains_batch_mt(const double* lon_deg, const double* lat_deg, std::size_t n, std::uint8_t* out, unsigned threads = 0,
                          std::size_t chunk = kParallelChunk) const;
 
-  // Như contains_batch nhưng nhận sẵn cell id của từng điểm (đo riêng phần chỉ mục, không tính encoder).
+  // Như contains_batch nhưng nhận sẵn cell id của từng điểm (đo riêng phần chỉ mục, không tính encoder). cells[i] phải là ô của điểm i (như
+  // encoder của engine cho) hoặc 0 (→ exact toàn đa giác); điểm ngoài miền lon [-180, 180] × lat [-90, 90] phải có ô 0 — encoder của engine tự
+  // trả 0 cho chúng, còn latLngToCell của libh3 thì quấn kinh độ (§19).
   void contains_batch_cells(const double* lon_deg, const double* lat_deg, const CellId* cells, std::size_t n,
                             std::uint8_t* out, QueryPath* paths = nullptr) const;
 
@@ -146,12 +152,17 @@ class TriStateIndex {
   CellId block_key(CellId c) const { return codec_.key(c); }
 
   StoreLayout layout() const { return layout_; }
-  // store(): chỉ hợp lệ khi layout() == Compact; fast_store(): chỉ hợp lệ khi layout() == Fast.
+  // store() / fast_store() / succinct_store(): chỉ hợp lệ khi layout() là Compact / Fast / Succinct.
   const BoundaryStore& store() const { return store_; }
   const FastBoundaryStore& fast_store() const { return fast_; }
-  std::size_t boundary_count() const { return layout_ == StoreLayout::Fast ? fast_.size() : store_.size(); }
+  const SuccinctBoundaryStore& succinct_store() const { return succ_; }
+  std::size_t boundary_count() const {
+    return layout_ == StoreLayout::Fast ? fast_.size() : (layout_ == StoreLayout::Succinct ? succ_.size() : store_.size());
+  }
   bool boundary_center_in(std::size_t k) const {
-    return layout_ == StoreLayout::Fast ? fast_.rec(k).center_in != 0 : store_.rec(k).center_in != 0;
+    if (layout_ == StoreLayout::Fast) return fast_.rec(k).center_in != 0;
+    if (layout_ == StoreLayout::Succinct) return succ_.center_in(k);
+    return store_.rec(k).center_in != 0;
   }
   const H3VecEncoder& encoder() const { return *enc_; }
   const TriStateOptions& options() const { return opts_; }
@@ -178,9 +189,10 @@ class TriStateIndex {
   }
   // Rỗng nếu dựng không có retain_reference.
   const std::vector<BoundaryCell>& boundary_cells() const { return reference_; }
-  // Dựng lại kho Compact / Fast với tùy chọn khác từ bản tham chiếu (yêu cầu retain_reference).
+  // Dựng lại kho Compact / Fast / Succinct với tùy chọn khác từ bản tham chiếu (yêu cầu retain_reference).
   void reflatten(const BoundaryStore::Options& opt);
   void reflatten(const FastBoundaryStore::Options& opt);
+  void reflatten(const SuccinctBoundaryStore::Options& opt);
 
   const BuildStats& stats() const { return stats_; }
   const AcceleratedPip& exact() const { return *pip_; }
@@ -200,6 +212,7 @@ class TriStateIndex {
   bool coarse_on_ = false;
   BoundaryStore store_;
   FastBoundaryStore fast_;
+  SuccinctBoundaryStore succ_;
   std::vector<BoundaryCell> reference_;
   BuildStats stats_;
   TriStateOptions opts_;
@@ -207,8 +220,8 @@ class TriStateIndex {
   int res_ = 0;
 
   // pre != nullptr: dùng cell id có sẵn thay vì encode. kProf: cộng dồn thời gian từng tầng vào *prof (chỉ khi paths == nullptr).
-  // kHead: đường của tầng C (HeadPath, §12.4; Lean chỉ khi kFast và paths == nullptr).
-  template <bool kFast, bool kProf = false, HeadPath kHead = HeadPath::Inline>
+  // kHead: đường của tầng C (HeadPath, §12.4; Lean chỉ khi layout Fast và paths == nullptr).
+  template <StoreLayout kLayout, bool kProf = false, HeadPath kHead = HeadPath::Inline>
   void batch_staged(const double* lon, const double* lat, std::size_t n, std::uint8_t* out, QueryPath* paths,
                     bool use_vec_encoder, EncodeStats* stats, const CellId* pre, StageProfile* prof = nullptr) const;
   void batch_simple(const double* lon, const double* lat, std::size_t n, std::uint8_t* out, QueryPath* paths,
@@ -216,7 +229,9 @@ class TriStateIndex {
   void dispatch_batch(const double* lon, const double* lat, std::size_t n, std::uint8_t* out, QueryPath* paths,
                       bool use_vec_encoder, EncodeStats* stats, const CellId* pre) const;
   BoundaryStore::Result query_boundary(std::size_t k, Point p, QueryPath* path) const {
-    return layout_ == StoreLayout::Fast ? fast_.query(k, p, path) : store_.query(k, p, path);
+    if (layout_ == StoreLayout::Fast) return fast_.query(k, p, path);
+    if (layout_ == StoreLayout::Succinct) return succ_.query(k, p, path);
+    return store_.query(k, p, path);
   }
 };
 

@@ -45,7 +45,7 @@ THEMES = {
 
 # thực thể -> (nhãn, slot). Màu đi theo thực thể, không theo thứ hạng: lọc bớt chuỗi không đổi màu của chuỗi còn lại.
 ENTITIES = {
-    "tristate": ("Tri-State (exact, Fast)", 0),
+    "tristate": ("Tri-State (exact)", 0),
     "juhasz": ("Juhász (tâm ô + hash-join)", 1),
     "geos": ("GEOS (prepared)", 2),
     "rtree": ("R-tree cạnh + ray casting", 3),
@@ -55,7 +55,7 @@ ENTITIES = {
 }
 WORKLOAD_LABEL = {"uniform": "điểm đều trong hộp bao", "cluster": "cụm Gaussian (vắt ngang biên)", "boundary": "điểm bám biên (1e-3…1e-9°)"}
 ABLATION_LABEL = {
-    "tristate": "Đầy đủ (Fast, Stage 1 tự động, AVX2, encoder vector)",
+    "tristate": "Đầy đủ (bố cục mặc định, Stage 1 tự động, AVX2, encoder vector)",
     "tristate_s1_on": "Stage 1 luôn bật",
     "tristate_s1_off": "Tắt Stage 1",
     "tristate_simd_scalar": "Stage 2 vô hướng (không SIMD)",

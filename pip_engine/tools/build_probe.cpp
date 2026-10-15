@@ -80,7 +80,7 @@ int main(int argc, char** argv) {
   std::printf("%-10s %3s %8s | %7s %7s %7s %7s %7s %7s %7s | %9s %8s %8s %9s  GHz\n", "polygon", "res", "build", "init", "raster", "bcells",
               "flood", "blocks", "flat", "coarse", "samples", "infos", "bound", "interior");
   TriStateOptions opt;
-  opt.layout = StoreLayout::Fast;
+  opt.layout = StoreLayout::Succinct;  // bố cục đường chính (§21)
   opt.coarse = !no_coarse;
   opt.build_threads = threads;
   opt.flood = flood_cells ? FloodMode::Cells : FloodMode::Blocks;

@@ -17,10 +17,13 @@ namespace pip {
 //   - vĩ độ: tham số theo độ dài cung, φ'' = −sin²α·tan φ nên |φ''| ≤ tan|φ|max, và cung lệch khỏi đoạn nối hai đầu mút tối đa
 //     tan|φ|max · θ² / 8, với θ ≤ |Δφ| + cos(φmin)·|Δλ| (đường đi dọc kinh tuyến rồi vĩ tuyến không ngắn hơn cung). Chỉ cần một cos và
 //     một tan mỗi ô; xem cell_box_deg trong src/delta_bound.cpp.
-// Hộp được nới kCellBoxMarginDeg cho sai số làm tròn của cellToBoundary / latLngToCell (tests/test_delta_bound.cpp: trên hàng triệu
-// điểm ở res 0..15, kể cả sát biên mặt icosahedron, quanh ngũ giác và dải 80–89°, không điểm nào nằm ngoài hộp kể cả khi chưa nới).
+// Độ nới (§19.6): kCellBoxMarginDeg tuyệt đối cho sai số làm tròn double của cellToBoundary / latLngToCell (cỡ 1e-13°), cộng
+// kCellBoxMarginRel × cạnh lớn của hộp cho chỗ duy nhất libh3 xấp xỉ có chủ ý: ở res lớp III, điểm cạnh ô cắt cạnh mặt bị bỏ (không thành đỉnh)
+// khi cách đỉnh ô dưới FLT_EPSILON ≈ 1.2e-7 đơn vị lưới nền (_v2dAlmostEquals; ô rộng ≈ 3.5 đơn vị), nên biên thật có thể lệch khỏi chuỗi
+// cung tới ~4e-8 lần bề rộng ô. Kiểm: tests/test_delta_bound.cpp (mọi ô ở res 0..2, và res 0..5 với PIP_EXHAUSTIVE).
 // Thay cho δ(res) thực nghiệm của §1–§18 (cùng một độ nới cho mọi ô, ước lượng bằng lấy mẫu 20 000 ô × hệ số 2).
 inline constexpr double kCellBoxMarginDeg = 1e-9;
+inline constexpr double kCellBoxMarginRel = 1e-6;
 
 // Ghi hộp (đã nới kCellBoxMarginDeg) của ô c vào out. Trả false nếu ô không có hộp phẳng hợp lệ: cellToBoundary lỗi, ô cắt antimeridian
 // (khoảng kinh độ > 180°) hoặc cạnh ô có thể chạm quá 89° vĩ độ — các ô này đi đường Fallback (exact toàn đa giác).

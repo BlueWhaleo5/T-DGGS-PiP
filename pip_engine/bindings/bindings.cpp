@@ -99,7 +99,8 @@ class PolygonIndex {
     if (polygons.empty()) throw py::value_error("cần ít nhất một đa giác");
     if (!names.empty() && names.size() != polygons.size()) throw py::value_error("names phải có cùng số phần tử với polygons");
     PolygonJoin::Options opt;
-    opt.layout = parse_enum<StoreLayout>(layout, {{"fast", StoreLayout::Fast}, {"compact", StoreLayout::Compact}}, "layout");
+    opt.layout = parse_enum<StoreLayout>(layout, {{"fast", StoreLayout::Fast}, {"compact", StoreLayout::Compact}, {"succinct", StoreLayout::Succinct}},
+                                         "layout");
     opt.stage1 = parse_enum<Stage1Mode>(stage1, {{"auto", Stage1Mode::Auto}, {"on", Stage1Mode::On}, {"off", Stage1Mode::Off}}, "stage1");
     opt.simd = parse_enum<s2::SimdLevel>(simd,
                                          {{"auto", s2::SimdLevel::Auto},
@@ -241,7 +242,7 @@ PYBIND11_MODULE(_core, m) {
   m.doc() = "pip_engine: join điểm-trong-đa-giác chính xác trên chỉ mục Tri-State H3 (C++20, AVX2/AVX-512)";
 
   py::class_<PolygonIndex>(m, "PolygonIndex")
-      .def_static("build", &PolygonIndex::build, py::arg("polygons"), py::arg("res"), py::kw_only(), py::arg("layout") = "fast",
+      .def_static("build", &PolygonIndex::build, py::arg("polygons"), py::arg("res"), py::kw_only(), py::arg("layout") = "succinct",
                   py::arg("stage1") = "auto", py::arg("simd") = "auto", py::arg("chunk") = std::size_t{1} << 13,
                   py::arg("stats_sample_every") = 32U, py::arg("grid_deg") = 1.0, py::arg("build_threads") = 0U,
                   py::arg("query_threads") = 1U, py::arg("names") = std::vector<std::string>{},

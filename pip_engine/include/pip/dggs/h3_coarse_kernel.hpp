@@ -110,7 +110,10 @@ void coarse_kernel(const CoarseParams& P, const CoarseView* cv, const double* lo
   for (std::size_t i = 0; i < n; i += L) {
     const Vec lat = VF::load_rad(lat_deg + i);
     const Vec lng = VF::load_rad(lon_deg + i);
-    const auto in_domain = VF::mand(VF::le(VF::abs(lat), VF::set1(8.0f)), VF::le(VF::abs(lng), VF::set1(8.0f)));  // NaN -> sai
+    // §19: chỉ điểm chắc chắn trong miền lon [-180, 180] × lat [-90, 90] mới đi lưới thô (NaN -> sai). load_rad sai ≤ 1.6·2^-24 rad, nên ngưỡng
+    // chặt hơn π/2, π một khoảng 1e-5 rad loại mọi điểm ngoài miền; điểm hợp lệ trong dải 1e-5 rad sát ±90° / ±180° chỉ chuyển sang lượt double
+    // (ở đó encoder trả ô 0 cho điểm ngoài miền). Cùng số lệnh như phép kiểm |góc| <= 8 trước đây.
+    const auto in_domain = VF::mand(VF::le(VF::abs(lat), VF::set1(1.5707863f)), VF::le(VF::abs(lng), VF::set1(3.1415827f)));
 
     Vec slat, clat, slng, clng;
     sincos_f<VF>(lat, slat, clat);

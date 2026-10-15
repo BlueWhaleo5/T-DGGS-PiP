@@ -53,6 +53,8 @@ PolygonJoin::PolygonJoin(std::vector<Polygon> polygons, int res, const Options& 
   to.fast.stage1 = opt_.stage1;
   to.store.simd = opt_.simd;
   to.store.stage1 = opt_.stage1 != Stage1Mode::Off;
+  to.succinct.simd = opt_.simd;
+  to.succinct.stage1 = opt_.stage1 != Stage1Mode::Off;
 
   // Các đa giác độc lập: dựng song song bằng hàng đợi chỉ số nguyên tử (bộ dựng không có trạng thái toàn cục khả biến).
   idx_.resize(polys_.size());

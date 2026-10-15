@@ -112,8 +112,8 @@ struct EncodeStats {
 };
 
 // Bộ mã hóa (lon, lat) độ -> H3 cell id ở một độ phân giải cố định, trả về KẾT QUẢ GIỐNG HỆT
-// latLngToCell của libh3 (điểm gần biên ô / biên mặt / tâm mặt được giao cho libh3; xem
-// h3_encoder_kernel.hpp). Phần lượng giác (sin/cos/acos/atan2/tan) của libh3 được thay bằng
+// latLngToCell của libh3 trên miền lon [-180, 180] × lat [-90, 90] (điểm gần biên ô / biên mặt / tâm mặt được giao cho libh3; xem
+// h3_encoder_kernel.hpp). Ngoài miền (kể cả NaN / Inf) trả 0, còn latLngToCell quấn kinh độ (§19). Phần lượng giác (sin/cos/acos/atan2/tan) của libh3 được thay bằng
 // Cody-Waite + đa thức Chebyshev vector hóa; phần ghép chữ số số nguyên dùng lại _faceIjkToH3.
 class H3VecEncoder {
  public:
@@ -127,7 +127,7 @@ class H3VecEncoder {
   static bool avx2_available();                        // đã biên dịch kernel AVX2 và CPU hỗ trợ avx2+fma
   static bool avx512_available();                      // đã biên dịch kernel AVX-512 và CPU hỗ trợ avx512f/dq/bw/vl
 
-  // out[i] = 0 nếu đầu vào không hợp lệ (NaN/Inf) giống latLngToCell trả lỗi.
+  // out[i] = 0 nếu điểm nằm ngoài lon [-180, 180] × lat [-90, 90] hoặc là NaN / Inf (§19).
   void encode(const double* lon_deg, const double* lat_deg, std::size_t n, CellId* out,
               EncodeStats* stats = nullptr) const;
   void encode(const Point* pts, std::size_t n, CellId* out, EncodeStats* stats = nullptr) const;
