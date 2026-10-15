@@ -117,6 +117,21 @@ TEST(Encoder, DegToRadConstantMatchesEngineConvention) {
   EXPECT_EQ(enc::kDeg2Rad, 3.14159265358979323846 / 180.0);
 }
 
+// §16.4: kernel tìm mặt gần nhất trên 10 cặp đối cực; phải đúng là một phân hoạch 0..19 thành (f, kAntipode[f]) với tâm đối nhau.
+TEST(Encoder, FaceCentersAreAntipodalPairs) {
+  bool seen[20] = {};
+  for (int f = 0; f < 10; ++f) {
+    const int g = enc::kAntipode[f];
+    ASSERT_GE(g, 10);
+    ASSERT_LT(g, 20);
+    EXPECT_FALSE(seen[f]);
+    EXPECT_FALSE(seen[g]);
+    seen[f] = seen[g] = true;
+    for (int k = 0; k < 3; ++k) EXPECT_NEAR(h3tab::kTab[0][k][f], -h3tab::kTab[0][k][g], 1e-12) << "face " << f << " vs " << g;
+  }
+  for (bool b : seen) EXPECT_TRUE(b);
+}
+
 TEST(SinCos, AccuracyAndBackendsAgree) {
   std::mt19937_64 rng(99);
   std::uniform_real_distribution<double> u(-enc::kAngleLimit, enc::kAngleLimit);

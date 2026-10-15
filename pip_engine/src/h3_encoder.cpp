@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "pip/core/simd_scalar.hpp"
+#include "pip/dggs/h3_coarse_kernel.hpp"
 #include "pip/dggs/h3_digits_kernel.hpp"
 #include "pip/dggs/h3_encoder_internal.hpp"
 #include "pip/dggs/h3_encoder_kernel.hpp"
@@ -85,7 +86,7 @@ const BaseLut& base_lut() {
 
 // Xoay mọi chữ số của h `steps` bước ngược chiều kim đồng hồ (0..5), tra bảng theo cụm 9 bit. Các cụm thấp (cấp > res) chỉ
 // chứa chữ số 7 — bất biến qua phép xoay — nên được giữ nguyên, không tra bảng.
-static inline std::uint64_t rotate_digits(std::uint64_t h, const RotLut& rl, int first_chunk, int steps) {
+[[gnu::always_inline]] static inline std::uint64_t rotate_digits(std::uint64_t h, const RotLut& rl, int first_chunk, int steps) {
   constexpr std::uint64_t kDigits = (std::uint64_t{1} << 45) - 1;
   const std::uint16_t* lut = rl.t[steps];
   std::uint64_t out = h & (~kDigits | ((std::uint64_t{1} << (9 * first_chunk)) - 1));
@@ -115,7 +116,9 @@ FinishCtx::FinishCtx(int res_in) : res(res_in) {
   H3_SET_RESOLUTION(header, res);
 }
 
-std::uint64_t finish_cell(const FinishCtx& ctx, int face, int a0, int b0, std::uint32_t lo, std::uint32_t hi) {
+// §16.4: bản ép inline dùng trong vòng của H3VecEncoder::encode (gcc không tự inline: một lệnh call + nạp lại ctx cho mỗi điểm);
+// finish_cell bên dưới giữ nguyên chữ ký cho test / công cụ đo.
+[[gnu::always_inline]] inline std::uint64_t finish_cell_inl(const FinishCtx& ctx, int face, int a0, int b0, std::uint32_t lo, std::uint32_t hi) {
   const int m = std::min({a0, b0, 0});
   const int i = a0 - m, j = b0 - m, k = -m;  // chuẩn hóa ijk: trừ min
   if (i > MAX_FACE_COORD || j > MAX_FACE_COORD || k > MAX_FACE_COORD) return 0;
@@ -143,6 +146,10 @@ std::uint64_t finish_cell(const FinishCtx& ctx, int face, int a0, int b0, std::u
     h = rotate_digits(h, rl, ctx.first_chunk, num_rots % 6);
   }
   return h;
+}
+
+std::uint64_t finish_cell(const FinishCtx& ctx, int face, int a0, int b0, std::uint32_t lo, std::uint32_t hi) {
+  return finish_cell_inl(ctx, face, a0, b0, lo, hi);
 }
 
 std::uint64_t finish_cell(int face, int a0, int b0, std::uint32_t lo, std::uint32_t hi, int res) {
@@ -252,6 +259,16 @@ bool sincos_avx512(const double* x, double* s, double* c, std::size_t n) {
 #endif
 }
 
+std::uint64_t cell_from_face_ij(int res, int face, int I, int J) {
+  FaceIJK f;
+  f.face = face;
+  const int mn = std::min({I, J, 0});
+  f.coord.i = I - mn;
+  f.coord.j = J - mn;
+  f.coord.k = -mn;
+  return _faceIjkToH3(&f, res);
+}
+
 bool digits_backend(EncoderBackend backend, int res, const std::int32_t* a, const std::int32_t* b, std::size_t n,
                 std::uint32_t* dlo, std::uint32_t* dhi, std::int32_t* a0, std::int32_t* b0) {
   switch (backend) {
@@ -337,9 +354,25 @@ bool H3VecEncoder::avx512_available() {
 #endif
 }
 
-H3VecEncoder::H3VecEncoder(int res, EncoderBackend backend, DigitAssembly digits)
-    : res_(res), backend_(backend), digits_(digits) {
+bool cell_face_ij(CellId c, int& face, std::int32_t& I, std::int32_t& J) {
+  if (!isValidCell(c)) return false;
+  FaceIJK f;
+  if (_h3ToFaceIjk(c, &f) != E_SUCCESS) return false;
+  face = f.face;
+  I = f.coord.i - f.coord.k;
+  J = f.coord.j - f.coord.k;
+  return true;
+}
+
+namespace {
+int checked_res(int res) {  // kiểm TRƯỚC khi khởi tạo hằng số theo res (tra bảng theo res)
   if (res < 0 || res > 15) throw std::invalid_argument("H3 resolution phải trong [0,15]");
+  return res;
+}
+}  // namespace
+
+H3VecEncoder::H3VecEncoder(int res, EncoderBackend backend, DigitAssembly digits)
+    : res_(checked_res(res)), backend_(backend), digits_(digits), kp_(enc::make_kernel_params(res)), cp_(enc::make_coarse_params(res)), fin_(res) {
   if (backend_ == EncoderBackend::Auto)
     backend_ = avx512_available() ? EncoderBackend::Avx512 : (avx2_available() ? EncoderBackend::Avx2 : EncoderBackend::Scalar);
   switch (backend_) {
@@ -380,12 +413,18 @@ H3VecEncoder::H3VecEncoder(int res, EncoderBackend backend, DigitAssembly digits
 #endif
     case EncoderBackend::Auto: break;  // đã giải quyết ở trên
   }
+#if defined(PIP_HAVE_AVX2_KERNEL)
+  if (avx2_available()) {  // lưới thô độc lập với backend của encoder chính xác
+    coarse_fn_ = &enc::coarse_raw_avx2;
+    coarse_fused_fn_ = &enc::coarse_fused_avx2;
+  }
+#endif
 }
 
 void H3VecEncoder::run_kernel(const double* lon, const double* lat, std::size_t n, std::int32_t* face,
                               std::int32_t* I, std::int32_t* J, std::uint8_t* flags, double* dx, double* dy,
                               double* de) const {
-  const enc::KernelParams P = enc::make_kernel_params(res_);
+  const enc::KernelParams& P = kp_;
   const std::size_t lanes = lanes_;
   const std::size_t full = n / lanes * lanes;
   if (full > 0) front_(P, lon, lat, full, face, I, J, flags, dx, dy, de);
@@ -411,6 +450,57 @@ void H3VecEncoder::front_end(const double* lon, const double* lat, std::size_t n
   run_kernel(lon, lat, n, face, I, J, flags, nullptr, nullptr, nullptr);
 }
 
+void H3VecEncoder::run_coarse(const double* lon, const double* lat, std::size_t n, std::int32_t* face, std::int32_t* Ib, std::int32_t* Jb,
+                               std::uint8_t* ok) const {
+  constexpr std::size_t kLanes = 8;
+  const std::size_t full = n / kLanes * kLanes;
+  if (full > 0) coarse_fn_(cp_, nullptr, lon, lat, full, enc::CoarseOut{face, Ib, Jb, ok, nullptr, nullptr});
+  if (full < n) {  // phần dư: đệm bằng điểm cuối để đủ một vector
+    alignas(64) double lo[kLanes], la[kLanes];
+    alignas(64) std::int32_t f[kLanes], ib[kLanes], jb[kLanes];
+    alignas(64) std::uint8_t o[kLanes];
+    const std::size_t rem = n - full;
+    for (std::size_t k = 0; k < kLanes; ++k) {
+      lo[k] = lon[full + std::min(k, rem - 1)];
+      la[k] = lat[full + std::min(k, rem - 1)];
+    }
+    coarse_fn_(cp_, nullptr, lo, la, kLanes, enc::CoarseOut{f, ib, jb, o, nullptr, nullptr});
+    for (std::size_t k = 0; k < rem; ++k) {
+      face[full + k] = f[k];
+      Ib[full + k] = ib[k];
+      Jb[full + k] = jb[k];
+      ok[full + k] = o[k];
+    }
+  }
+}
+
+void H3VecEncoder::run_coarse_fused(const double* lon, const double* lat, std::size_t n, const CoarseView& cv, std::uint8_t* res,
+                                    std::uint8_t* unres) const {
+  constexpr std::size_t kLanes = 8;
+  const std::size_t full = n / kLanes * kLanes;
+  if (full > 0) coarse_fused_fn_(cp_, &cv, lon, lat, full, enc::CoarseOut{nullptr, nullptr, nullptr, nullptr, res, unres});
+  if (full < n) {  // phần dư: đệm bằng điểm cuối; chỉ các lane thật được giữ lại (mặt nạ cắt về rem bit)
+    alignas(64) double lo[kLanes], la[kLanes];
+    alignas(64) std::uint8_t r[kLanes];
+    std::uint8_t u = 0;
+    const std::size_t rem = n - full;
+    for (std::size_t k = 0; k < kLanes; ++k) {
+      lo[k] = lon[full + std::min(k, rem - 1)];
+      la[k] = lat[full + std::min(k, rem - 1)];
+    }
+    coarse_fused_fn_(cp_, &cv, lo, la, kLanes, enc::CoarseOut{nullptr, nullptr, nullptr, nullptr, r, &u});
+    for (std::size_t k = 0; k < rem; ++k) res[full + k] = r[k];
+    unres[full / kLanes] = static_cast<std::uint8_t>(u & ((1U << rem) - 1U));
+  }
+}
+
+void H3VecEncoder::set_coarse_seam_units(double units) { cp_ = enc::make_coarse_params(res_, units); }
+
+void H3VecEncoder::front_end_coarse(const double* lon, const double* lat, std::size_t n, std::int32_t* face, std::int32_t* Ib, std::int32_t* Jb,
+                                    std::uint8_t* ok) const {
+  run_coarse(lon, lat, n, face, Ib, Jb, ok);
+}
+
 void H3VecEncoder::probe(const double* lon, const double* lat, std::size_t n, Probe* out) const {
   std::vector<std::int32_t> f(n), i(n), j(n);
   std::vector<std::uint8_t> fl(n);
@@ -428,60 +518,104 @@ CellId libh3_encode(double lon_deg, double lat_deg, int res) {
 }
 }  // namespace
 
-void H3VecEncoder::encode(const double* lon, const double* lat, std::size_t n, CellId* out,
-                          EncodeStats* stats) const {
+template <bool kSrc>
+void H3VecEncoder::finish_run(const std::int32_t* face, std::int32_t* I, std::int32_t* J, const std::uint8_t* flags,
+                              const std::uint32_t* src, std::size_t m, const double* lon, const double* lat, CellId* out,
+                              EncodeStats* stats, EncodeStats& st) const {
   constexpr std::size_t kBlock = 512;
   constexpr std::size_t kPad = 16;  // bội chung của số lane số nguyên (1, 8, 16)
-  alignas(64) std::int32_t face[kBlock], I[kBlock + kPad], J[kBlock + kPad], a0[kBlock + kPad], b0[kBlock + kPad];
+  alignas(64) std::int32_t a0[kBlock + kPad], b0[kBlock + kPad];
   alignas(64) std::uint32_t dlo[kBlock + kPad], dhi[kBlock + kPad];
-  std::uint8_t flags[kBlock];
   const bool vec_digits = digits_ == DigitAssembly::Vector;
-  const enc::FinishCtx fin(res_);
-  EncodeStats st;
-  for (std::size_t base = 0; base < n; base += kBlock) {
-    const std::size_t m = std::min(kBlock, n - base);
-    run_kernel(lon + base, lat + base, m, face, I, J, flags, nullptr, nullptr, nullptr);
-    if (vec_digits) {  // vòng chữ số cho cả lô cùng lúc; lô đệm 0 tới bội của kPad
-      const std::size_t mp = (m + kPad - 1) / kPad * kPad;
-      for (std::size_t k = m; k < mp; ++k) I[k] = J[k] = 0;
-      digits_fn_(res_, I, J, mp, dlo, dhi, a0, b0);
-    }
-    for (std::size_t k = 0; k < m; ++k) {
-      const std::uint8_t fl = flags[k];
+  const enc::FinishCtx& fin = fin_;
+  if (vec_digits) {  // vòng chữ số cho cả lô cùng lúc; lô đệm 0 tới bội của kPad
+    const std::size_t mp = (m + kPad - 1) / kPad * kPad;
+    for (std::size_t k = m; k < mp; ++k) I[k] = J[k] = 0;
+    digits_fn_(res_, I, J, mp, dlo, dhi, a0, b0);
+  }
+  for (std::size_t k = 0; k < m; ++k) {
+    const std::uint8_t fl = flags[k];
+    if (stats != nullptr) {  // §16.4: không đếm khi không ai đọc (đường truy vấn thường không truyền stats)
       st.fb_domain += (fl & enc::kFlagDomain) != 0;
       st.fb_face_tie += (fl & enc::kFlagFaceTie) != 0;
       st.fb_hex_boundary += (fl & enc::kFlagHexBoundary) != 0;
       st.near_center += (fl & enc::kFlagNearCenter) != 0;
-      if ((fl & enc::kFlagFallbackMask) == 0) {
-        H3Index h = 0;
-        if (vec_digits) {
-          if (std::abs(I[k]) < enc::kMaxDigitCoord && std::abs(J[k]) < enc::kMaxDigitCoord)
-            h = enc::finish_cell(fin, face[k], a0[k], b0[k], dlo[k], dhi[k]);
-        } else if (digits_ == DigitAssembly::Fast) {
-          const int mn = std::min({I[k], J[k], 0});  // chuẩn hóa ijk: min(i,j,k) = 0
-          h = enc::fast_face_ijk_to_h3(face[k], I[k] - mn, J[k] - mn, -mn, res_);
-        }
-        if (h == 0) {
-          FaceIJK f;
-          f.face = face[k];
-          const int mn = std::min({I[k], J[k], 0});
-          f.coord.i = I[k] - mn;
-          f.coord.j = J[k] - mn;
-          f.coord.k = -mn;
-          h = _faceIjkToH3(&f, res_);
-        }
-        if (h != 0) {
-          out[base + k] = h;
-          continue;
-        }
-        ++st.fb_backend;
-      }
-      ++st.fb_total;
-      out[base + k] = libh3_encode(lon[base + k], lat[base + k], res_);
     }
+    if ((fl & enc::kFlagFallbackMask) == 0) {
+      H3Index h = 0;
+      if (vec_digits) {
+        if (std::abs(I[k]) < enc::kMaxDigitCoord && std::abs(J[k]) < enc::kMaxDigitCoord)
+          h = enc::finish_cell_inl(fin, face[k], a0[k], b0[k], dlo[k], dhi[k]);
+      } else if (digits_ == DigitAssembly::Fast) {
+        const int mn = std::min({I[k], J[k], 0});  // chuẩn hóa ijk: min(i,j,k) = 0
+        h = enc::fast_face_ijk_to_h3(face[k], I[k] - mn, J[k] - mn, -mn, res_);
+      }
+      if (h == 0) {
+        FaceIJK f;
+        f.face = face[k];
+        const int mn = std::min({I[k], J[k], 0});
+        f.coord.i = I[k] - mn;
+        f.coord.j = J[k] - mn;
+        f.coord.k = -mn;
+        h = _faceIjkToH3(&f, res_);
+      }
+      if (h != 0) {
+        out[k] = h;
+        continue;
+      }
+      ++st.fb_backend;
+    }
+    ++st.fb_total;
+    const std::size_t p = kSrc ? src[k] : k;
+    out[k] = libh3_encode(lon[p], lat[p], res_);
+  }
+}
+
+void H3VecEncoder::encode(const double* lon, const double* lat, std::size_t n, CellId* out,
+                          EncodeStats* stats) const {
+  constexpr std::size_t kBlock = 512;
+  constexpr std::size_t kPad = 16;
+  alignas(64) std::int32_t face[kBlock], I[kBlock + kPad], J[kBlock + kPad];
+  std::uint8_t flags[kBlock];
+  EncodeStats st;
+  for (std::size_t base = 0; base < n; base += kBlock) {
+    const std::size_t m = std::min(kBlock, n - base);
+    run_kernel(lon + base, lat + base, m, face, I, J, flags, nullptr, nullptr, nullptr);
+    finish_run<false>(face, I, J, flags, nullptr, m, lon + base, lat + base, out + base, stats, st);
   }
   st.n = n;
   if (stats) stats->merge(st);
+}
+
+std::size_t H3VecEncoder::encode_coarse(const double* lon, const double* lat, std::size_t n, const CoarseView& cv,
+                                        std::uint8_t* resolved, std::uint32_t* sel, CellId* cells) const {
+  constexpr std::size_t kBlock = 512;
+  constexpr std::size_t kPad = 16;
+  alignas(64) std::uint8_t unres[kBlock / 8];
+  alignas(64) double clon[kBlock], clat[kBlock];  // tọa độ các điểm chưa giải quyết, nén liền nhau
+  alignas(64) std::int32_t face[kBlock], I[kBlock + kPad], J[kBlock + kPad];
+  std::uint8_t flags[kBlock];
+  EncodeStats st;
+  std::size_t total = 0;
+  for (std::size_t base = 0; base < n; base += kBlock) {
+    const std::size_t m = std::min(kBlock, n - base);
+    // pass 1: float32 + tra lưới thô cho mọi điểm; resolved[base + k] đã có kết quả của điểm đã giải quyết, unres là mặt nạ điểm chưa giải quyết
+    run_coarse_fused(lon + base, lat + base, m, cv, resolved + base, unres);
+    std::size_t nu = 0;
+    for (std::size_t g = 0; g < (m + 7) / 8; ++g)
+      for (unsigned mk = unres[g]; mk != 0; mk &= mk - 1) {
+        const std::size_t k = base + g * 8 + static_cast<unsigned>(__builtin_ctz(mk));
+        sel[total + nu] = static_cast<std::uint32_t>(k);
+        clon[nu] = lon[k];
+        clat[nu] = lat[k];
+        ++nu;
+      }
+    // pass 2: mã hóa chính xác (double + dải bảo vệ + libh3) chỉ cho các điểm chưa giải quyết
+    run_kernel(clon, clat, nu, face, I, J, flags, nullptr, nullptr, nullptr);
+    finish_run<true>(face, I, J, flags, sel + total, nu, lon, lat, cells + total, nullptr, st);
+    total += nu;
+  }
+  return total;
 }
 
 void H3VecEncoder::encode(const Point* pts, std::size_t n, CellId* out, EncodeStats* stats) const {

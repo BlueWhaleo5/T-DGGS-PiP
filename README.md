@@ -15,12 +15,14 @@ benchmark chạy bằng một lệnh để so với cách làm của Juhász, GE
 [`docs/results/benchmark/README.md`](docs/results/benchmark/README.md).
 
 - Không sai điểm nào trong 547 triệu điểm đã đo. Cách của Juhász sai 0.008–0.2% với điểm rải đều và 46–50% với điểm sát biên.
-- Nhanh hơn GEOS PreparedGeometry 2.4–14.2 lần (trung vị 8.4 lần) và nhanh hơn slab SIMD 2.1–12.2 lần (trung vị 3.5 lần), chạy một luồng.
-- So với Juhász: với điểm rải đều thì nhanh hơn khoảng 1.7 lần (trung vị). Với điểm sát biên thì gần ngang nhau (trung vị 1.09 lần), nhưng Juhász trả lời sai gần nửa số điểm.
-- Chạy 12 luồng được 144 triệu điểm/giây, gấp 5.4 lần chạy một luồng.
+- Nhanh hơn GEOS PreparedGeometry 2.5–15.5 lần (trung vị 8.9 lần) và nhanh hơn slab SIMD 2.3–13.1 lần (trung vị 3.8 lần), chạy một luồng.
+- So với Juhász: với điểm rải đều thì nhanh hơn khoảng 1.8 lần (trung vị). Với điểm sát biên thì gần ngang nhau (trung vị 1.22 lần), nhưng Juhász trả lời sai gần nửa số điểm.
+- Chạy 12 luồng được 167 triệu điểm/giây, gấp 5.9 lần chạy một luồng.
+- Lưới thô phân cấp (§17, bật mặc định, thêm sau các số trên): với điểm rải đều, nhanh hơn khoảng 3 lần khi chạy một luồng (benchmark chuẩn cắm sạc 4.04 GHz, 7 quốc gia: 2.6–4.2 lần, trung vị 3.19 lần; Tri-State 28.8 → 85.0 Mpts/s, nhanh hơn Juhász 5.5 lần và GEOS 25 lần ở điểm đều; 12 luồng 167 → 452 Mpts/s), vì điểm nằm sâu trong vùng đồng nhất được trả lời ngay từ một lượt float32 rẻ, không cần mã hóa H3 đầy đủ. Điểm sát biên không đổi. Điểm sát biên không đổi (trung vị 0.97 lần), nên chỗ yếu so với Juhász ở USA, RUS, CAN trên điểm sát biên vẫn còn. Kết quả giống hệt (0 điểm khác trên 104 triệu điểm so sánh). Chi tiết ở spec §17.7; các số khác ở trên là Tri-State phẳng (§16.8).
+- Dựng chỉ mục song song (§18, tùy chọn `TriStateOptions::build_threads`, mặc định 1 luồng): thời gian dựng giảm 3.2–4.8 lần với 12 luồng (CAN res 8: 2.6 s → 0.71 s; NOR res 9: 1.47 s → 0.37 s; London res 10: 66 → 18 ms), chỉ mục thu được giống hệt từng khối và từng ô biên. Kiểm bằng 4 test mới, ThreadSanitizer sạch.
 - Đo theo cách của bài Juhász thì có hai trường hợp:
   - Chỉ mục đã dựng sẵn: Tri-State nhanh hơn GEOS ở cả 14 cấu hình.
-  - Mỗi truy vấn phải dựng chỉ mục lại từ đầu: GEOS nhanh hơn ở cả 14 cấu hình, vì phần dựng chỉ mục tốn thời gian nhất.
+  - Mỗi truy vấn phải dựng chỉ mục lại từ đầu: GEOS nhanh hơn ở 12/14 cấu hình (Tri-State chỉ thắng ở vùng đô thị London), vì phần dựng chỉ mục tốn thời gian nhất.
 
 ## Cách hoạt động
 
@@ -35,18 +37,20 @@ Cạnh của ô H3 là cung tròn lớn, trong khi đa giác được coi là ph
 
 Khi truy vấn, mỗi điểm đi qua các bước sau:
 
-1. Tính mã ô H3 của điểm bằng encoder vector hóa (AVX2).
-2. Tra mã ô trong bảng. Nếu là Cin hoặc Cout thì có kết quả luôn.
-3. Nếu là Cbound, thử mặt nạ 8×8 trong hộp bao của ô (Stage 1). Phần lớn điểm rải đều được quyết định ở bước này.
-4. Nếu chưa quyết định được, đếm số cạnh mà tia +y từ điểm cắt qua (Stage 2, chạy SIMD).
-5. Với vài điểm nằm quá sát cạnh, dùng `orient2d` chính xác của Shewchuk để không bị sai do làm tròn.
+1. Lưới thô (§17): một lượt float32 tính ô res−2 (một khối) của điểm. Nếu cả 7 khối quanh ô đó đều vắng (hoặc đều đầy) thì điểm chắc chắn nằm ngoài (hoặc trong) và có kết quả luôn. Điểm còn lại đi tiếp.
+2. Tính mã ô H3 của điểm bằng encoder vector hóa (AVX2).
+3. Tra mã ô trong bảng. Nếu là Cin hoặc Cout thì có kết quả luôn.
+4. Nếu là Cbound, thử mặt nạ 8×8 trong hộp bao của ô (Stage 1). Phần lớn điểm rải đều được quyết định ở bước này.
+5. Nếu chưa quyết định được, đếm số cạnh mà tia +y từ điểm cắt qua (Stage 2, chạy SIMD).
+6. Với vài điểm nằm quá sát cạnh, dùng `orient2d` chính xác của Shewchuk để không bị sai do làm tròn.
 
 Một số chỗ làm khác bài báo (giải thích và chứng minh trong [`docs/spec.md`](docs/spec.md)):
 
 - Ở ô biên, dùng `BBoxEdgeSet` thay vì cắt cạnh theo ô. Không cắt cạnh thì không sinh tọa độ mới, nên không có sai số làm tròn (§2).
 - Encoder H3 tự viết cho ra mã ô giống hệt `latLngToCell` của libh3 nhưng nhanh hơn 23–32 lần (§6, §15).
 - Bố cục bộ nhớ khác: bảng theo khối chữ số thay cho bảng băm từng ô, bản ghi ô biên 128 byte, xử lý theo lô có prefetch (§7–§8).
-- Các tối ưu thêm sau bài báo: đường dự phòng chính xác rẻ hơn, chia nhỏ ô biên có nhiều cạnh, kernel quét lai, LTO, chạy nhiều luồng (§12, §14).
+- Các tối ưu thêm sau bài báo: đường dự phòng chính xác rẻ hơn, chia nhỏ ô biên có nhiều cạnh, kernel quét lai, LTO, chạy nhiều luồng (§12, §14); dựng chỉ mục nhanh hơn ×2–3.5 (bảng δ tính sẵn, loang vùng trong theo khối, §16).
+- Tri-State phân cấp (§17): thêm một mức thô ở khối (ô res−2), cùng ý với S2 (tập ô nhiều cấp), ACT (Kipf và cộng sự, EDBT 2020) và lưới trong / ngoài / biên của Žalik–Kolingerová. Tính đúng chứng minh từ cấu trúc aperture-7 của H3 và kiểm trên hàng triệu điểm với libh3; tắt bằng `TriStateOptions::coarse = false`.
 
 ## Cấu trúc thư mục
 
@@ -66,7 +70,7 @@ Một số chỗ làm khác bài báo (giải thích và chứng minh trong [`do
 | `tests/` | Test C++ (GoogleTest) và test Python (pytest) |
 | `scripts/` | Cài đặt, đồng bộ sang WSL, chạy benchmark, chạy kiểm tra |
 | `monitoring/` | Docker Compose cho Prometheus và Grafana |
-| `docs/spec.md` | Ghi chép kỹ thuật đầy đủ, mỗi giai đoạn một mục (§1–§15) |
+| `docs/spec.md` | Ghi chép kỹ thuật đầy đủ, mỗi giai đoạn một mục (§1–§18) |
 | `docs/results/` | Kết quả cuối (`benchmark/`) và dữ liệu cũ (`history.zip`) |
 
 Trong thư mục cha `T-DGGS-PiP/` có thêm: `data/natural_earth/` (shapefile gốc), `docs/` (file PDF bài báo và kế hoạch làm),

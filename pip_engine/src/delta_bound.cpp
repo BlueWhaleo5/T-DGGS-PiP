@@ -78,4 +78,44 @@ double estimate_delta_deg(int res, std::size_t n_cells, std::uint64_t seed, doub
   return max_dev * safety_factor;
 }
 
+bool cell_box_deg(CellId c, BBox& out) {
+  CellBoundary cb;
+  if (cellToBoundary(c, &cb) != E_SUCCESS || cb.numVerts < 3) return false;
+  const int nv = cb.numVerts;
+  double lng_min = 1e300, lng_max = -1e300, lat_min = 1e300, lat_max = -1e300, abs_min = 1e300;
+  for (int i = 0; i < nv; ++i) {
+    const double x = cb.verts[i].lng, y = cb.verts[i].lat;
+    lng_min = std::min(lng_min, x);
+    lng_max = std::max(lng_max, x);
+    lat_min = std::min(lat_min, y);
+    lat_max = std::max(lat_max, y);
+    abs_min = std::min(abs_min, std::fabs(y));
+  }
+  if ((lng_max - lng_min) * kRad2Deg > 180.0) return false;  // cắt antimeridian: hộp phẳng vô nghĩa
+  // Độ dài cung θ_e ≤ |Δφ| + cos(φ_min)·|Δλ| (đi dọc kinh tuyến rồi dọc vĩ tuyến xa xích đạo hơn: không ngắn hơn cung tròn lớn; mọi đỉnh của ô
+  // có |φ| ≥ abs_min nên cos của chúng ≤ cos(abs_min)). Mọi điểm trên cung cách một đầu mút ≤ θ_e / 2 nên |φ| ≤ max(|φ1|, |φ2|) + θ_e / 2.
+  const double cos_min = std::cos(abs_min);
+  double theta[MAX_CELL_BNDRY_VERTS];
+  double reach = 0.0;  // chặn trên của |φ| trên mọi cạnh của ô (radian)
+  for (int i = 0; i < nv; ++i) {
+    const LatLng& a = cb.verts[i];
+    const LatLng& e = cb.verts[(i + 1) % nv];
+    theta[i] = std::fabs(e.lat - a.lat) + cos_min * std::fabs(e.lng - a.lng);
+    reach = std::max(reach, std::max(std::fabs(a.lat), std::fabs(e.lat)) + 0.5 * theta[i]);
+  }
+  if (reach * kRad2Deg >= 89.0) return false;  // cạnh có thể chạm quá 89°: như §1–§18, đi đường Fallback
+  // Dọc cung tròn lớn tham số theo độ dài cung, φ'' = −sin²α · tan φ (α: phương vị), nên |φ''| ≤ K = tan(reach); một hàm có |f''| ≤ K lệch
+  // khỏi đoạn thẳng nối hai đầu mút tối đa K θ² / 8. Kinh độ đơn điệu dọc cung (không qua cực) nên khoảng kinh độ = khoảng của các đỉnh.
+  const double k8 = std::tan(reach) / 8.0;
+  for (int i = 0; i < nv; ++i) {
+    const double ya = cb.verts[i].lat, ye = cb.verts[(i + 1) % nv].lat;
+    const double bulge = k8 * theta[i] * theta[i];
+    lat_min = std::min(lat_min, std::min(ya, ye) - bulge);
+    lat_max = std::max(lat_max, std::max(ya, ye) + bulge);
+  }
+  out = {lng_min * kRad2Deg - kCellBoxMarginDeg, lat_min * kRad2Deg - kCellBoxMarginDeg, lng_max * kRad2Deg + kCellBoxMarginDeg,
+         lat_max * kRad2Deg + kCellBoxMarginDeg};
+  return true;
+}
+
 }  // namespace pip

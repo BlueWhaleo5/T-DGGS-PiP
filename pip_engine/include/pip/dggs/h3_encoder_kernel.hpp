@@ -15,9 +15,12 @@
 //   eps = u·S·(Ka + Kb / sin r),  u = 2^-53
 //   Ka: sai số của chính hai bên (đa thức, tích vô hướng, nhân √7 lặp `res` lần của libh3, làm tròn
 //       trong _hex2dToCoordIJK). Kb/sin r: libh3 tính r = acos(1 - sqd/2) nên mất chính xác gần tâm mặt.
+#include <array>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 
+#include "pip/dggs/h3_encoder.hpp"
 #include "pip/dggs/h3_face_tables.hpp"
 #include "pip/dggs/sincos_coeffs.hpp"
 
@@ -34,19 +37,23 @@ inline constexpr double kAngleLimit = 8.0;      // |lat|,|lng| (rad) tối đa m
 inline constexpr double kInvSqrt3 = 0.57735026918962576451;
 inline constexpr double kTwoOverSqrt3 = 1.15470053837925152902;
 
+// Đối cực của mặt f (f = 0..9 là mặt đại diện của mỗi cặp): tâm mặt kAntipode[f] ≈ −tâm mặt f (kiểm trong test H3Encoder.FaceCentersAreAntipodalPairs).
+inline constexpr int kAntipode[10] = {17, 18, 19, 15, 16, 12, 13, 14, 10, 11};
+
+// kMaskBytes[m]: byte l = bit l của m (m < 256), để biến mặt nạ lane thành byte cờ bằng một lần tra bảng.
+inline constexpr std::array<std::uint64_t, 256> kMaskBytes = [] {
+  std::array<std::uint64_t, 256> t{};
+  for (unsigned m = 0; m < 256; ++m)
+    for (unsigned l = 0; l < 8; ++l) t[m] |= static_cast<std::uint64_t>((m >> l) & 1U) << (8 * l);
+  return t;
+}();
+
 enum : std::uint8_t {
   kFlagDomain = 1,       // không hữu hạn hoặc |góc| quá lớn
   kFlagFaceTie = 2,      // hai mặt icosahedron gần hòa
   kFlagHexBoundary = 4,  // gần biên ô hex (trong dải eps)
   kFlagNearCenter = 8,   // chỉ để thống kê: gần tâm mặt (sin r < 1e-3); không tự gây fallback
   kFlagFallbackMask = kFlagDomain | kFlagFaceTie | kFlagHexBoundary
-};
-
-struct KernelParams {
-  const double* tab;  // &h3tab::kTab[lop][0][0]: 9 hàng x 20 mặt (c, P, Q)
-  double scale;       // S_res
-  double eps_a;       // Ka·u·S
-  double eps_b;       // Kb·u·S
 };
 
 static inline KernelParams make_kernel_params(int res) {
@@ -88,6 +95,20 @@ inline void sincos_cw(typename V::Vec x, typename V::Vec& sin_x, typename V::Vec
   cos_x = V::select(neg_c, V::neg(cx), cx);
 }
 
+// Làm tròn tọa độ lập phương (q, r, s = -q-r) về tâm lục giác gần nhất; trả (rq, rr). Dùng cho cả ô mịn lẫn ô thô.
+template <class V>
+[[gnu::always_inline]] inline void cube_round(typename V::Vec q, typename V::Vec r, typename V::Vec s, typename V::Vec& out_q,
+                                              typename V::Vec& out_r) {
+  using Vec = typename V::Vec;
+  const Vec rq = V::round_nearest(q), rr = V::round_nearest(r);
+  const Vec rs = V::round_nearest(s);
+  const Vec dq = V::abs(V::sub(rq, q)), dr = V::abs(V::sub(rr, r)), ds = V::abs(V::sub(rs, s));
+  const auto fix_q = V::mand(V::gt(dq, dr), V::gt(dq, ds));
+  const auto fix_r = V::mand(V::mnot(fix_q), V::gt(dr, ds));
+  out_q = V::select(fix_q, V::neg(V::add(rr, rs)), rq);
+  out_r = V::select(fix_r, V::neg(V::add(rq, rs)), rr);
+}
+
 // Xử lý n điểm (n là bội của V::kLanes). dbg_* có thể là nullptr.
 template <class V>
 void encode_kernel(const KernelParams& P, const double* lon_deg, const double* lat_deg, std::size_t n,
@@ -112,22 +133,49 @@ void encode_kernel(const KernelParams& P, const double* lon_deg, const double* l
     const Vec vz = slat;
 
     // ---- mặt gần nhất = argmax v·c_f, kèm khoảng cách tới mặt tốt thứ hai ----------------------
+    // 20 tâm mặt của khối 20 mặt đi theo 10 cặp đối cực (c, −c) (kAntipode), nên max_f v·c_f = max_p |v·c_p| và mặt thắng là mặt
+    // đại diện của cặp p (d ≥ 0) hoặc đối cực của nó (d < 0): 10 tích vô hướng thay vì 20 (§16.4). Mặt thứ hai: mọi cặp khác có |d| ≥ 0
+    // lớn hơn giá trị âm của đối cực mặt thắng, nên «tốt thứ hai» = |d| lớn thứ nhì giữa các cặp. Tâm mặt trong bảng của libh3 chỉ là âm
+    // bản của nhau đến ~1e-16 (không từng bit), nên `best` có thể lệch ≤ 1 ulp so với tích vô hướng với tâm đối cực thật; sai lệch đó nằm
+    // trong ngân sách Ka của dải bảo vệ (eps), còn điểm gần hòa (< kFaceGap) hay gần biên ô vẫn rơi về libh3 → kết quả cuối vẫn trùng libh3.
     // (Đã thử tách thành 2 và 4 chuỗi độc lập rồi gộp để phá chuỗi phụ thuộc max: chậm hơn 25% và 14% do chi phí gộp và áp lực
     //  thanh ghi; vòng tuần tự là tối ưu ở đây vì bị chặn bởi thông lượng, không phải độ trễ.)
-    Vec best = V::set1(-2.0), second = V::set1(-2.0), fidx = V::set1(0.0);
-    for (int f = 0; f < 20; ++f) {
+    Vec best = V::set1(-2.0), second = V::set1(-2.0), fidx = V::set1(0.0), dsel = V::set1(0.0), fneg = V::set1(0.0);
+    for (int f = 0; f < 10; ++f) {
       const Vec d = V::fma(vz, V::set1(c_z[f]), V::fma(vy, V::set1(c_y[f]), V::mul(vx, V::set1(c_x[f]))));
-      const auto gt = V::gt(d, best);
-      second = V::max(second, V::min(best, d));
-      best = V::max(best, d);
+      const Vec ad = V::abs(d);
+      const auto gt = V::gt(ad, best);
+      second = V::max(second, V::min(best, ad));
+      best = V::max(best, ad);
       fidx = V::select(gt, V::set1(static_cast<double>(f)), fidx);
+      fneg = V::select(gt, V::set1(static_cast<double>(kAntipode[f])), fneg);
+      dsel = V::select(gt, d, dsel);
     }
+    fidx = V::select(V::lt(dsel, V::set1(0.0)), fneg, fidx);
 
     // ---- chiếu gnomonic về hệ hex2d của mặt đó ----------------------------------------------------
-    const Vec px = V::gather(P.tab + 3 * 20, fidx), py = V::gather(P.tab + 4 * 20, fidx),
-              pz = V::gather(P.tab + 5 * 20, fidx);
-    const Vec qx = V::gather(P.tab + 6 * 20, fidx), qy = V::gather(P.tab + 7 * 20, fidx),
-              qz = V::gather(P.tab + 8 * 20, fidx);
+    // 6 phép gather (đắt, đặc biệt trên Zen) chỉ cần khi các lane rơi vào MẶT KHÁC NHAU; dữ liệu có tính cục bộ (một đa giác) thường cho
+    // cả vector cùng một mặt, khi đó quảng bá sáu hằng số của mặt đó (cùng giá trị bảng ⇒ kết quả giống hệt từng bit). Nhánh dễ đoán ở cả
+    // hai chế độ: dữ liệu cục bộ gần như luôn «cùng mặt», dữ liệu toàn cầu ngẫu nhiên gần như luôn «khác mặt» (§16.9).
+    alignas(64) double face_lane[8];
+    V::store(face_lane, fidx);
+    Vec px, py, pz, qx, qy, qz;
+    if (V::movemask(V::eq(fidx, V::set1(face_lane[0]))) == (1U << L) - 1U) {
+      const int fc = static_cast<int>(face_lane[0]);
+      px = V::set1(P.tab[3 * 20 + fc]);
+      py = V::set1(P.tab[4 * 20 + fc]);
+      pz = V::set1(P.tab[5 * 20 + fc]);
+      qx = V::set1(P.tab[6 * 20 + fc]);
+      qy = V::set1(P.tab[7 * 20 + fc]);
+      qz = V::set1(P.tab[8 * 20 + fc]);
+    } else {
+      px = V::gather(P.tab + 3 * 20, fidx);
+      py = V::gather(P.tab + 4 * 20, fidx);
+      pz = V::gather(P.tab + 5 * 20, fidx);
+      qx = V::gather(P.tab + 6 * 20, fidx);
+      qy = V::gather(P.tab + 7 * 20, fidx);
+      qz = V::gather(P.tab + 8 * 20, fidx);
+    }
     const Vec a = V::fma(vz, pz, V::fma(vy, py, V::mul(vx, px)));  // v·P
     const Vec b = V::fma(vz, qz, V::fma(vy, qy, V::mul(vx, qx)));  // v·Q
     const Vec inv = V::div(V::set1(P.scale), best);                // S / d
@@ -142,15 +190,8 @@ void encode_kernel(const KernelParams& P, const double* lon_deg, const double* l
     const Vec jj = V::mul(y, V::set1(kTwoOverSqrt3));
     const Vec r = V::neg(jj);
     const Vec s = V::sub(jj, q);
-    Vec rq = V::round_nearest(q), rr = V::round_nearest(r);
-    const Vec rs = V::round_nearest(s);
-    const Vec dq = V::abs(V::sub(rq, q)), dr = V::abs(V::sub(rr, r)), ds = V::abs(V::sub(rs, s));
-    const auto fix_q = V::mand(V::gt(dq, dr), V::gt(dq, ds));
-    const auto fix_r = V::mand(V::mnot(fix_q), V::gt(dr, ds));
-    const Vec rq2 = V::select(fix_q, V::neg(V::add(rr, rs)), rq);
-    const Vec rr2 = V::select(fix_r, V::neg(V::add(rq, rs)), rr);
-    rq = rq2;
-    rr = rr2;
+    Vec rq, rr;
+    cube_round<V>(q, r, s, rq, rr);
 
     // ---- khoảng cách tới biên lục giác: (1 - max|u_i|)/2 với u1=Δq-Δr, u2=Δr-Δs, u3=Δs-Δq -------------
     const Vec dqq = V::sub(q, rq), drr = V::sub(r, rr);
@@ -168,21 +209,14 @@ void encode_kernel(const KernelParams& P, const double* lon_deg, const double* l
     const auto sane = V::mand(V::le(V::abs(rq), V::set1(1e9)), V::le(V::abs(rj), V::set1(1e9)));
     const auto dom_flag = V::mor(V::mnot(in_domain), V::mnot(sane));
 
-    alignas(64) double t_face[8], t_i[8], t_j[8];
-    V::store(t_face, fidx);
-    V::store(t_i, V::select(sane, rq, V::set1(0.0)));
-    V::store(t_j, V::select(sane, rj, V::set1(0.0)));
-    const unsigned m_dom = V::movemask(dom_flag), m_tie = V::movemask(tie_flag), m_hex = V::movemask(hex_flag),
-                   m_nc = V::movemask(near_center);
-    for (int l = 0; l < L; ++l) {
-      face_out[i + l] = static_cast<std::int32_t>(t_face[l]);
-      i_out[i + l] = static_cast<std::int32_t>(t_i[l]);
-      j_out[i + l] = static_cast<std::int32_t>(t_j[l]);
-      flags_out[i + l] = static_cast<std::uint8_t>(((m_dom >> l) & 1U) * kFlagDomain |
-                                                   ((m_tie >> l) & 1U) * kFlagFaceTie |
-                                                   ((m_hex >> l) & 1U) * kFlagHexBoundary |
-                                                   ((m_nc >> l) & 1U) * kFlagNearCenter);
-    }
+    // Đầu ra dạng vector (§16.4): 3 lệnh đổi double -> int32 + một từ cờ ghép từ 4 mặt nạ, thay vì vòng vô hướng theo từng lane.
+    V::store_i32(face_out + i, fidx);
+    V::store_i32(i_out + i, V::select(sane, rq, V::set1(0.0)));
+    V::store_i32(j_out + i, V::select(sane, rj, V::set1(0.0)));
+    const std::uint64_t fw = kMaskBytes[V::movemask(dom_flag)] | (kMaskBytes[V::movemask(tie_flag)] << 1) |
+                             (kMaskBytes[V::movemask(hex_flag)] << 2) | (kMaskBytes[V::movemask(near_center)] << 3);
+    static_assert(L <= 8, "từ cờ 64 bit chứa tối đa 8 lane");
+    std::memcpy(flags_out + i, &fw, L);  // little-endian: lane l là byte l
     if (dbg_x) {
       alignas(64) double tx[8], ty[8], te[8];
       V::store(tx, x);

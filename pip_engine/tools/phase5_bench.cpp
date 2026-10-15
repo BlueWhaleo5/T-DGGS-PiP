@@ -520,11 +520,14 @@ struct Tri {
   int res = 0;
 };
 
+bool g_coarse = true;  // --no-coarse: chỉ mục không dựng lưới thô (§17), tức Tri-State phẳng như §1–§16
+
 Tri build_tri(const Dataset& ds, int res, bool retain, bool with_juhasz = true) {
   Tri t;
   t.res = res;
   TriStateOptions opt;
   opt.layout = StoreLayout::Fast;
+  opt.coarse = g_coarse;
   opt.retain_reference = true;  // tri_spec đổi cấu hình bằng reflatten nên luôn cần bản tham chiếu (retain chỉ còn để tương thích chữ ký)
   (void)retain;
   const double t0 = now_s();
@@ -1198,6 +1201,7 @@ void write_env(const std::string& path, double tsc_hz) {
       }
     }
   f << "TSC (đo): " << tsc_hz / 1e9 << " GHz\n";
+  f << "lưới thô Tri-State phân cấp (§17): " << (g_coarse ? "BẬT (mặc định)" : "TẮT (--no-coarse, Tri-State phẳng §16)") << "\n";
   f << "xung nhịp lõi ước lượng lúc bắt đầu (canary imul+add): " << canary_ghz() << " GHz (mỗi hàng của results.csv có canary_ghz riêng)\n";
   f << "avx2_supported=" << s2::avx2_supported() << " avx512_supported=" << s2::avx512_supported() << '\n';
   f << "đường chính xác cho lane không chắc (s2::ExactFallback): " << s2::name(s2::exact_fallback()) << '\n';
@@ -1261,6 +1265,7 @@ int main(int argc, char** argv) {
     else if (a == "--data" && i + 1 < argc) g_data_dir = argv[++i];
     else if (a == "--env" && i + 1 < argc) env_path = argv[++i];
     else if (a == "--only" && i + 1 < argc) g_only = argv[++i];
+    else if (a == "--no-coarse") g_coarse = false;
     else exps.push_back(a);
   }
   if (exps.empty()) {

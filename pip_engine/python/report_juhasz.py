@@ -152,7 +152,7 @@ def readme_section(df: pd.DataFrame) -> list[str]:
                 continue
             cover = sec(r.cover_s)
             if m == "tristate" and r.cover_delta_s == r.cover_delta_s:
-                cover += f" (δ {sec(r.cover_delta_s)})"
+                cover += f" (δ tính sẵn; ước lượng cũ {sec(r.cover_delta_s)})"
             if m == "juhasz" and r.cover_polyfill_s == r.cover_polyfill_s:
                 cover += f" (polygonToCells {sec(r.cover_polyfill_s)})"
             name = f"**{NAME[m]}**" if m == "tristate" else NAME[m]
@@ -160,8 +160,9 @@ def readme_section(df: pd.DataFrame) -> list[str]:
             L.append(f"| {cfg_label(c)} | {name} | {enc} | {cover} | {sec(r.join_s)} | {sec(r.onfly)} | {sec(r.l1)} | {sec(r.l2)} | "
                      f"{sec(rm.l2) if rm is not None else '—'} |")
     L += ["", "GEOS không có pha mã hóa; ở Level 2 hình học của GEOS cũng coi như đã prepare sẵn (chỉ còn join), cho công bằng với phần phủ ô "
-          "đã dựng sẵn của hai phương pháp DGGS. «δ» là phần ước lượng sai lệch ô của bộ dựng Tri-State: chỉ phụ thuộc res, giống nhau với "
-          "mọi đa giác (lấy mẫu 20,000 ô H3), nên về nguyên tắc tính sẵn được một lần.", ""]
+          "đã dựng sẵn của hai phương pháp DGGS. Từ §19 bộ dựng Tri-State dùng hộp cung chính xác của từng ô thay cho δ(res) ước lượng "
+          "bằng lấy mẫu, nên không còn chi phí δ (lượt §15–§18 trong history.zip có thêm số «ước lượng cũ» = thời gian chạy riêng "
+          "`estimate_delta_deg(res)`, không nằm trong cột phủ ô / dựng).", ""]
     L += findings(df)
     return L
 
@@ -204,10 +205,13 @@ def findings(df: pd.DataFrame) -> list[str]:
         share = (big.cover_s / big.onfly) * 100
         L.append(f"3. **On-the-fly: phủ ô chi phối.** Phủ ô chiếm tới {share:.0f}% total latency của Juhász "
                  f"({cfg_label((big.scenario, big.polygon, int(big.res), int(big.n_points)))}: polygonToCells {sec(big.cover_polyfill_s)}). "
-                 f"Bộ dựng Tri-State cho cùng đa giác mất {sec(t_big.cover_s)}, trong đó δ {sec(t_big.cover_delta_s)} cố định theo res. "
+                 f"Bộ dựng Tri-State cho cùng đa giác mất {sec(t_big.cover_s)}"
+                 + (f" (δ đã tính sẵn từ §16; ước lượng lúc chạy từng tốn thêm {sec(t_big.cover_delta_s)}). " if t_big.cover_delta_s == t_big.cover_delta_s
+                    else " (hộp cung chính xác của từng ô, §19; không còn bước ước lượng δ). ")
+                 +
                  f"GEOS chỉ cần prepare {sec(geos.cover_s.min())}–{sec(geos.cover_s.max())}, nên với một truy vấn đơn lẻ (on-the-fly) GEOS nhanh hơn "
                  f"Tri-State ở {int((tri.speedup_onfly < 1).sum())}/{len(tri)} cấu hình và nhanh hơn Juhász ở {int((juh.speedup_onfly < 1).sum())}/{len(juh)} "
-                 "cấu hình." + win_text(tri, juh) + delta_text(tri))
+                 "cấu hình." + win_text(tri, juh) + " Ở kịch bản toàn cầu GEOS loại phần lớn điểm bằng hộp bao, còn DGGS phải mã hóa mọi điểm.")
     # 4. join speedup kiểu bài vs công bằng
     if len(tri):
         L.append(f"4. **Join speedup.** Tính như bài (truy vấn vector ÷ pha join): Tri-State {times(tri.speedup_paper.min())}–{times(tri.speedup_paper.max())}, "
@@ -238,17 +242,6 @@ def win_text(tri: pd.DataFrame, juh: pd.DataFrame) -> str:
         parts.append(f"Trong mọi cấu hình đo (tới {int(tri.n_points.max()):,} điểm), on-the-fly của DGGS chưa bù được chi phí phủ ô / dựng chỉ mục.")
     parts.append("Khi phần phủ đã dựng sẵn (Level 2), DGGS nhanh hơn GEOS ở " + ", ".join(f"{a}/{b} cấu hình của {n}" for n, a, b in l2) + ".")
     return " " + " ".join(parts)
-
-
-def delta_text(tri: pd.DataFrame) -> str:
-    """Ước tính (không đo): nếu δ của Tri-State được tính sẵn theo res, on-the-fly giảm đúng phần δ."""
-    if "cover_delta_s" not in tri or not tri.cover_delta_s.notna().any():
-        return ""
-    est = tri.vec_lat / (tri.onfly - tri.cover_delta_s)
-    wins = tri[est > 1]
-    names = ", ".join(cfg_label((r.scenario, r.polygon, int(r.res), int(r.n_points))) for _, r in wins.iterrows())
-    return (f" Ước tính (chưa đo): nếu δ được tính sẵn theo res, on-the-fly của Tri-State nhanh hơn GEOS ở {len(wins)}/{len(tri)} cấu hình"
-            + (f" ({names})" if len(wins) else "") + "; ở kịch bản toàn cầu GEOS loại phần lớn điểm bằng hộp bao, còn DGGS phải mã hóa mọi điểm.")
 
 
 def geos_vs_duckdb(geos: pd.DataFrame) -> str:

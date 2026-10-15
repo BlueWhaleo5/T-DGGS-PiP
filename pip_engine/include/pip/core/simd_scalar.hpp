@@ -34,6 +34,7 @@ struct ScalarD {
   static Vec set1(double x) { return _mm_set_sd(x); }
   static Vec load(const double* p) { return _mm_load_sd(p); }
   static void store(double* p, Vec v) { _mm_store_sd(p, v); }
+  static void store_i32(std::int32_t* p, Vec v) { *p = _mm_cvttsd_si32(v); }
 
   static Vec add(Vec a, Vec b) { return _mm_add_sd(a, b); }
   static Vec sub(Vec a, Vec b) { return _mm_sub_sd(a, b); }
@@ -88,6 +89,7 @@ struct ScalarD {
   static Vec set1(double x) { return x; }
   static Vec load(const double* p) { return *p; }
   static void store(double* p, Vec v) { *p = v; }
+  static void store_i32(std::int32_t* p, Vec v) { *p = static_cast<std::int32_t>(v); }
   static Vec add(Vec a, Vec b) { return a + b; }
   static Vec sub(Vec a, Vec b) { return a - b; }
   static Vec mul(Vec a, Vec b) { return a * b; }

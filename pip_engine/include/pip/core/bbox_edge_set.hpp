@@ -29,6 +29,8 @@ struct BBoxEdgeSet {
 
   // Thêm một cạnh (có thể là cạnh bất kỳ của đa giác; tự phân loại). Gọi finalize() khi xong.
   void add_edge(const Edge& e);
+  // Đóng góp parity của một cạnh đã biết nằm hẳn TRÊN hộp (dùng nội bộ bởi add_edge).
+  void add_parity(const Edge& e);
   void finalize();
 
   // Dựng bằng cách quét mọi cạnh (tham chiếu/test). Dựng nhanh: EdgeXIndex::query + add_edge.

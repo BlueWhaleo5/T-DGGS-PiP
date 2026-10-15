@@ -4,6 +4,7 @@
 # (juhasz_bench, §15: total latency theo pha, encode rate, vector / DGGS matched, join speedup; London đô thị + Brazil / Nam Phi toàn cầu).
 # Ghi results.csv + results_juhasz.csv + juhasz_map_*.csv + phase5_env.txt + juhasz_env.txt + bench_log.txt rồi sinh README.md + figures/.
 #   scripts/run_benchmark.sh [full|quick] [build_dir] [out_dir]
+#   PIP_BENCH_FLAGS="--no-coarse" scripts/run_benchmark.sh ...   (Tri-State PHẲNG như §1–§16, không lưới thô §17; mặc định BẬT lưới thô)
 # Cần ~/pip_data/{VNM,NOR,IDN,CHL,USA,RUS,CAN,BRA,ZAF,LON_URBAN}.txt (tools/export_ne.py; LON_URBAN từ ne_10m_urban_areas, xem §15).
 # Quy tắc đo: KHÔNG chạy việc nặng khác song song. Hồ sơ full ~21 phút trên laptop ở ~4 GHz (bench + bench_res ~5, bench_mt ~13,
 # juhasz_bench ~3); giữ máy cắm sạc, mở nắp suốt lượt đo.
@@ -16,14 +17,15 @@ PROFILE="${1:-full}"
 BUILD="${2:-}"; BUILD="${BUILD:-$HOME/pip_engine/build}"
 OUT="${3:-}"; OUT="${OUT:-/mnt/d/Code/T-DGGS-PiP/pip_engine/docs/results/benchmark}"
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
+FLAGS="${PIP_BENCH_FLAGS:-}"
 mkdir -p "$OUT"
 rm -f "$OUT/results.csv" "$OUT/results_juhasz.csv" "$OUT"/juhasz_map_*.csv
 {
   date -u +"bench start %F %T UTC"
-  "$BUILD/phase5_bench" bench bench_res bench_mt --profile "$PROFILE" --out "$OUT/results.csv" --env "$OUT/phase5_env.txt"
+  "$BUILD/phase5_bench" bench bench_res bench_mt --profile "$PROFILE" --out "$OUT/results.csv" --env "$OUT/phase5_env.txt" $FLAGS
   echo
   date -u +"juhasz_bench start %F %T UTC"
-  "$BUILD/juhasz_bench" --profile "$PROFILE" --out "$OUT/results_juhasz.csv" --dir "$OUT" --env "$OUT/juhasz_env.txt"
+  "$BUILD/juhasz_bench" --profile "$PROFILE" --out "$OUT/results_juhasz.csv" --dir "$OUT" --env "$OUT/juhasz_env.txt" $FLAGS
   date -u +"bench end %F %T UTC"
 } 2>&1 | tee "$OUT/bench_log.txt"
 if [[ -f "$HOME/pip_venv/bin/activate" ]]; then source "$HOME/pip_venv/bin/activate"; fi

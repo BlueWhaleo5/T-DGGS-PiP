@@ -18,6 +18,9 @@ bool sincos_scalar_fma(const double* x, double* s, double* c, std::size_t n);
 // Giữ làm tham chiếu để kiểm vòng chữ số vector (đã được kiểm giống hệt `_faceIjkToH3` của libh3).
 std::uint64_t fast_face_ijk_to_h3(int face, int i, int j, int k, int res);
 
+// Ô H3 ở độ phân giải res có tâm (I, J) trên lưới hex2d của mặt `face` (chữ ký ngược của cell_face_ij; _faceIjkToH3 của libh3). 0 nếu ngoài miền.
+std::uint64_t cell_from_face_ij(int res, int face, int I, int J);
+
 // Chạy vòng chữ số vector của backend `backend` trên n điểm (n là bội của 16). Trả false nếu backend không khả dụng.
 bool digits_backend(EncoderBackend backend, int res, const std::int32_t* a, const std::int32_t* b, std::size_t n,
                     std::uint32_t* dlo, std::uint32_t* dhi, std::int32_t* a0, std::int32_t* b0);

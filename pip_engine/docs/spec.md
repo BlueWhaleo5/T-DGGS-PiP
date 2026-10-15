@@ -1692,3 +1692,312 @@ Lượt này đo lại toàn bộ benchmark chuẩn (Bảng 1–4) trong một l
 - Pha encode đo 1 và 12 luồng xen kẽ trong cùng vòng xoay (join đo riêng từng số luồng), nên số mã hóa một luồng có thể hơi thấp. 4/14 cấu hình (cuối lượt) có canary đầu và cuối lệch > 15% do phần 12 luồng làm máy hạ xung, như Bảng 3.
 - Một máy (laptop AVX2). Chưa thử cache δ theo res: đó là thay đổi engine, chờ người dùng quyết định.
 - Lượt chuẩn của §14 (2026-10-06 15:26 UTC) được chuyển nguyên vẹn vào `docs/results/archive/benchmark_2026-10-06_1526_s14/` trước khi đo lại, theo quy tắc mới.
+
+## 16. Tối ưu kịch bản on-the-fly: thời gian dựng chỉ mục
+
+Mục tiêu (người dùng chọn 2026-10-09): độ chính xác đã xong (0 lỗi), nên tối ưu tiếp theo là **thời gian**, bắt đầu từ kịch bản on-the-fly của §15 (mỗi truy vấn dựng chỉ mục lại từ đầu), nơi GEOS thắng 14/14 cấu hình. Ràng buộc cứng: chỉ mục và kết quả phải giữ nguyên (0 lỗi); mỗi thay đổi là một công tắc, đo A/B cùng phiên.
+
+### 16.1 Phân rã thời gian dựng theo pha
+
+`BuildStats::phase` (đồng hồ steady_clock giữa các pha, chi phí đo không đáng kể) + `n_raster_samples`, `n_cell_infos`; công cụ `tools/build_probe` (13 cấu hình: đa giác Bảng 4 + 7 quốc gia Bảng 1, bố cục Fast, lấy lần nhanh nhất của 3 lần dựng, canary 3.8–4.0 GHz):
+
+| Pha | Đa giác Bảng 4 (London, BRA, ZAF; 210–370 ms) | Quốc gia ở res Bảng 1 (0.5–8.6 s) |
+|---|---|---|
+| δ = `estimate_delta_deg(res)` | **176–199 ms, 60–85%** (cố định, không phụ thuộc đa giác) | 2–35% |
+| raster cạnh (pha 1: libh3 encode mẫu + `gridDisk` + `cellToBoundary`) | 13–74 ms | 23–30% (~1.5 µs/mẫu) |
+| ô biên (pha 2: cạnh qua `EdgeXIndex`, tâm, mặt nạ 8×8) | 9–50 ms | 16–36% (~4.5–8.6 µs/ô biên; CHL cao nhất vì chỉ mục cạnh theo x) |
+| loang Cin (pha 3: `gridDisk` mỗi ô Cin) | 8–62 ms | **22–55%** (~290–375 ns/ô Cin) |
+| khối + dẹt hóa (pha 4–5) | < 2 ms | < 1% |
+
+### 16.2 Bảng δ(res) tính sẵn (mặc định BẬT)
+
+`estimate_delta_deg` tất định (seed 1, 20 000 ô, hệ số 2), nên `delta_deg_table(res)` lưu sẵn giá trị res 0..15 dạng hexfloat (sinh bằng `build_probe --print-delta`). Test `DeltaBound.TableMatchesEstimate` khẳng định bảng **trùng từng bit** với ước lượng lúc chạy (res 0..15; quick mode 3 res) — vì vậy chỉ mục dựng bằng bảng giống hệt chỉ mục cũ (số ô Cin / biên / fallback trùng ở cả 13 cấu hình). Công tắc `TriStateOptions::delta_from_table` (false = ước lượng như §1–§15), `build_probe --estimate-delta`.
+
+A/B cùng phiên (ms, lần nhanh nhất của 3): London res 9 238 → **53** (×4.5), res 10 353 → 175; BRA res 5 237 → 61, res 6 330 → 165; ZAF res 6 208 → 32 (×6.5), res 7 294 → 115; quốc gia: VNM 1558 → 1399, USA 541 → 362, RUS 702 → 508; CAN 8.6 s không đổi (δ chỉ ~2%). Verification: 97/97 test (g++ LTO).
+
+Ước tính on-the-fly Bảng 4 (chưa đo lại bằng `juhasz_bench`): London res 9 = mã hóa 24 + dựng ~53 + join 14 ≈ 91 ms < GEOS 159 ms; Brazil / Nam Phi toàn cầu vẫn chậm hơn GEOS vì pha **mã hóa 5M điểm toàn cầu** (115–132 ms) — GEOS loại phần lớn điểm bằng hộp bao.
+
+### 16.3 Kiểm tra encoder trong đường truy vấn lô (batch_simple / batch_staged)
+
+Người dùng đề nghị xem lại «cache encoder», `batch_simple` và `batch_staged`. Công cụ `tools/encoder_probe` (4M điểm, lượt nhanh nhất của 5, biến thể xoay vòng; ns/điểm, canary 3.9–4.1 GHz trừ dòng VNM đầu 3.4–3.6):
+
+| | VNM 9 | USA 6 | CAN 8 | London 9 | BRA 5 | ZAF 6 |
+|---|---|---|---|---|---|---|
+| encode một lần gọi / theo khúc 256 (đều) | 29.1 / 29.1 | 27.2 / 27.2 | 28.5 / 28.2 | 25.3 / 25.0 | 25.6 / 25.8 | 25.9 / 25.5 |
+| Staged / Simple (đều) | 51.8 / 47.6 | 36.6 / 37.2 | 61.7 / 65.6 | 36.3 / 41.0 | 38.0 / 41.3 | 34.7 / 36.2 |
+| chỉ phần chỉ mục (cell id có sẵn), đều | 14.4 | 9.4 | 27.7 | 13.5 | 13.7 | 10.1 |
+| encoder ÷ Staged: đều / toàn cầu | 56% / 77% | 74% / 75% | 46% / 70% | 69% / 78% | 68% / 77% | 73% / 78% |
+| điểm Fibonacci toàn cầu nằm trong hộp bao | 0.25% | 31% | 4.0% | 0.00% | 4.1% | 1.1% |
+
+Kết luận:
+- **Không có chi phí cố định nào để cache** trong encoder: gọi theo khúc 256 điểm (như `batch_staged`) bằng gọi một lần (±1%). `make_kernel_params` / `FinishCtx` / bảng tĩnh là vài lệnh mỗi lần gọi, so với ~6.5 µs mã hóa mỗi khúc.
+- `batch_simple` (Pha 3) không nhanh hơn `batch_staged` một cách nhất quán (±10%, tùy cấu hình); giữ Staged làm mặc định, không đáng tối ưu riêng Simple.
+- **Encoder là 46–78% thời gian truy vấn**, mỗi điểm ~25–29 ns. Không có chi phí cố định nào để cache; muốn nhanh hơn phải giảm chính công việc của encoder (xem §16.4).
+
+Ghi chú (2026-10-13): đã thử lưới thô Stage 0 đặt trước encoder (bỏ qua mã hóa cho điểm ở ô chắc chắn trong / ngoài): điểm đều ×5.9–7.4, nhưng chậm 5–10% trên điểm sát biên và là bộ lọc hộp bao ngoài cấu trúc DGGS (GEOS / Juhász cũng đặt được), nên bị gỡ khỏi codebase; lượt đo nằm trong `docs/results/history.zip` (`archive/benchmark_2026-10-13_1530_stage0_thu/`).
+
+### 16.4 Encoder: ba cải tiến nhỏ, một thử nghiệm không có tác dụng
+
+Phân rã encoder trên khúc 512 điểm (`encoder_probe --stages`, AVX2, ns/điểm, trung bình VNM 9 / USA 6 / CAN 8 / BRA 5, điểm đều và toàn cầu): front end (lượng giác + chiếu + làm tròn lục giác) **15.4**, vòng chữ số vector **3.0**, hoàn tất ô (ô gốc + xoay, vô hướng) **7.5**, tổng **25.9**.
+
+Đã làm (A/B xen kẽ cùng phiên giữa binary cũ và mới, 3 lượt, nhất quán):
+1. **Tìm mặt gần nhất theo 10 cặp đối cực** (`h3_encoder_kernel.hpp`, `kAntipode`): 20 tâm mặt đi thành 10 cặp (c, −c), nên max trên 20 giá trị v·c_f = max trên 10 cặp của |v·c_p|, mặt thắng là đại diện hoặc đối cực tùy dấu. 10 tích vô hướng thay vì 20. Tâm mặt trong bảng libh3 chỉ là âm bản của nhau đến ~1e-16 (không từng bit), nên `best` có thể lệch ≤ 1 ulp, nằm trong ngân sách Ka của dải bảo vệ; điểm gần hòa / gần biên ô vẫn rơi về libh3 nên kết quả cuối vẫn trùng libh3 (test hiện có so với libh3 trên hàng triệu điểm ngẫu nhiên và đối kháng; test mới `Encoder.FaceCentersAreAntipodalPairs` khẳng định cấu trúc cặp). Front end 15.4 → 14.0.
+2. **Cache hằng số theo res** (`KernelParams`, `FinishCtx` thành thành viên của `H3VecEncoder`, tính một lần ở constructor thay vì mỗi lần gọi `run_kernel` / `encode`), **bỏ đếm thống kê khi `stats == nullptr`**, và **front end ghi đầu ra dạng vector** (`V::store_i32` + một từ cờ ghép từ bảng `kMaskBytes` thay vì vòng vô hướng theo từng lane): front end 14.0 → 13.5, encode 24.8 → 24.0.
+
+Tổng: encode **25.9 → 24.0 ns/điểm (−7.5%)**, front end −12%. Đầu-cuối `contains_batch` (một luồng, `encoder_probe`): điểm đều 41.7–43.7 → 39.8–40.1 ns (−5%), điểm toàn cầu 33.7–35.3 → 31.7 ns (−6%); phần chỉ mục (không encoder, `cells_only`) không đổi (15.0 vs 14.8).
+
+Đã thử, KHÔNG có tác dụng, đã gỡ: gộp ba lần tra bảng ô gốc (ô gốc, số lần xoay, cờ ngũ giác) thành một lần đọc `uint16` trong `finish_cell`: 23.9 → 23.9 ns.
+
+Về `batch_staged` / `batch_simple`: gọi encoder theo khúc 256 điểm bằng gọi một lần (§16.3); phần chỉ mục của `batch_staged` ~15 ns/điểm, phần lớn là chờ bộ nhớ ở bảng khối (thuc − xep = 3–8 ns); không tìm thấy việc thừa đo được. `batch_simple` (Pha 3) chậm hơn `batch_staged` 5–7% (42.1–43.1 vs 39.8–40.1 ns), không có đường sản xuất nào gọi nó (chỉ ablation), nên không tối ưu riêng.
+
+Còn lại (chưa làm): hoàn tất ô 7.5 ns (30% encoder): xoay chữ số theo bảng 9 bit mỗi cụm; vector hóa phép tra ô gốc + xoay bằng gather có thể cắt ~3–4 ns nhưng đụng vòng chữ số của cả ba backend (AVX-512 chỉ kiểm được dưới SDE).
+
+### 16.5 Loang vùng Cin theo khối (`FloodMode::Blocks`, mặc định)
+
+Loang vùng Cin từng ô (gridDisk + 6 phép tra băm mỗi ô, ~375 ns / ô Cin) chiếm 22–55% thời gian dựng đa giác lớn. `flood_interior_blocks` (`include/pip/dggs/interior_flood.hpp`, `src/interior_flood.cpp`) làm theo khối 49 ô (con của tổ tiên res−2, đơn vị của `CellBlockTable`): khối có ô biên / Fallback («lẫn») chia các ô còn lại thành thành phần liên thông trong khối (bảng kề nội khối, mặt nạ 49 bit) và mỗi thành phần một PiP chính xác ở tâm; khối không có ô đặc biệt («thuần») liên thông toàn bộ nên một PiP cho cả khối, và khối thuần ở trong được tìm bằng BFS trên các khối thuần kề nhau xuất phát từ khối thuần kề một khối lẫn. 12 khối có tổ tiên ngũ giác xử lý từng ô (`cellToChildren`). Giả định cấu trúc H3, **kiểm toàn cầu** ở res 2–5 trong `InteriorFlood.GlobalAssumptionsHold` (mọi ô, mọi cặp ô kề; > 2.2 triệu cặp ở res 5): (1) hai ô kề nhau thuộc hai khối khác nhau thì tổ tiên của chúng cách đúng 1 vòng; (2) quan hệ kề giữa các ô con trong một khối giống hệt nhau với mọi tổ tiên lục giác (một mẫu, 240 cặp có hướng).
+
+Kết quả GIỐNG HỆT loang từng ô (`FloodMode::Cells`, giữ làm bản tham chiếu): test so sánh tập Cin, số ô biên / Fallback / khối và bộ nhớ trên đa giác sao có lỗ (res 2–9), bờ biển fractal, đa giác rộng 6° và 50°, sát antimeridian, sát cực, bé hơn một khối và bao quanh từng ô ngũ giác. Trên 13 cấu hình thật, số ô Cin / biên / Fallback trùng. Pha loang (ms, cùng phiên): CAN 8 4009 → 527, NOR 9 1689 → 198, VNM 9 792 → 69, IDN 8 646 → 74, CHL 8 342 → 57, London 10 58 → 6.
+
+### 16.6 Raster cạnh, mặt nạ Stage 1 và center_in
+
+Bốn thay đổi trong `TriStateIndex::build`, mỗi cái cho kết quả giống hệt cài đặt trước (test độc lập `tests/test_builder_exactness.cpp`):
+1. **Mã hóa mẫu cạnh bằng encoder vector** theo từng cạnh (id giống hệt `latLngToCell`; trước đây gọi libh3 từng mẫu, ~13% thời gian dựng theo gprof).
+2. **Bộ nhớ đệm theo cạnh** (64 ô gần nhất): ô đã xét với cùng một đoạn cho cùng kết quả (hoặc đã là ô biên / Fallback, hoặc không giao) nên bỏ qua là loại trừ chính xác; giảm các phép `segment_intersects_rect` lặp (40.6M lần trước đó).
+3. **Mặt nạ Stage 1**: chỉ thử các tiểu ô 8×8 mà hộp bao của cạnh (± biên an toàn m) có thể chạm; các tiểu ô không chạm cạnh nào và kề nhau (4 hướng) chồng nhau một dải 2m nên hợp của chúng là một vùng liên thông không giao biên đa giác ⇒ cùng trạng thái, mỗi thành phần chỉ cần một `contains` (trước đây một phép cho mỗi tiểu ô, 15.8M lần). Test so mặt nạ `m_in` / `m_out` với cài đặt vét cạn cũ (sao chép nguyên văn vào test) trên mọi ô biên của 8 cấu hình.
+4. **`center_in`** của ô biên lấy từ `BBoxEdgeSet::contains` (tập cạnh của hộp ô, chính xác và bao gồm biên; tâm nằm trong hộp) thay cho PiP toàn đa giác (~138 cạnh mỗi phép ở CAN); test so với `AcceleratedPip::contains` trên mọi ô biên.
+
+Công cụ: `tools/build_probe` (phân rã thời gian dựng theo pha, `--flood-cells`, `--estimate-delta`, `--print-delta`), `tools/encoder_probe` (`--stages`).
+
+### 16.7 Thời gian dựng chỉ mục: tổng kết (ms, một luồng, ~4.0 GHz, lần nhanh nhất của 3)
+
+Cột «trước §16» = bảng δ ước lượng lúc dựng + loang từng ô + raster / mặt nạ / center_in cũ (lượt `build_probe` đầu tiên của §16.1). Cột «δ tính sẵn» = §16.2 riêng. Cột «sau» = §16.2 + §16.5 + §16.6.
+
+| Cấu hình | trước §16 | + δ tính sẵn (§16.2) | sau (+ §16.5, §16.6) | tăng tốc toàn phần |
+|---|---|---|---|---|
+| London 9 | 238 | 53 | **26** | ×9.2 |
+| London 10 | 353 | 175 | **66** | ×5.3 |
+| Brazil 5 | 237 | 61 | **28** | ×8.5 |
+| Brazil 6 | 330 | 165 | **56** | ×5.9 |
+| Nam Phi 6 | 208 | 32 | **12** | ×17.3 |
+| Nam Phi 7 | 294 | 115 | **34** | ×8.6 |
+| VNM 9 | 1558 | 1399 | **374** | ×4.2 |
+| NOR 9 | 4372 | 3930 | **1634** | ×2.7 |
+| IDN 8 | 2112 | 1850 | **736** | ×2.9 |
+| CHL 8 | 1609 | 1425 | **722** | ×2.2 |
+| USA 6 | 541 | 362 | **161** | ×3.4 |
+| RUS 6 | 702 | 508 | **207** | ×3.4 |
+| CAN 8 | 8598 | 8615 | **2794** | ×3.1 |
+
+Số ô Cin / biên / Fallback giống hệt trước ở cả 13 cấu hình. Pha còn lại của CAN 8 (2794 ms): raster cạnh 1035, ô biên 1217, loang 490; phần lớn của raster / ô biên là `cellToBoundary` (hộp ô, ~13% theo gprof) và truy vấn tập cạnh theo x (62 cạnh mỗi ô ở CAN).
+
+### 16.8 Benchmark chuẩn sau §16 (lượt cuối 2026-10-13 18:28 UTC, sau §16.9; canary 4.04 GHz một luồng, 3.68 nhiều luồng; nhật ký Windows sạch)
+
+0 điểm sai của Tri-State / GEOS / slab, 0 điểm khác GEOS. So với lượt §15 (2026-10-07; canary 3.97 / 3.53; lượt đó nằm trong `history.zip`, `archive/benchmark_2026-10-07_0439_s15/`), trung vị 7 nước:
+
+| | §15 | §16 |
+|---|---|---|
+| Tri-State, điểm đều, một luồng (Mpts/s) | 24.3 | 28.8 |
+| Tri-State, điểm sát biên, một luồng (Mpts/s) | 15.2 | 15.6 |
+| Tri ÷ Juhász, điểm đều / sát biên | ×1.71 / ×1.09 | ×1.77 / ×1.22 |
+| Tri ÷ GEOS, điểm đều / sát biên | ×7.3 / ×8.7 | ×7.8 / ×9.0 |
+| Tri ÷ slab, điểm đều / sát biên | ×2.96 / ×4.20 | ×3.31 / ×4.28 |
+| 12 luồng, điểm đều / sát biên (Mpts/s) | 144 / 68 | 167 / 71 |
+| On-the-fly: GEOS nhanh hơn Tri-State | 14/14 cấu hình | 12/14 (Tri-State thắng ở London res 9 và 10) |
+
+Đọc kết quả, thẳng thắn: (1) hai lượt của cùng một mã (bản 17:04, trước §16.9, và bản này) lệch nhau ~5% ở điểm đều (27.5 vs 28.8) và ~7% ở Tri ÷ Juhász sát biên (×1.14 vs ×1.22), nên độ nhiễu giữa các lượt cỡ 5–10% (§14) và mức tăng truy vấn đo được trên benchmark chuẩn (+18% điểm đều, +3% sát biên) lớn hơn phần các phép đo vi mô giải thích được (encoder −12% thời gian, chiếm ~60–70% thời gian truy vấn điểm đều ≈ +8–9% thông lượng); chỉ nên tin cỡ +8–10% ở điểm đều và không đổi ở điểm sát biên (nơi encoder chỉ chiếm một phần). (2) Bộ dựng nhanh hơn ×2–5 (§16.7), kéo on-the-fly từ thua GEOS ở mọi cấu hình sang thắng ở 2/14 (đô thị London); kịch bản toàn cầu (5M điểm Fibonacci) vẫn thua GEOS vì phải mã hóa mọi điểm trong khi GEOS loại phần lớn bằng hộp bao. (3) Điểm sát biên vẫn là chỗ Tri-State chậm hơn Juhász ở USA, RUS, CAN và chưa được cải thiện đáng kể; ở 12 luồng Juhász co giãn tốt hơn (×7.0 vs ×5.9 điểm đều, ×6.3 vs ×4.7 điểm sát biên).
+
+### 16.9 Đẩy tiếp (2026-10-14): chẩn đoán bằng bộ đếm phần cứng
+
+`encoder_probe --stages` nay in thêm chu kỳ / lệnh / nhánh đoán sai mỗi điểm (PMU) cho từng pha. Phát hiện: pha «hoàn tất ô» (7–8 ns) tốn **115–125 lệnh / điểm với IPC ≈ 4.5 và gần như không đoán sai nhánh** (0.05–0.34 / điểm) ⇒ bị chặn bởi số lệnh. Mã máy (`g++ -O3 -S`) cho thấy `finish_cell` là một lệnh call thật cho từng điểm và gọi tiếp `rotate_digits` tới ba lần.
+
+1. **Ép inline `finish_cell` / `rotate_digits`** vào vòng của `encode` (`finish_cell_inl`, `[[gnu::always_inline]]`; bản có biểu tượng giữ cho test / công cụ): 115–125 → 96–107 lệnh / điểm; hoàn tất ô −1 ns; encode −4% (23.8–24.4 → 23.0–23.2 ns, 3 lượt xen kẽ).
+2. **Front end quảng bá thay gather** khi cả vector cùng một mặt (`h3_encoder_kernel.hpp`): 6 gather bảng P/Q chỉ cần khi các lane khác mặt; dữ liệu có tính cục bộ cho cả vector cùng mặt. Điểm đều: front end 13.4–13.6 → 12.8–13.1 ns (−2%); điểm toàn cầu (khác mặt) trung tính (13.4–13.5 → 13.2–13.5). Kết quả giống hệt từng bit (cùng giá trị bảng).
+3. **`BBoxEdgeSet::add_edge`: đường tắt theo hộp bao y** (cạnh nằm hẳn dưới hộp: bỏ; hẳn trên hộp: thẳng tới parity, tách `add_parity`): cùng kết quả với các phép thử chính xác (điểm (xs, ymax) nằm dưới / trên đường thẳng của cạnh nên `side` có dấu xác định); pha ô biên −6–10% (CAN 1217 → 1115 ms, NOR 652 → 580, CHL 403 → 361). Test: `BuilderExactness`, `BBox*`.
+
+Tổng encode sau §16.4 + §16.9: 25.9 → ~22.7 ns/điểm (−12%).
+
+Đã xem xét, KHÔNG làm: (a) loại bớt `cellToBoundary` (~25% bộ dựng theo gprof, 3.5M lần `_hex2dToGeo` cho CAN) bằng cận hình học từ tâm ô: chỉ cắt ~9% và đòi một cận mới phải kiểm toàn cầu; (b) vector hóa xoay chữ số (shuffle theo byte / `pdep`) cho ~3 ns: đụng cả ba backend, AVX-512 chỉ kiểm được dưới SDE; (c) tìm mặt thứ hai chỉ trên 3 mặt kề thay vì theo dõi `second` qua cả 10 cặp: cần thêm gather; (d) tính cờ «hòa mặt» từ sin r: 40% điểm rơi về libh3.
+
+## 17. Tri-State phân cấp: lưới thô theo khối
+
+Mục tiêu (người dùng, 2026-10-14): cải thiện **đáng kể** hiệu năng và thời gian bằng các phương pháp **cùng cơ sở lý thuyết** với Tri-State (phân loại ô trong / ngoài / biên rồi trả lời ngay điểm ở ô chắc chắn), không phải bộ lọc ngoài cấu trúc DGGS như Stage 0 đã bị gỡ ở §16.3. Ràng buộc cứng giữ nguyên: kết quả của mọi điểm giống hệt truy vấn phẳng (§1–§16) và đúng exact; mỗi thay đổi là một công tắc (`TriStateOptions::coarse`, `TriStateIndex::set_coarse`, `--no-coarse` của công cụ đo).
+
+### 17.1 Các phương pháp cùng cơ sở lý thuyết và điểm còn thiếu
+
+| Phương pháp | Ý tưởng | Quan hệ với Tri-State |
+|---|---|---|
+| Žalik & Kolingerová, *A cell-based point-in-polygon algorithm suitable for large sets of points*, Computers & Geosciences 27(10), 2001, tr. 1135–1145 | lưới đều, nhãn mỗi ô trong / ngoài / biên; điểm ở ô trong hoặc ngoài trả lời ngay, chỉ ô biên cần thử cục bộ | chính là Tri-State một mức (§1–§16, ô H3 thay ô vuông) |
+| Google S2: `S2RegionCoverer` (covering và *interior covering* là tập ô **nhiều cấp** của cùng lưới phân cấp), `S2ShapeIndex` | ô lớn cho vùng đồng nhất, ô nhỏ chỉ ở biên | Tri-State dùng **một** res cho mọi ô |
+| ACT, Kipf và cộng sự, *Adaptive Main-Memory Indexing for High-Performance Point-Polygon Joins*, EDBT 2020 (doi 10.5441/002/edbt.2020.31) | xấp xỉ đa giác bằng quadtree các ô, lưu trong radix tree; «true-hit filtering» tránh phép hình học ở hầu hết điểm | cùng ý «ô thô cho vùng trong / ngoài», cùng cơ sở phân cấp |
+| Raster Intervals, Georgiadis và cộng sự, SIGMOD 2023 (doi 10.1145/3588716) | xấp xỉ raster đầy / một phần / rỗng, loại sớm trước phép chính xác | cùng ba trạng thái |
+
+Điểm chung và điều Tri-State §1–§16 còn thiếu: **nhiều mức phân giải**. Với một res, mọi điểm phải mã hóa đến ô mịn nhất, và encoder chiếm 46–78% thời gian truy vấn (§16.3), trong khi 86–99% điểm đều nằm sâu trong vùng đồng nhất (cách biên đa giác nhiều ô). Mức thứ hai ở đây là **khối** (ô res−2, chính là đơn vị 49 ô con của `CellBlockTable`) nên không thêm cấu trúc dữ liệu lạ: raster 2 bit mỗi ô thô, dựng từ bảng khối đã có.
+
+### 17.2 Lưới thô: định nghĩa và tính đúng
+
+**Định nghĩa.** Mỗi mặt icosahedron có lưới hex2d của riêng nó ở mỗi res; lưới res−2 là lưới con chỉ số 49 của lưới res (cùng hướng, cùng gốc, bước lưới lớn gấp 7 lần). Với ô thô K = (mặt f, I, J) gọi R(K) là K và 6 láng giềng của nó (hệ ij của libh3: (±1, 0), (0, ±1), ±(1, 1)). Trạng thái của K:
+- `kOut` nếu cả 7 khối trong R(K) đều VẮNG trong bảng khối (không có ô Cin, ô biên, ô Fallback nào);
+- `kIn` nếu cả 7 khối đều ĐẦY (49 ô Cin);
+- `kMixed` còn lại.
+Điểm có ô thô `kOut` / `kIn` được trả lời ngay là 0 / 1; điểm còn lại đi tiếp đường §1–§16 nguyên vẹn.
+
+**Bổ đề (khối của ô mịn nằm trong vòng-1 của ô thô).** Gọi p là điểm, F ô mịn chứa p, B khối (tổ tiên res−2) của F, K ô thô gần nhất (hex Voronoi) của vị trí p' với |p' − p| ≤ e (đơn vị bước lưới mịn). Khi đó B ∈ R(K) nếu e < 3.85. *Chứng minh.* Lưới aperture-7: ô cha của một ô con là ô thô mà «hoa» 7 ô (ô tâm + 6 láng giềng) của nó chứa ô con (`_upAp7` làm tròn từng tọa độ ij; kiểm: cả 6 láng giềng của gốc đều về cha (0, 0)), nên tâm cha cách tâm con ≤ 1 bước của con; hai cấp (bước của res−1 là √7): tâm B cách tâm F ≤ 1 + √7 ≈ 3.65. Tâm F cách p ≤ 1/√3 ≈ 0.58, p' cách p ≤ e, và p' cách K ≤ 7/√3 ≈ 4.04 (bán kính phủ của lưới bước 7). Vậy |B − K| ≤ 3.65 + 0.58 + e + 4.04 = 8.27 + e, còn khoảng cách giữa hai điểm khác nhau của lưới bước 7 chỉ có thể là 0, 7, 7√3 ≈ 12.12, 14, …; 8.27 + e < 12.12 ⇔ e < 3.85 nên B = K hoặc là một láng giềng của K. ∎ Hệ quả: `kIn` ⇒ khối của ô mịn đầy ⇒ ô mịn là Cin ⇒ truy vấn phẳng trả 1; `kOut` ⇒ khối vắng ⇒ truy vấn phẳng trả 0. Kết quả giống hệt truy vấn phẳng (vốn bằng exact) mà không cần biết gì thêm về hình học.
+
+Bổ đề chỉ cần vị trí **xấp xỉ** (e < 3.85 đơn vị ô mịn): pass lưới thô chạy bằng float32 (§17.3) với sai số vị trí ≲ 9·10⁻⁷·S đơn vị (S = hệ số tỉ lệ của res), tức < 0.3 đơn vị ở res ≤ 12 (`kCoarseMaxRes`); res cao hơn không dùng lưới thô.
+
+**Biên mặt icosahedron.** Quan hệ khối ↔ (mặt, I, J) chỉ duy nhất khi các khối quanh điểm có tâm cùng mặt với điểm (khối ở sát biên mặt có thể có biểu diễn ở hai mặt, ô ngũ giác nằm ở 12 đỉnh). Vì vậy điểm chỉ được tra lưới thô khi cách biên mặt ít nhất `kCoarseSeamUnits = 8` đơn vị hex2d của res. Cách đo rẻ: mặt tốt thứ hai của mọi điểm luôn là một mặt KỀ (kiểm 900 000 điểm gồm sát biên và sát đỉnh: 0 ngoại lệ), hai tâm mặt kề nhau cách dây cung 0.7136 và biên chung nằm trên mặt phẳng v·(c_f − c_g) = 0, nên khoảng cách góc θ tới biên thỏa best − second = 0.7136·sin θ và khoảng cách trên mặt phẳng gnomonic ≥ S·sin θ đơn vị: cờ «tra được» là best − second > 0.7137·8 / S. Ngưỡng 8 đơn vị lấy dư: lý thuyết cần 1 + √7 + 1/√3 ≈ 4.2 (tâm khối cách điểm), thực nghiệm (res 9, 120 000 điểm sát biên mặt và 120 000 điểm sát đỉnh mỗi dòng, hạ ngưỡng bằng `set_coarse_seam_units`) cho thấy quan hệ vòng-1 đúng ở MỌI ngưỡng còn biểu diễn khối (`cell_face_ij`) chỉ sai khi điểm quá sát biên:
+
+| biên an toàn (đơn vị ô mịn) | 1 | 2 | 3 | 4 | 6 | **8 (mặc định)** | 12 |
+|---|---|---|---|---|---|---|---|
+| vi phạm vòng-1 (sát biên mặt \| sát đỉnh) | 0 \| 0 | 0 \| 0 | 0 \| 0 | 0 \| 0 | 0 \| 0 | **0 \| 0** | 0 \| 0 |
+| sai biểu diễn khối (sát biên mặt \| sát đỉnh) | 1709 \| 1425 | 310 \| 50 | 31 \| 0 | 0 \| 0 | 0 \| 0 | **0 \| 0** | 0 \| 0 |
+
+(res 6 và 12 cho cùng dạng: sai ở ≤ 2–3 đơn vị, sạch từ 4.)
+
+**Dựng.** `CoarseRaster::build` (phụ thuộc duy nhất vào bảng khối cuối cùng): với mỗi khối, `cell_face_ij(khóa)` (đảo của ghép chữ số: `_h3ToFaceIjk`; khóa khối là ô con GIỮA nên tọa độ mịn của nó = 7 × tọa độ ô thô) cho (mặt, I, J); mỗi mặt một cửa sổ chữ nhật (hộp bao các khối + 2 ô đệm, đệm luôn `kOut`, tọa độ ngoài cửa sổ được kẹp vào đệm nên tra cứu không rẽ nhánh); raster tạm 1 byte mỗi ô (vắng / đầy / một phần) rồi trạng thái mỗi ô thô từ 7 ô quanh nó, đóng gói 2 bit. Cửa sổ tổng quá 8M ô thì không dựng (chỉ mục chạy phẳng). Chi phí: pha `coarse` của `BuildStats` (VNM 9: 23 ms trên 374 ms; CAN 8: 100 ms trên 2.8 s; London: < 1 ms).
+
+### 17.3 Truy vấn
+
+`TriStateIndex::batch_staged` gọi `H3VecEncoder::encode_coarse` thay cho `encode` (khúc 256 điểm):
+1. **Pass 1 (float32, 8 lane AVX2; máy AVX-512 dùng chung vì đều có AVX2)** `coarse_kernel` (`h3_coarse_kernel.hpp`): lượng giác (đa thức Cephes sinf / cosf), mặt gần nhất theo 10 cặp đối cực, chiếu gnomonic, tọa độ hex2d ÷ 7, làm tròn lục giác, rồi **tra luôn raster** (chỉ số ô tính bằng float, chính xác vì mọi số nguyên < 2^24; một lệnh gather 32 bit cho từ 2 bit) và ghi kết quả 0/1 của điểm đã giải quyết cùng mặt nạ lane chưa giải quyết. Hai tối ưu của pass: (a) **đường tắt «cùng mặt với vector trước»**: mặt trước thắng cả ba mặt kề với chênh lệch ≥ ngưỡng cho cả vector ⇒ bỏ vòng quét 10 cặp mặt (cùng lập luận hình học như trên); (b) hằng số theo mặt (tâm / P / Q / cửa sổ raster) quảng bá khi cả vector một mặt, ngược lại **tra bảng bằng hoán vị thanh ghi** (`vpermps` + blend) thay cho gather (gather 8 lane ≈ 10 chu kỳ / lệnh trên Zen 3).
+2. **Pass 2** chỉ cho điểm CHƯA giải quyết, gom liền nhau bằng mặt nạ bit: encoder double + dải bảo vệ + libh3 như §1–§16 (kết quả cell id giống hệt `encode`), rồi các tầng A–D của `batch_staged` cho các điểm này.
+3. **Bộ điều khiển thích nghi**: khúc nào được giải quyết dưới 20% số điểm thì bỏ lưới thô một quãng (16, 32, … tối đa 256 khúc) rồi thử lại một khúc, nên dữ liệu hoàn toàn sát biên không phải trả chi phí pass 1 (đo: 0.97–1.05× phẳng, trong nhiễu).
+Không qua lưới thô: đường có thống kê (`QueryPath` / `EncodeStats`), cell id cho sẵn, encoder libh3, `BatchMode::Simple`, `contains_batch_profiled`, truy vấn một điểm; CPU không có AVX2 hoặc res ngoài [2, 12] thì lưới thô không được dựng.
+
+### 17.4 Kiểm thử (`tests/test_coarse.cpp`, `tests/test_coarse_index.cpp`; 15 test mới, thêm vào bộ 105 → 120)
+
+- `CoarseCells`: trên hàng triệu điểm toàn cầu, sát biên mặt và sát 12 đỉnh (res 2–12): khối của ô mịn do libh3 cho **luôn nằm trong R(K)** (0 vi phạm, kể cả khi hạ biên an toàn xuống 1 đơn vị); biểu diễn khối (`cell_face_ij`) khớp ô thô khi biên ≥ 8 (0 sai; bảng quét biên ở §17.2); mặt thứ hai luôn kề (900 000 điểm, 0 ngoại lệ); pass float32 khớp tham chiếu double (cùng mặt, ô thô khớp hoặc lệch đúng một láng giềng với tỉ lệ 0 – 0.004% ở res ≤ 8, 0.02% ở 9, 0.035% ở 10, 0.31% ở 12; cờ chỉ khác sát ngưỡng).
+- `CoarseRaster`: raster == tính vét cạn từ chính bảng khối bằng đường suy dẫn độc lập ((mặt, I, J) → ô res−2 qua `_faceIjkToH3` → con giữa → tra bảng khối) trên đa giác sao + 3 lỗ (res 6–9), bờ biển fractal (7–9), đa giác nằm ngang biên mặt (5–8): 0 sai trên mọi ô đối chiếu được.
+- `CoarseQuery`: 350 000 điểm mỗi cấu hình (đều trong hộp bao nới 10%, sát biên đa giác lệch 1e-2 … 1e-9°, toàn cầu): truy vấn qua lưới thô == truy vấn phẳng == đường libh3 một điểm == `contains_batch_mt` 4 luồng == exact trên sao + lỗ (res 6–10, cả layout Fast), fractal (7–9), qua biên mặt (5, 6, 8), đa giác rộng 24°, sát antimeridian, ô bé hơn một khối; ngoại lệ có từ trước: đa giác vĩ độ cao 84° (cạnh dài 340° kinh độ) lệch exact 37 / 92 858 điểm ở **cả đường phẳng lẫn đường libh3 một điểm** (δ của bảng không đủ ở vĩ độ đó), lưới thô vẫn giống hệt hai đường đó.
+- `CoarseEncoder`: `encode_coarse` cho đúng cell id (== `encode`) với điểm chưa giải quyết, chỉ số tăng dần, và đúng trạng thái ô mịn trong bảng khối với điểm đã giải quyết (không bao giờ là ô biên / Fallback).
+- Toàn bộ 120 test (g++ LTO), 31 test liên quan (clang-17), 24 test liên quan dưới Intel SDE (Skylake-X, encoder mịn AVX-512 + lưới thô AVX2) và nhóm `Coarse*` dưới ASan/UBSan (15 quick + 9 đầy đủ): đều qua, không báo lỗi.
+- `tools/coarse_probe` đối chiếu đầu ra có / không lưới thô trên 4M điểm đều + 4M điểm sát biên cho mỗi cấu hình trong 13 cấu hình thật (104 triệu điểm): 0 điểm khác.
+
+### 17.5 Kết quả
+
+**Điều kiện đo (đọc trước khi dùng số).** Laptop AMD Ryzen 5 PRO 7530U (AVX2) **đang chạy bằng pin: xung ~1.7–1.8 GHz** (canary của `coarse_probe`; lượt chuẩn §16.8 là 4.04 GHz), nên số tuyệt đối thấp ~2.2 lần và **chưa phải số của benchmark chuẩn**; lượt chuẩn cắm sạc ở 4.04 GHz nằm ở §17.7. Cột tỉ lệ đáng tin hơn cột tuyệt đối vì mỗi dòng đo **A/B xen kẽ cùng phiên**: cùng chỉ mục (bố cục Fast), cùng 4M điểm, bật / tắt lưới thô bằng `set_coarse`, thứ tự đảo mỗi lượt, lấy lượt nhanh nhất của 3; điểm đều = đều trong hộp bao (`make_uniform_points`), sát biên = `make_boundary_points_k` k = 3..9 như Pha 5. Độ trễ bộ nhớ cố định theo ns nên ở 4 GHz phần bộ nhớ của đường phẳng đắt hơn tương đối: tỉ lệ có thể lệch vài chục phần trăm so với bảng này. Số 12 luồng nhiễu hơn nhiều (máy chạy pin hạ xung theo tải: cột phẳng 12 luồng của điểm đều nhảy 45–92 Mpts/s giữa các cấu hình dù cùng một mã).
+
+| Cấu hình | raster (KiB) | pha dựng thêm (ms) | điểm đều được giải quyết | đều, 1 luồng: phẳng → lưới thô (Mpts/s) | tỉ lệ | đều, 12 luồng: phẳng → lưới thô (Mpts/s) | tỉ lệ | sát biên, 1 luồng: phẳng → lưới thô | tỉ lệ |
+|---|---|---|---|---|---|---|---|---|---|
+| VNM 9 | 67 | 22.4 | 95.2% | 12.9 → 58.1 | **×4.49** | 45 → 269 | ×6.03 | 9.8 → 9.7 | ×0.99 |
+| NOR 9 | 121 | 60.1 | 99.0% | 11.5 → 48.2 | **×4.20** | 81 → 306 | ×3.76 | 5.7 → 6.2 | ×1.09 |
+| IDN 8 | 112 | 21.0 | 90.1% | 12.1 → 34.9 | **×2.89** | 75 → 202 | ×2.68 | 8.5 → 8.5 | ×1.00 |
+| CHL 8 | 132 | 11.6 | 96.6% | 12.8 → 43.1 | **×3.38** | 92 → 248 | ×2.71 | 8.7 → 8.6 | ×0.99 |
+| USA 6 | 9 | 1.9 | 92.3% | 12.8 → 36.0 | **×2.81** | 59 → 198 | ×3.37 | 6.0 → 6.0 | ×1.00 |
+| RUS 6 | 11 | 3.0 | 85.9% | 12.4 → 31.2 | **×2.52** | 47 → 143 | ×3.04 | 6.9 → 6.9 | ×1.00 |
+| CAN 8 | 226 | 99.2 | 87.8% | 8.5 → 26.4 | **×3.08** | 47 → 164 | ×3.48 | 6.1 → 6.0 | ×0.98 |
+| BRA 5 | 2 | 0.2 | 62.7% | 12.6 → 18.7 | **×1.48** | 80 → 130 | ×1.62 | 5.7 → 5.5 | ×0.96 |
+| BRA 6 | 5 | 1.3 | 84.1% | 12.2 → 29.0 | **×2.38** | 66 → 164 | ×2.49 | 6.9 → 7.0 | ×1.01 |
+| ZAF 6 | 2 | 0.2 | 80.5% | 13.1 → 27.4 | **×2.09** | 55 → 157 | ×2.87 | 9.1 → 9.2 | ×1.01 |
+| ZAF 7 | 7 | 1.5 | 91.9% | 12.4 → 37.3 | **×3.02** | 49 → 172 | ×3.49 | 8.9 → 8.8 | ×0.99 |
+| LON_URBAN 9 | 1 | 0.6 | 53.7% | 13.2 → 20.7 | **×1.57** | 90 → 143 | ×1.60 | 8.3 → 7.7 | ×0.93 |
+| LON_URBAN 10 | 4 | 1.8 | 76.0% | 13.1 → 30.7 | **×2.34** | 60 → 221 | ×3.67 | 8.5 → 8.4 | ×0.99 |
+| **trung vị 13 cấu hình** | | | | | **×2.81** | | ×3.04 | | ×0.99 |
+| **trung vị 7 quốc gia (9 cấu hình)** | | | | | **×3.08** | | ×3.37 | | ×1.00 |
+
+Số điểm khác nhau giữa có / không lưới thô: **0** (13 cấu hình × {đều, sát biên} × 4M điểm = 104 triệu điểm so sánh). Ở xung pin cột «12 luồng» nhiễu mạnh: tỉ lệ 12 luồng của điểm sát biên (không in trong bảng) dao động ×0.5–2.0 dù hai chế độ chạy đúng cùng một mã (lưới thô đã tự tắt), nên nhiễu 12 luồng ở máy này cỡ ±50% và chỉ cột «1 luồng» (nhiễu ~±5%) là số có ý nghĩa; riêng điểm sát biên một luồng nằm trong ×0.93–1.09.
+
+Đọc kết quả:
+- **Điểm rải đều, một luồng: nhanh hơn ×1.5–4.5 ở cả 13 cấu hình; 7 quốc gia ×2.5–4.5, trung vị ×3.08** (VNM 9 ×4.49, NOR 9 ×4.20, CHL 8 ×3.38, CAN 8 ×3.08, IDN 8 ×2.89, USA 6 ×2.81, RUS 6 ×2.52). Càng nhiều điểm nằm sâu trong vùng đồng nhất (đa giác lớn, res vừa) càng lợi: NOR 9 giải quyết 99.0% điểm, VNM 9 95.2%; đa giác nhỏ so với ô thô thì ít hơn (London res 9: 53.7% → ×1.57; Brazil res 5 62.7% → ×1.48).
+- **Điểm sát biên: không đổi** (×0.93–1.09 một luồng, trung vị ×0.99, trong nhiễu). Lưới thô không giúp điểm nằm trong dải ô thô quanh biên, và bộ điều khiển thích nghi (§17.3) tắt nó nên không tốn thêm. Vì vậy các số **sát biên** của §16.8 (Tri/Juhász ×1.22; USA, RUS, CAN chậm hơn Juhász) KHÔNG đổi.
+- Cái giá: bộ nhớ thêm 1–226 KiB (VNM 9: 67 KiB; CAN 8: 226 KiB), pha dựng thêm 0.2–100 ms (3–7% với đa giác lớn: VNM 9 22 ms / 374 ms, CAN 8 99 ms / 2.8 s).
+- Về so sánh với Juhász: lưới thô dùng thứ bậc ô của H3 (ô cha), một thứ baseline của Juhász (một res, tập ô «tâm trong» + bảng băm) không có. Nên báo **cả hai tỉ lệ** (phẳng và phân cấp) và không trộn: tỉ lệ «×1.77 điểm đều» của §16.8 là Tri-State phẳng.
+
+Phân rã chu kỳ / điểm (điểm đều, khúc 256, 1.7–1.8 GHz, `coarse_probe --stages`): pass float32 (một mặt: 11; nhiều mặt: 21–23 chu kỳ) so với encode phẳng 84–109 chu kỳ; trên cả `encode_coarse` (gồm tra raster + mã hóa chính xác cho phần chưa giải quyết):
+
+| Cấu hình | giải quyết | pass float32 | `encode_coarse` | encode phẳng |
+|---|---|---|---|---|
+| VNM 9 | 95.2% | 10.9 | 26.0 | 83.9 |
+| NOR 9 | 99.0% | 20.7 | 33.9 | 108.5 |
+| IDN 8 | 90.1% | 21.3 | 44.4 | 94.5 |
+| CHL 8 | 96.6% | 21.8 | 36.6 | 96.1 |
+| USA 6 | 92.3% | 22.8 | 42.0 | 103.5 |
+| RUS 6 | 85.9% | 21.2 | 48.1 | 97.5 |
+| CAN 8 | 87.8% | 22.2 | 49.4 | 108.2 |
+| BRA 5 | 62.7% | 21.1 | 69.7 | 89.5 |
+| BRA 6 | 84.1% | 21.4 | 48.8 | 93.2 |
+| ZAF 6 | 80.5% | 22.3 | 52.7 | 93.7 |
+| ZAF 7 | 91.9% | 22.2 | 41.5 | 96.3 |
+| LON_URBAN 9 | 53.7% | 11.4 | 64.8 | 82.7 |
+| LON_URBAN 10 | 76.0% | 11.6 | 44.4 | 84.6 |
+
+Các bước tối ưu pass 1 (chu kỳ / điểm, cùng phiên, nhiều mặt): quét 10 cặp mặt + gather 26.6 → hoán vị thay gather 21–23; một mặt (VNM, London): 18 → 11 nhờ đường tắt «cùng mặt» (VNM 9: `encode_coarse` 34.6 → 26.0). Lần đo đầu của lưới thô (kernel double một pass, chưa float32) chỉ đạt ×1.2–2.1 (VNM 9 ×1.70, USA 6 ×1.55, CAN 8 ×2.10, London 9 ×1.23); chuyển pass 1 sang float32 và tra raster ngay trong kernel đưa lên ×1.5–4.5 (VNM 9 ×4.49).
+
+### 17.6 Giới hạn, phát hiện phụ và bước tiếp
+
+- Lưới thô chỉ lợi cho điểm **sâu trong vùng đồng nhất**; điểm sát biên và điểm trong dải ô thô quanh biên (điểm đều chưa giải quyết: NOR 1.0%, CHL 3.4%, VNM 4.8%, USA 7.7%, IDN 9.9%, CAN 12.2%, RUS 14.1%; London res 9: 46%) vẫn chạy đường §1–§16 đầy đủ, nên cải thiện của điểm đều đến từ phần điểm được giải quyết, còn phần chưa giải quyết giờ chiếm phần lớn thời gian còn lại. Hai mức thô (thêm res−1, cần cấu trúc con trong khối) sẽ thu hẹp dải đó cho đa giác nhỏ và res thô — chưa làm.
+- Cần CPU có AVX2 (kernel float32 8 lane; máy AVX-512 dùng chung, đã kiểm dưới SDE) và 2 ≤ res ≤ 12; ngoài ra chỉ mục chạy phẳng như §16. Điểm cách biên mặt icosahedron dưới 8 đơn vị ô và quanh 12 đỉnh không qua lưới thô (toàn cầu: 12% điểm ở res 5, 4.6% ở res 6, 1.7% ở res 7, 0.7% ở res 8, 0.2% ở res 9).
+- Phát hiện phụ có từ trước (không do §17): đa giác có cạnh dài 340° kinh độ ở 84° vĩ độ lệch exact 37 / 92 858 điểm ở CẢ truy vấn phẳng lẫn đường libh3 một điểm: δ(res) của bảng (§16.2) không đủ cho cạnh cung tròn lớn ở vĩ độ cao. Chưa xử lý (ngoài phạm vi); đa giác thật của benchmark không bị.
+- Bước tiếp (chưa làm, cần OK): (a) ~~chạy lại benchmark chuẩn khi cắm sạc~~ đã làm, xem §17.7; (b) ~~dựng chỉ mục song song~~ đã làm, xem §18; (c) AVX-512 16 lane cho pass 1; (d) hai mức thô cho đa giác nhỏ.
+
+### 17.7 Benchmark chuẩn sau §17 (lượt 2026-10-14 15:59 UTC, cắm sạc; canary 4.04 GHz một luồng; nhật ký Windows sạch)
+
+Chạy `scripts/run_benchmark.sh full` với lưới thô BẬT (mặc định), ~19 phút, máy cắm sạc suốt lượt (các sự kiện Kernel-Power 105 / 506 / 507 / 566 chỉ nằm trước giờ bắt đầu 6 phút). Lượt phẳng ngay trước đó (§16.8, 2026-10-13 18:28 UTC, canary 4.04 GHz) được lưu nguyên vẹn ở `history.zip`, `archive/benchmark_2026-10-13_1828_s16_flat/`; hai lượt cách nhau một ngày nhưng cùng máy, cùng canary, nên so từng dòng được (không đo lại lượt `--no-coarse` riêng; bảng A/B xen kẽ cùng phiên ở §17.5 vẫn là phép so sánh sạch nhất). 0 điểm sai của Tri-State / GEOS / slab trên 547 triệu điểm, 0 điểm khác GEOS.
+
+Tri-State một luồng, từng quốc gia (Mpts/s, §16.8 → §17):
+
+| | điểm đều | điểm sát biên |
+|---|---|---|
+| VNM 9 | 29.7 → **122.6** (×4.12) | 19.9 → 20.8 (×1.04) |
+| NOR 9 | 26.3 → **110.2** (×4.19) | 13.3 → 13.0 (×0.97) |
+| IDN 8 | 28.8 → **74.6** (×2.59) | 17.3 → 16.8 (×0.97) |
+| CHL 8 | 30.9 → **98.6** (×3.19) | 19.6 → 18.5 (×0.94) |
+| USA 6 | 30.0 → **85.0** (×2.83) | 15.4 → 15.2 (×0.99) |
+| RUS 6 | 28.6 → **72.9** (×2.55) | 15.6 → 15.9 (×1.02) |
+| CAN 8 | 18.1 → **58.8** (×3.24) | 12.4 → 12.1 (×0.97) |
+| **trung vị** | **×3.19** (×2.55–4.19) | **×0.97** (×0.94–1.04) |
+
+Trung vị 7 nước so với §16.8:
+
+| | §16.8 (phẳng) | §17 (lưới thô) |
+|---|---|---|
+| Tri-State, điểm đều, một luồng (Mpts/s) | 28.8 | **85.0** |
+| Tri-State, điểm sát biên, một luồng (Mpts/s) | 15.6 | 15.9 |
+| Tri ÷ Juhász, điểm đều / sát biên | ×1.77 / ×1.22 | **×5.54** / ×1.04 |
+| Tri ÷ GEOS, điểm đều / sát biên | ×7.8 / ×9.0 | **×24.7** / ×8.9 |
+| Tri ÷ slab, điểm đều / sát biên | ×3.31 / ×4.28 | **×10.8** / ×4.2 |
+| 12 luồng, Tri-State, điểm đều / sát biên (Mpts/s) | 167 / 71 | **452** / 65 |
+| On-the-fly: GEOS nhanh hơn Tri-State | 12/14 cấu hình | 12/14 (không đổi) |
+
+Đọc kết quả, thẳng thắn: (1) kết quả của phép A/B xen kẽ ở xung pin (§17.5, trung vị ×3.08) được xác nhận ở 4.04 GHz: ×3.19 một luồng điểm đều, cùng thứ tự các quốc gia (VNM, NOR cao nhất; RUS, IDN thấp nhất). (2) Điểm sát biên không đổi (×0.94–1.04, trong nhiễu 5–10% của §14), nên Tri ÷ Juhász sát biên ×1.22 → ×1.04 đến từ phía Juhász (dao động giữa các lượt), không phải do Tri-State chậm đi; chỗ yếu của §16.8 (USA, RUS, CAN chậm hơn Juhász trên điểm sát biên) giữ nguyên. (3) Ở 12 luồng điểm đều tăng ×2.7 (167 → 452 Mpts/s), thấp hơn một chút so với mức một luồng (×2.95), chưa tách nguyên nhân (laptop hạ xung khi chạy toàn lõi; ngoài ra phần mã hóa đã rẻ nên truy vấn nhiều luồng dễ chạm giới hạn bộ nhớ hơn); điểm sát biên 12 luồng 71 → 65 nằm trong nhiễu (lưới thô tự tắt ở đó). (4) Phần on-the-fly không đổi vì chi phí do dựng chỉ mục / phủ ô quyết định, không phải do truy vấn.
+
+## 18. Dựng chỉ mục song song (`TriStateOptions::build_threads`)
+
+Bộ dựng một luồng (§16) vẫn là chi phí lớn của kịch bản on-the-fly (CAN res 8: 2.6 s; phân rã §16.7: raster cạnh 40%, ô biên 40%, loang 18%). Cả ba pha đều chia được theo đơn vị độc lập, nên §18 chia việc cho nhiều luồng bằng `parallel_chunks` (§14). Mặc định `build_threads = 1` (hành vi cũ; `PolygonJoin` đã dựng nhiều đa giác song song nên không lồng thêm luồng); `0` = mọi luồng phần cứng. Chỉ mục thu được **giống hệt** với mọi số luồng.
+
+### 18.1 Thiết kế
+
+- **Pha 1, raster cạnh.** Cạnh được gom vào một mảng rồi chia khúc 64 cạnh. Mỗi luồng giữ tập ô biên / Fallback, bộ đệm hộp ô và bộ đệm mẫu riêng; cuối pha hợp các tập lại. Tính đúng: một ô thuộc tập ô biên khi **tồn tại** một cạnh chạm hộp ô của nó (δ-nới), và thuộc Fallback khi hộp phẳng không hợp lệ (thuộc tính của ô); cả hai là hợp theo cạnh nên không phụ thuộc thứ tự hay cách chia. Lối tắt «ô đã là ô biên thì bỏ qua» chỉ là tối ưu cục bộ. Hộp nới δ của từng ô biên được lưu cùng ô (thay cho bộ đệm `info_cache` toàn cục), nên pha 2 không phải tính lại `cellToBoundary`.
+- **Pha 2, ô biên.** Danh sách ô biên đã sắp theo id; mỗi ô chỉ đọc chỉ mục cạnh theo x (`EdgeXIndex::query` const) và ghi vào phần tử riêng của nó. Chia khúc 32 ô.
+- **Pha 3, loang vùng Cin** (`flood_interior_blocks`). (a) Khối «lẫn»: mặt nạ Cin của từng khối tính song song, rồi ghi vào bảng khối tuần tự theo thứ tự cố định. (b) BFS khối «thuần» **theo tầng**: trong mỗi tầng, PiP ở tâm từng khối và danh sách khối thuần kề (cho khối nằm trong) tính song song; ghi bit Cin và đẩy khối chưa thăm sang tầng sau làm tuần tự theo chỉ số. Thứ tự duyệt tất định và không phụ thuộc số luồng. Tầng dưới 2048 khối chạy tuần tự vì tạo luồng đắt hơn việc.
+- Thống kê `n_cell_infos` với nhiều luồng là tổng các bộ đệm riêng (một ô có thể được tính ở vài luồng) nên lớn hơn một luồng (CAN 8 +3%, NOR 9 +1%, USA 6 +37% ở 12 luồng vì đa giác nhỏ có ít ô cho mỗi luồng dùng chung); mọi thống kê khác (`n_interior`, `n_boundary`, `n_fallback`, `n_blocks`, `n_raster_samples`) và `memory_report().total()` giống hệt.
+
+### 18.2 Kết quả
+
+`build_probe --threads N`, bố cục Fast, lần nhanh nhất của 3, canary 4.0–4.1 GHz, laptop 6 lõi / 12 luồng, cắm sạc. Thời gian dựng (ms):
+
+| Cấu hình | 1 luồng | 4 luồng | 12 luồng | tăng tốc 12 luồng |
+|---|---|---|---|---|
+| CAN 8 | 2595 | 904 | 714 | ×3.6 |
+| NOR 9 | 1465 | 515 | 365 | ×4.0 |
+| IDN 8 | 682 | 230 | 166 | ×4.1 |
+| CHL 8 | 653 | 214 | 136 | ×4.8 |
+| VNM 9 | 355 | 139 | 110 | ×3.2 |
+| RUS 6 | 195 | 66 | 43 | ×4.5 |
+| USA 6 | 150 | 51 | 34 | ×4.4 |
+| LON_URBAN 10 | 66 | 24 | 18 | ×3.7 |
+| LON_URBAN 9 | 25 | 9 | 7 | ×3.6 |
+| BRA 6 | 54 | 21 | 15 | ×3.6 |
+
+Phân rã CAN 8 (ms, 1 → 12 luồng): raster 1129 → 201 (×5.6), ô biên 925 → 161 (×5.7), loang 470 → 256 (×1.8), còn lại ~95 (khối 17, dẹt hóa 34, lưới thô 42) không song song hóa. Phần tuần tự của loang nhiều khả năng là chèn bảng băm `visited` và ghi bảng khối của BFS (chưa đo riêng); 4 luồng đã đạt ×2.6–3.1, 12 luồng (6 lõi vật lý) thêm 10–40% so với 4 luồng.
+
+### 18.3 Kiểm chứng
+
+- `tests/test_parallel_build.cpp` (4 test): với 1 / 2 / 3 / 0 luồng, trên sao có lỗ, bờ biển fractal, đa giác 10 cạnh, đa giác ở 80° vĩ độ (có ô Fallback) và đa giác bán kính 8° ở res 8 (tầng BFS vượt ngưỡng song song): cùng số ô Cin / biên / Fallback / khối / mẫu cạnh, cùng bộ nhớ, **cùng từng khối của bảng khối (khóa, `in_mask`, `bnd_mask`, `rank_base`), cùng từng ô biên (id, chỉ số k, hộp, `center_in`)** và cùng đáp án trên 300 nghìn điểm (đều + sát biên).
+- Các test loang cũ (`Blocks == Cells`) và `BuilderExactness` vẫn qua. Toàn bộ suite: 124/124 (g++ LTO). ThreadSanitizer (`-fsanitize=thread`, trên WSL2 phải chạy dưới `setarch x86_64 -R`): 13/13 test song song / loang, không có cảnh báo.
+- Công cụ: `build_probe --threads N`.
+
+### 18.4 Giới hạn
+
+- Tăng tốc dừng ở ×3–5 với 12 luồng: loang BFS còn một phần tuần tự và laptop chỉ có 6 lõi vật lý. Có thể song song hóa tiếp bằng cách thay bảng băm `visited` bằng bảng băm đồng thời hoặc bộ nhớ tạm theo luồng, và bằng nhóm luồng tạo sẵn thay cho tạo luồng mỗi tầng; chưa làm.
+- Mặc định 1 luồng nên các benchmark chuẩn (§17.7) không đổi; số on-the-fly chưa đo lại với `build_threads > 1` (kịch bản của Juhász là một luồng, nên so sánh công bằng vẫn dùng 1 luồng).

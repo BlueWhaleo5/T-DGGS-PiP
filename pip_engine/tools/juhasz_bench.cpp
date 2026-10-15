@@ -34,7 +34,6 @@
 #include "data_generator.hpp"
 #include "pip/core/accelerated_pip.hpp"
 #include "pip/core/parallel.hpp"
-#include "pip/dggs/delta_bound.hpp"
 #include "pip/dggs/tri_state_grid.hpp"
 #include "pip/engine/juhasz_baseline.hpp"
 #ifdef PIP_HAVE_GEOS
@@ -88,13 +87,15 @@ struct Built {
   std::unique_ptr<JuhaszBaseline> juh;
   std::vector<std::unique_ptr<GeosBaseline>> geos;  // [0] dùng cho 1 luồng; đủ một bản mỗi luồng cho đo đa luồng
   double t_tri = 1e300, t_juh = 1e300, t_juh_fill = 1e300, t_geos = 1e300;
-  double t_delta = 1e300;  // phần của t_tri: estimate_delta_deg(res) — chỉ phụ thuộc res, giống nhau với mọi đa giác (đo riêng)
   std::size_t ram_tri = 0, ram_juh = 0, ram_geos = 0, n_cover = 0, n_tri_cells = 0;
   long long cover_only_h3 = 0, cover_only_tri = 0;  // ô chỉ có trong phủ libh3 / chỉ có trong tập «tâm trong» của Tri-State
 };
 
+bool g_coarse = true;  // --no-coarse: không dựng lưới thô (§17), tức Tri-State phẳng như §1–§16
+
 TriStateOptions tri_options() {
   TriStateOptions o;
+  o.coarse = g_coarse;
   o.layout = StoreLayout::Fast;  // như benchmark chuẩn; retain_reference = false (cấu hình dùng thật)
   return o;
 }
@@ -108,9 +109,6 @@ Built build_all(const Polygon& poly, int res, unsigned pool, bool quick) {
     for (int k = 0; k < 3; ++k) {
       switch ((k + round) % 3) {
         case 0: {
-          const double d0 = now_s();
-          (void)estimate_delta_deg(res);
-          b.t_delta = std::min(b.t_delta, now_s() - d0);
           const double t0 = now_s();
           auto idx = std::make_unique<TriStateIndex>(TriStateIndex::build(poly, res, tri_options()));
           b.t_tri = std::min(b.t_tri, now_s() - t0);
@@ -175,7 +173,9 @@ struct Row {
   int res = 0;
   unsigned threads = 1;
   double encode_s = kNaN, cover_s = kNaN, join_s = kNaN, fused_s = kNaN;
-  double cover_delta_s = kNaN, cover_polyfill_s = kNaN;  // phần của cover_s: δ của Tri-State / polygonToCells của Juhász
+  // phần của cover_s: polygonToCells của Juhász. cover_delta_s (thời gian estimate_delta_deg của Tri-State) chỉ có ở các lượt §15–§18; từ §19
+  // bộ dựng không còn δ nên cột luôn trống (giữ để CSV cùng dạng với các lượt cũ trong history.zip).
+  double cover_delta_s = kNaN, cover_polyfill_s = kNaN;
   std::size_t vector_matched = 0, matched = 0, missed = 0, extra = 0, cells = 0, ram = 0;
   double canary = kNaN;
   std::string note;
@@ -422,7 +422,7 @@ void run_config(Ctx& c, const Built& b, int res, const Points& p, const std::vec
     const bool m = T != 1;
     const J& j = m ? jm : j1;
     auto row = [&](const char* method, double e, double cov, double jn, double fu, const Acc& acc, std::size_t ncell, std::size_t ram,
-                   double part_delta = kNaN, double part_fill = kNaN) {
+                   double part_fill = kNaN) {
       Row r;
       r.scenario = c.scenario;
       r.polygon = c.polygon;
@@ -435,7 +435,6 @@ void run_config(Ctx& c, const Built& b, int res, const Points& p, const std::vec
       r.cover_s = cov;
       r.join_s = jn;
       r.fused_s = fu;
-      r.cover_delta_s = part_delta;
       r.cover_polyfill_s = part_fill;
       r.vector_matched = vec_pos;
       r.matched = acc.matched;
@@ -450,9 +449,9 @@ void run_config(Ctx& c, const Built& b, int res, const Points& p, const std::vec
       std::printf("  %-10s T=%-2u enc %8.4f  cover %8.4f  join %8.4f  fused %8.4f  | tổng %8.4f s  matched %9zu (vector %zu) miss %zu extra %zu\n",
                   method, T, std::isnan(e) ? 0.0 : e, cov, jn, std::isnan(fu) ? 0.0 : fu, tot, acc.matched, vec_pos, acc.missed, acc.extra);
     };
-    row("tristate", te[m ? 2 : 0], b.t_tri, j.tri, j.ftri, a_tri, b.tri->stats().n_interior + b.tri->stats().n_boundary, b.ram_tri, b.t_delta);
-    row("juhasz", te[m ? 2 : 0], b.t_juh, j.juh, j.fjuh, a_juh, b.n_cover, b.ram_juh, kNaN, b.t_juh_fill);
-    row("juhasz_h3", te[m ? 3 : 1], b.t_juh, j.juh, kNaN, a_juh, b.n_cover, b.ram_juh, kNaN, b.t_juh_fill);
+    row("tristate", te[m ? 2 : 0], b.t_tri, j.tri, j.ftri, a_tri, b.tri->stats().n_interior + b.tri->stats().n_boundary, b.ram_tri);
+    row("juhasz", te[m ? 2 : 0], b.t_juh, j.juh, j.fjuh, a_juh, b.n_cover, b.ram_juh, b.t_juh_fill);
+    row("juhasz_h3", te[m ? 3 : 1], b.t_juh, j.juh, kNaN, a_juh, b.n_cover, b.ram_juh, b.t_juh_fill);
     row("geos", 0.0, b.t_geos, j.geos, kNaN, a_geos, 0, b.ram_geos);
   }
   if (enc_mismatch != 0) std::printf("  !! encoder vector khác libh3 ở %zu điểm\n", enc_mismatch);
@@ -466,9 +465,9 @@ int probe(const std::string& data, const std::string& name, const std::vector<in
   std::printf("%s: %zu vòng, %zu đỉnh\n", name.c_str(), poly.rings.size(), poly.num_vertices());
   for (int r : res) {
     const Built b = build_all(poly, r, 1, true);
-    std::printf("  res %2d: tri %.3f s (δ %.3f s; %zu Cin + %zu biên)  juhász %.3f s (polygonToCells %.3f s, %zu ô)  geos %.4f s  | phủ libh3 − tâm "
+    std::printf("  res %2d: tri %.3f s (%zu Cin + %zu biên)  juhász %.3f s (polygonToCells %.3f s, %zu ô)  geos %.4f s  | phủ libh3 − tâm "
                 "Tri-State: +%lld / −%lld ô\n",
-                r, b.t_tri, b.t_delta, b.tri->stats().n_interior, b.tri->stats().n_boundary, b.t_juh, b.t_juh_fill, b.n_cover, b.t_geos, b.cover_only_h3,
+                r, b.t_tri, b.tri->stats().n_interior, b.tri->stats().n_boundary, b.t_juh, b.t_juh_fill, b.n_cover, b.t_geos, b.cover_only_h3,
                 b.cover_only_tri);
     std::fflush(stdout);
   }
@@ -492,6 +491,7 @@ int main(int argc, char** argv) {
     else if (a == "--dir") dir = next();
     else if (a == "--data") data = next();
     else if (a == "--env") env = next();
+    else if (a == "--no-coarse") g_coarse = false;
     else pos.push_back(a);
   }
   if (!pos.empty() && pos[0] == "probe") {
@@ -520,6 +520,7 @@ int main(int argc, char** argv) {
   if (!env.empty()) {
     std::ofstream f(env);
     f << "juhasz_bench (§15): profile=" << profile << ", luồng phần cứng " << hw << ", canary lúc bắt đầu " << can << " GHz\n";
+    f << "lưới thô Tri-State phân cấp (§17): " << (g_coarse ? "BẬT (mặc định)" : "TẮT (--no-coarse, Tri-State phẳng §16)") << "\n";
     f << "urban: LON_URBAN (ne_10m_urban_areas chứa -0.1276,51.5072), " << urban_n << " điểm hỗn hợp Gaussian 5 cụm (seed 201), res";
     for (int r : urban_res) f << ' ' << r;
     f << "\nglobal: lưới Fibonacci toàn cầu, n =";

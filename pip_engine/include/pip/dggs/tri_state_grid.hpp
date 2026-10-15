@@ -10,21 +10,31 @@
 #include "pip/core/stage_profile.hpp"
 #include "pip/core/types.hpp"
 #include "pip/dggs/h3_encoder.hpp"
+#include "pip/dggs/interior_flood.hpp"
 #include "pip/dggs/query_types.hpp"
 #include "pip/index/boundary_cell.hpp"
 #include "pip/index/boundary_store.hpp"
 #include "pip/index/cell_block_table.hpp"
 #include "pip/index/cell_hash.hpp"
+#include "pip/index/coarse_raster.hpp"
 #include "pip/index/fast_boundary_store.hpp"
 
 namespace pip {
 
 struct BuildStats {
   int res = 0;
-  double delta_deg = 0.0;
+  double delta_deg = -1.0;  // δ đã dùng (TriStateOptions::delta_deg, cách cũ); < 0 = hộp cung chính xác (§19)
   std::size_t n_interior = 0, n_boundary = 0, n_fallback = 0;
   std::size_t n_blocks = 0;  // số khối chữ số trong bảng trạng thái ô
   double build_seconds = 0.0;
+  // Phân rã build_seconds theo pha (§16; steady_clock, tổng các pha = build_seconds trừ vài µs):
+  //   init = AcceleratedPip + encoder; raster = pha 1 (mẫu cạnh → ô + vòng-1); bcells = pha 2 (cạnh, tâm, mặt nạ của ô biên);
+  //   flood = pha 3 (loang vùng Cin); blocks = pha 4; flatten = pha 5 (kho phẳng); coarse = pha 6 (lưới thô, §17).
+  struct Phases {
+    double init = 0, raster = 0, bcells = 0, flood = 0, blocks = 0, flatten = 0, coarse = 0;
+  } phase;
+  std::size_t n_raster_samples = 0;  // số mẫu cạnh đã encode ở pha 1
+  std::size_t n_cell_infos = 0;      // số lần cellToBoundary (hộp ô) ở pha 1–2
 };
 
 // Bố cục kho ô biên: Compact = Pha 3 (nhỏ nhất, chỉ mục Rank/Select/CSR); Fast = Pha 4 (bản ghi 128 byte nhúng 2 cạnh,
@@ -37,14 +47,19 @@ enum class StoreLayout : std::uint8_t { Compact, Fast };
 enum class BatchMode : std::uint8_t { Simple, Staged };
 
 struct TriStateOptions {
-  double delta_deg = -1.0;          // < 0: ước lượng tự động bằng estimate_delta_deg(res)
+  // < 0 (mặc định, §19): hộp mỗi ô là hộp cung chính xác của vùng ô (cell_box_deg, cận chứng minh được). >= 0: cách của §1–§18 — hộp các
+  // đỉnh nới đều δ độ (vd. estimate_delta_deg(res)); chỉ còn để đối chứng.
+  double delta_deg = -1.0;
+  FloodMode flood = FloodMode::Blocks;  // §16.5: loang vùng Cin theo khối 49 ô (res >= 2); Cells = loang từng ô như §1–§15
   StoreLayout layout = StoreLayout::Compact;
   BoundaryStore::Options store{};   // Compact: sơ đồ offset (Succinct/CSR) và đệm khe cạnh
   FastBoundaryStore::Options fast{};  // Fast: mức SIMD của kernel quét cạnh, bật/tắt Stage 1
   BatchMode batch = BatchMode::Staged;
+  bool coarse = true;               // §17: dựng lưới thô (Tri-State phân cấp); truy vấn lô giải quyết sớm điểm ở ô thô chắc chắn trong / ngoài
   EncoderBackend encoder_backend = EncoderBackend::Auto;     // backend của encoder vector hóa (Auto = rộng nhất khả dụng)
   DigitAssembly encoder_digits = DigitAssembly::Vector;      // cách ghép chữ số (Libh3 / Fast = Pha 2 / Vector = Pha 4)
   bool retain_reference = false;    // giữ BoundaryCell dạng AoS (kiểm thử, chẩn đoán, reflatten)
+  unsigned build_threads = 1;       // §18: số luồng cho pha raster cạnh và pha ô biên (0 = mọi luồng phần cứng); chỉ mục thu được giống hệt mọi giá trị
 };
 
 struct TriStateMemory {
@@ -52,14 +67,15 @@ struct TriStateMemory {
   std::size_t fallback = 0;  // tập ô Fallback (hiếm)
   BoundaryStore::Memory store;   // Compact: chi tiết đầy đủ; Fast: recs = bản ghi 128 byte, edges = SoA cạnh
   FastBoundaryStore::Memory fast;  // chỉ có ý nghĩa với layout Fast
-  std::size_t total() const { return blocks + fallback + store.total(); }
+  std::size_t coarse = 0;    // lưới thô (§17)
+  std::size_t total() const { return blocks + fallback + store.total() + coarse; }
 };
 
 class TriStateIndex {
  public:
   static constexpr std::size_t kNoBoundary = std::numeric_limits<std::size_t>::max();
 
-  // delta_deg < 0: ước lượng tự động bằng estimate_delta_deg(res).
+  // delta_deg < 0: hộp cung chính xác (mặc định, §19); >= 0: δ đều như §1–§18 (đối chứng).
   static TriStateIndex build(const Polygon& poly, int res, double delta_deg = -1.0);
   static TriStateIndex build(const Polygon& poly, int res, const TriStateOptions& opt);
 
@@ -140,6 +156,11 @@ class TriStateIndex {
   const H3VecEncoder& encoder() const { return *enc_; }
   const TriStateOptions& options() const { return opts_; }
   void set_batch_mode(BatchMode m) { opts_.batch = m; }  // đổi cách xử lý lô (không cần dựng lại chỉ mục)
+  // Công tắc lưới thô (§17), đổi tại chỗ để đo A/B: chỉ có tác dụng khi lưới đã dựng. Đường có thống kê (QueryPath / EncodeStats), cell id
+  // cho sẵn, encoder libh3 và BatchMode::Simple không bao giờ qua lưới thô.
+  void set_coarse(bool on) { coarse_on_ = on && !coarse_.empty(); }
+  bool coarse_enabled() const { return coarse_on_; }
+  const CoarseRaster& coarse() const { return coarse_; }
   // Công tắc hướng 2 (§12.4) của bố cục Fast, đổi tại chỗ: không dựng lại, bố cục bộ nhớ giữ nguyên (đo A/B chỉ khác đường mã).
   void set_head_path(HeadPath h) {
     fast_.set_head_path(h);
@@ -175,6 +196,8 @@ class TriStateIndex {
   CellBlockCodec codec_;
   CellBlockTable blocks_;
   CellHash fallback_{16};
+  CoarseRaster coarse_;
+  bool coarse_on_ = false;
   BoundaryStore store_;
   FastBoundaryStore fast_;
   std::vector<BoundaryCell> reference_;

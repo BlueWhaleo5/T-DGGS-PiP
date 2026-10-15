@@ -11,6 +11,16 @@ void BBoxEdgeSet::add_edge(const Edge& e) {
   const bool x_overlap = !(e.x1 < box.xmin || e.x0 > box.xmax);
   if (!x_overlap) return;  // không bao giờ chứa px ∈ [xmin,xmax] trong [x0,x1)
 
+  // Đường tắt theo hộp bao y (§16.6; cùng kết quả với các phép thử chính xác bên dưới): cạnh nằm hẳn dưới hộp không đóng góp gì; cạnh nằm hẳn
+  // trên hộp không chạm hộp và điểm (xs, ymax) nằm dưới đường thẳng của nó, tức side < 0, nên đi thẳng tới phần parity. Hai trường hợp này
+  // chiếm gần hết ~60 cạnh mà truy vấn theo x trả về cho mỗi ô biên ở đa giác phức tạp.
+  const double ey_min = std::min(e.y0, e.y1), ey_max = std::max(e.y0, e.y1);
+  if (ey_max < box.ymin) return;
+  if (ey_min > box.ymax) {
+    add_parity(e);
+    return;
+  }
+
   // Cạnh chạm hộp đóng (giao đoạn–hộp chính xác): lưu NGUYÊN tọa độ gốc, kiểm tra đầy đủ ở truy vấn.
   if (segment_intersects_rect({e.x0, e.y0}, {e.x1, e.y1}, box)) {
     edges.push_back(e);
@@ -28,7 +38,12 @@ void BBoxEdgeSet::add_edge(const Edge& e) {
   }
   if (side > 0) return;  // cạnh nằm dưới hộp: không bao giờ nằm phía trên điểm trong hộp
 
-  // Cạnh nằm trên hộp: đóng góp parity [x0 ≤ px] XOR [x1 ≤ px]
+  add_parity(e);
+}
+
+// Cạnh nằm trên hộp: đóng góp parity [x0 ≤ px] XOR [x1 ≤ px] (cạnh đứng đã bị loại trước đó khi không chạm hộp).
+void BBoxEdgeSet::add_parity(const Edge& e) {
+  if (e.x0 == e.x1) return;
   if (e.x0 <= box.xmin && box.xmin < e.x1) u0 = !u0;
   if (e.x0 > box.xmin && e.x0 <= box.xmax) {
     breakpoints.push_back(e.x0);

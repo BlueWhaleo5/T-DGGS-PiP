@@ -1,4 +1,0 @@
-# Cùng mức ISA nền với pip_engine C++: x86-64 + popcnt (C++ dùng -mpopcnt cho mọi TU của dự án). Kernel AVX2/FMA bật riêng từng
-# hàm bằng #[target_feature] và chỉ gọi sau khi kiểm tra CPU lúc chạy, giống các TU -mavx2 -mfma của bản C++.
-[build]
-rustflags = ["-C", "target-feature=+popcnt"]

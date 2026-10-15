@@ -99,6 +99,8 @@ add_library(pip_core STATIC
   src/exact_predicates.cpp
   src/bbox_edge_set.cpp
   src/delta_bound.cpp
+  src/interior_flood.cpp
+  src/coarse_raster.cpp
   src/tri_state_grid.cpp
   src/juhasz_baseline.cpp
   src/h3_encoder.cpp
@@ -201,6 +203,17 @@ add_executable(opt2_probe tools/opt2_probe.cpp)
 target_include_directories(opt2_probe PRIVATE tools)
 target_link_libraries(opt2_probe PRIVATE pip_core pip_datagen pip_options)
 
+# ---- Phân rã thời gian dựng chỉ mục theo pha (tối ưu on-the-fly, spec §16) ----
+add_executable(build_probe tools/build_probe.cpp)
+target_include_directories(build_probe PRIVATE tools)
+target_link_libraries(build_probe PRIVATE pip_core pip_options)
+add_executable(encoder_probe tools/encoder_probe.cpp)
+target_include_directories(encoder_probe PRIVATE tools)
+target_link_libraries(encoder_probe PRIVATE pip_core pip_datagen pip_options)
+add_executable(coarse_probe tools/coarse_probe.cpp)
+target_include_directories(coarse_probe PRIVATE tools)
+target_link_libraries(coarse_probe PRIVATE pip_core pip_datagen pip_options)
+
 # ---- Tests --------------------------------------------------------------------
 if(PIP_BUILD_TESTS)
   enable_testing()
@@ -219,7 +232,13 @@ if(PIP_BUILD_TESTS)
     tests/test_boundary_store.cpp
     tests/test_baselines.cpp
     tests/test_polygon_join.cpp
-    tests/test_parallel.cpp)
+    tests/test_parallel.cpp
+    tests/test_interior_flood.cpp
+    tests/test_builder_exactness.cpp
+    tests/test_coarse.cpp
+    tests/test_coarse_index.cpp
+    tests/test_parallel_build.cpp
+    tests/test_input_domain.cpp)
   target_link_libraries(pip_tests PRIVATE pip_core pip_datagen pip_options GTest::gtest_main)
   include(GoogleTest)
   gtest_discover_tests(pip_tests DISCOVERY_TIMEOUT 120)

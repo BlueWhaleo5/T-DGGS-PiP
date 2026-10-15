@@ -32,6 +32,8 @@ void kernel_avx2(const KernelParams&, const double*, const double*, std::size_t,
                  std::int32_t*, std::uint8_t*, double*, double*, double*);
 void digits_avx2(int, const std::int32_t*, const std::int32_t*, std::size_t, std::uint32_t*, std::uint32_t*,
                  std::int32_t*, std::int32_t*);
+void coarse_raw_avx2(const CoarseParams&, const CoarseView*, const double*, const double*, std::size_t, const CoarseOut&);
+void coarse_fused_avx2(const CoarseParams&, const CoarseView*, const double*, const double*, std::size_t, const CoarseOut&);
 void sincos_avx2_raw(const double* x, double* s, double* c, std::size_t n);
 std::int64_t div7_mismatches_avx2(std::int64_t limit);
 #endif
@@ -45,17 +47,6 @@ void digits_avx512(int, const std::int32_t*, const std::int32_t*, std::size_t, s
 void sincos_avx512_raw(const double* x, double* s, double* c, std::size_t n);
 std::int64_t div7_mismatches_avx512(std::int64_t limit);
 #endif
-
-// Hằng và bảng tra dùng chung cho cả lô trong phần hoàn tất ô (xem h3_encoder.cpp).
-struct FinishCtx {
-  explicit FinishCtx(int res);
-  int res;
-  int first_chunk;
-  std::uint64_t fill;
-  std::uint64_t header;  // chế độ + độ phân giải, chữ số = 7
-  const void* base;      // BaseLut
-  const void* rot;       // RotLut
-};
 
 // Phần vô hướng sau vòng chữ số: ô gốc + xoay. Trả 0 nếu đầu vào ngoài miền.
 std::uint64_t finish_cell(const FinishCtx& ctx, int face, int a0, int b0, std::uint32_t lo, std::uint32_t hi);
