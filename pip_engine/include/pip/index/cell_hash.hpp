@@ -77,6 +77,79 @@ class CellHash {
   std::vector<std::uint32_t> vals_;
   std::size_t mask_ = 0;
   std::size_t size_ = 0;
+
+  friend class CellSet;
+};
+
+// Tập khóa CellId cho hash-join «tối ưu» (baseline Juhász tối ưu, §22): như CellHash nhưng CHỈ lưu khóa (8 byte/khe thay vì 12, cùng tải
+// ≤ 0.7) và tra theo lô có prefetch: tính khe của cả lô trước, nạp sẵn khe của phần tử i + kAhead trong lúc dò phần tử i, nên các lần
+// trượt cache của bảng lớn chồng lên nhau thay vì nối tiếp. Cùng hàm băm, cùng dò tuyến tính: kết quả giống hệt CellHash::contains.
+class CellSet {
+ public:
+  explicit CellSet(std::size_t expected = 16) { rehash(CellHash::capacity_for(expected)); }
+
+  bool insert(CellId key) {  // true nếu là khóa mới
+    if ((size_ + 1) * 10 > keys_.size() * 7) rehash(keys_.size() * 2);
+    std::size_t i = slot(key);
+    while (keys_[i] != 0) {
+      if (keys_[i] == key) return false;
+      i = (i + 1) & mask_;
+    }
+    keys_[i] = key;
+    ++size_;
+    return true;
+  }
+
+  bool contains(CellId key) const {
+    for (std::size_t i = slot(key);; i = (i + 1) & mask_) {
+      if (keys_[i] == 0) return false;  // trước phép so: khóa 0 không bao giờ thuộc tập
+      if (keys_[i] == key) return true;
+    }
+  }
+
+  // out[i] = cells[i] != 0 && contains(cells[i]) (khóa 0 = mã hóa lỗi ⇒ không thuộc tập).
+  void contains_batch(const CellId* cells, std::size_t n, std::uint8_t* out) const {
+    constexpr std::size_t kBlock = 256, kAhead = 16;
+    std::size_t s[kBlock];
+    const CellId* keys = keys_.data();
+    for (std::size_t base = 0; base < n; base += kBlock) {
+      const std::size_t m = n - base < kBlock ? n - base : kBlock;
+      for (std::size_t k = 0; k < m; ++k) s[k] = slot(cells[base + k]);
+      for (std::size_t k = 0; k < m && k < kAhead; ++k) __builtin_prefetch(keys + s[k]);
+      for (std::size_t k = 0; k < m; ++k) {
+        if (k + kAhead < m) __builtin_prefetch(keys + s[k + kAhead]);
+        const CellId c = cells[base + k];
+        bool hit = false;
+        for (std::size_t i = s[k];; i = (i + 1) & mask_) {
+          if (keys[i] == c) {
+            hit = true;
+            break;
+          }
+          if (keys[i] == 0) break;
+        }
+        out[base + k] = c != 0 && hit;
+      }
+    }
+  }
+
+  std::size_t size() const { return size_; }
+  std::size_t bytes() const { return keys_.size() * sizeof(CellId); }
+
+ private:
+  std::size_t slot(CellId key) const { return static_cast<std::size_t>(CellHash::mix(key)) & mask_; }
+
+  void rehash(std::size_t cap) {
+    std::vector<CellId> ok = std::move(keys_);
+    keys_.assign(cap, 0);
+    mask_ = cap - 1;
+    size_ = 0;
+    for (CellId k : ok)
+      if (k != 0) insert(k);
+  }
+
+  std::vector<CellId> keys_;
+  std::size_t mask_ = 0;
+  std::size_t size_ = 0;
 };
 
 }  // namespace pip

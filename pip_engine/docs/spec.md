@@ -1078,7 +1078,9 @@ Theo nhóm điểm bám biên (Tri-State, các cấu hình tổng hợp và VNM)
 **Đọc kết quả.**
 - **Tác động thực trên khối lượng bám biên: ×1.01–1.15, trung vị ×1.12.** Cả 13 cấu hình đều dương, trong khi đối chứng dao động quanh 1.00. Ước lượng từ nhóm trùng đỉnh (10% × Δ) cho ×1.03–1.12, khớp trong biên nhiễu. Điểm đều và điểm cụm không đổi vì không có lane không chắc.
 - **So với Juhász trên điểm bám biên: 0.16–1.31 → 0.16–1.47.** Khoảng cách lớn nhất (F100K res 10: 0.16) không đổi. Ở đó chi phí là quét ~4–6 cạnh x-active cùng nhiều cạnh khác trong ô lớn cho **mọi** điểm (≈ 600 ns/điểm ở 1.7 GHz). Đó là việc của hướng 1 (chia ô nặng) và hướng 2 (SIMD theo điểm), không phải của đường chính xác.
-- **Nhận xét mới (cùng phiên):** với dữ liệu thật ở res 8–9 (VNM, NOR, IDN, CHL), Tri-State **đã nhanh hơn Juhász cả trên điểm bám biên** (1.10–1.47× sau tối ưu, 1.01–1.31× trước), và nhanh hơn 1.6–2.4× trên điểm đều. Ở res 8–9, bảng băm ô của Juhász phủ cả quốc gia (hàng triệu ô) nên mỗi lần tra đều trượt cache. Ở res 6 (USA, RUS) và ở đa giác tổng hợp res 10–12 thì ngược lại. Juhász sai 38–50% số điểm bám biên ở mọi cấu hình.
+- **Nhận xét mới (cùng phiên):** với dữ liệu thật ở res 8–9 (VNM, NOR, IDN, CHL), Tri-State **đã nhanh hơn Juhász cả trên điểm bám biên** (1.10–1.47× sau tối ưu, 1.01–1.31× trước), và nhanh hơn 1.6–2.4× trên điểm đều. Ở res 8–9, bảng băm ô của Juhász phủ cả quốc gia (hàng triệu ô) nên mỗi lần tra đều trượt cache. Ở res 6 (USA, RUS) và ở đa giác tổng hợp res 10–12 thì ngược lại. Juhász sai 38–50% số điểm bám biên ở mọi cấu hình. *(Đính chính §22.4:
+lợi thế này đến từ bảng băm của Juhász cài như bài — tra từng điểm, không prefetch; với bảng chỉ khóa tra theo lô có prefetch, Juhász nhanh
+hơn Tri-State trên điểm sát biên ở cả 7 nước.)*
 - Slab (×0.97–1.16) và R-tree (×0.89–1.06) cũng đi qua đường mới, nhưng chi phí của chúng bị chi phối bởi việc quét nhiều cạnh, nên tác động nằm trong nhiễu.
 - **Kết luận:** đây là một tối ưu nhỏ, an toàn, không đổi kết quả. Nó đúng hướng nhưng không thay đổi bức tranh tổng thể. Các lần chạy E1/E3/E7 đầy đủ sau hướng 1 và 2 sẽ dùng mặc định Adaptive.
 
@@ -1200,7 +1202,7 @@ Chi phí tính trên mỗi điểm thực sự vào tầng C hoặc D (PMU, th�
    - USA: chênh +100 ns = C 42 + D 70, trừ 15 ns vì A+B của Tri-State rẻ hơn bảng băm của Juhász.
    - F100K: chênh +217 ns = C 73 + D 152 − 11.
 
-   Bảng khối của Tri-State luôn rẻ hơn bảng băm của Juhász (A+B 20–35 ns so với 30–95 ns). Ở VNM res 9, bảng băm 50 MB của Juhász trượt cache: 103 chu kỳ chờ bộ nhớ mỗi điểm. Vì vậy Tri-State thắng ở đây, cả trên điểm bám biên (×1.06; riêng điểm lệch ×1.31).
+   Bảng khối của Tri-State luôn rẻ hơn bảng băm của Juhász (A+B 20–35 ns so với 30–95 ns). Ở VNM res 9, bảng băm 50 MB của Juhász trượt cache: 103 chu kỳ chờ bộ nhớ mỗi điểm. Vì vậy Tri-State thắng ở đây, cả trên điểm bám biên (×1.06; riêng điểm lệch ×1.31). *(Đính chính §22.4: đo với bảng băm tra từng điểm; tra theo lô có prefetch thì các lần trượt cache chồng lên nhau và Juhász nhanh hơn Tri-State trên điểm sát biên ở VNM, ×0.78.)*
 2. **Mã hóa H3 (chung cho cả hai phương pháp) tốn 59–67 ns.** Đó là 21–45% thời gian của Tri-State trên điểm bám biên và 67–72% trên điểm đều. Làm nhanh encoder sẽ tăng thông lượng của cả hai nhưng không thu hẹp khoảng cách tính bằng ns.
 3. **Tầng C là tính toán thuần** (thực ≈ nóng ≈ xếp; IPC 1.65–3.1), tốn 160–240 lệnh mỗi điểm vào ô biên. Con số này nhiều hơn hẳn phần việc thật cần làm (kiểm hộp, mặt nạ, 2 cạnh nhúng). Mã máy của g++-13 -O3 cho thấy:
    - `FastBoundaryStore::query_head` **không được inline** vào pipeline: mỗi điểm trả một lời gọi hàm thật, ghi `Scan` qua bộ nhớ và kiểm `path`.
@@ -2196,7 +2198,8 @@ phạm vi mục này.)
 điểm so với ~42 ns của Juhász ở 4 GHz: mã hóa ~15 ns như nhau, bảng khối rẻ hơn bảng băm, phần chênh là phép kiểm exact (lấy bản ghi ô biên +
 kiểm cạnh). Juhász bỏ phép kiểm đó nên sai 49–50% số điểm. Khoảng chênh này là giá của tính exact trên khối lượng đối nghịch, không phải một
 chỗ kém hiệu quả còn sửa được trong bố cục hiện tại. Ở 4/7 nước (VNM, NOR, IDN, CHL) Tri-State vẫn nhanh hơn Juhász cả trên điểm sát biên,
-vì bảng băm của Juhász ở res mịn trượt cache.
+vì bảng băm của Juhász ở res mịn trượt cache. *(Đính chính §22.4: chỉ đúng với bảng băm như bài; với bảng chỉ khóa tra theo lô có prefetch,
+Juhász nhanh hơn Tri-State trên điểm sát biên ở cả 7 nước, ×0.42–0.78.)*
 
 ### 20.4 Nén kiểu succinct: đo trước khi làm
 
@@ -2227,7 +2230,7 @@ Lượt §19 được lưu nguyên vẹn ở `history.zip`, `archive/benchmark_2
 |---|---|---|
 | Tri-State, điểm đều / sát biên, một luồng, trung vị 7 nước (Mpts/s) | 87.4 / 16.2 | 83.9 / 15.9 (từng nước ×0.96–1.02 / ×0.90–1.01) |
 | Tri ÷ Juhász, điểm đều / sát biên, trung vị | ×5.70 / ×1.03 | ×5.39 / ×0.88 |
-| Tri ÷ GEOS, điểm đều / sát biên, trung vị | ×24.7 / ×8.7 | ×25.1 / ×8.6 |
+| Tri ÷ GEOS, điểm đều / sát biên, trung vị | ×24.7 / ×8.7 | ×25.0 / ×8.6 |
 | 12 luồng, Tri-State, điểm đều / sát biên (Mpts/s) | 445 / 74 | 407 / 68 |
 | Tổng thời gian dựng 7 nước, một luồng (s) | 6.37 | 6.52 |
 | Bộ nhớ Tri-State, nhỏ nhất – lớn nhất (MB) | 4.50 – 47.33 | 4.50 – 47.33 |
@@ -2356,7 +2359,7 @@ bài) vẫn là tùy chọn. `test_boundary_store` sửa một chỗ ngầm gi�
 | Điểm đều một luồng, trung vị (Mpts/s); từng nước | 83.9 | 84.9; ×0.94–1.01 (trung vị ×0.96) |
 | Điểm sát biên một luồng, trung vị (Mpts/s); từng nước | 15.9 | 13.5; VNM / NOR / IDN / CHL ×0.97–1.12, USA ×0.85, RUS ×0.81, CAN ×0.79 |
 | Tri ÷ Juhász sát biên: VNM / NOR / IDN / CHL / USA / RUS / CAN | 1.38 / 1.50 / 1.17 / 0.88 / 0.63 / 0.67 / 0.83 | 1.41 / 1.49 / 1.32 / 1.00 / 0.55 / 0.56 / 0.74 |
-| Tri ÷ Juhász / GEOS, trung vị, điểm đều | ×5.39 / ×25.1 | ×5.25 / ×23.9 |
+| Tri ÷ Juhász / GEOS, trung vị, điểm đều | ×5.39 / ×25.0 | ×5.25 / ×23.9 |
 | 12 luồng, điểm đều / sát biên (Mpts/s) | 407 / 68 | 462 / 71 |
 | Tổng thời gian dựng 7 nước (s) | 6.52 | 6.73 |
 | On-the-fly, GEOS nhanh hơn: tách pha / một lệnh 1 luồng / một lệnh 12 luồng | 12 / 8 / 5 (trên 14) | 12 / 9 / 5 (trên 14) |
@@ -2366,3 +2369,184 @@ cùng tiến trình (×0.93), nhưng Juhász trên CAN cũng chậm đi 11% gi�
 con số A/B là ước lượng đáng tin hơn. Các nước res mịn và điểm đều nằm trong nhiễu giữa lượt (§14). On-the-fly một lệnh: BRA res 6, 5M điểm đổi
 phía (§20: Tri-State 106 ms, GEOS 110 ms; §21: 112.3 so với 111.9 ms — hòa trong nhiễu) nên 8 → 9/14. Chỗ Tri-State thua Juhász trên điểm sát biên (USA, RUS, CAN; §20.3)
 sâu thêm ~15% — đó là cái giá đã chọn để giữ phần succinct của bài trên đường chính; ai cần tốc độ tối đa ở res thô dùng `StoreLayout::Fast`.
+Điểm đều theo từng nước: 6/7 nước chậm đi nhẹ (×0.94–1.01, trung vị ×0.96), trong nhiễu giữa lượt nhưng cùng chiều — không nên tóm là
+«giữ nguyên» (A/B cùng tiến trình ở §21.2: 0.97–1.02).
+
+## 22. Kiểm tra công bằng và benchmark chuẩn phiên bản 2
+
+Người dùng (2026-10-19) yêu cầu năm phép kiểm thường làm với một sản phẩm nghiên cứu: số liệu có khớp dữ liệu thô không, baseline có công
+bằng không, các tài liệu có nhất quán không, thiết kế thí nghiệm, và khả năng tái lập. Sau đó duyệt sửa ba mục: (1) thêm khối lượng điểm đều
+trong đa giác và báo kèm Tri-State tắt lưới thô; (2) thêm một Juhász với bảng băm tối ưu; (3) sửa các chỗ diễn đạt sai, rồi đo lại.
+
+### 22.1 Kết quả kiểm tra (trước khi sửa)
+
+- **Số liệu so với dữ liệu thô:** hai script độc lập (không dùng `report_*.py`) tính lại Bảng 1–3 từ `results.csv` (310 ô) và các con số đếm
+  của Bảng 4 từ `results_juhasz.csv` (12/14, 9/14, 5/14, 14/14, khoảng Level 2, encode rate, join speedup): **0 ô lệch**.
+- **Cách đếm điểm:** «0 điểm sai trên 547 triệu điểm» là số *lần đánh giá*: `bench_mt` đo lại đúng các điểm của `bench` ở 6 mức luồng. Số điểm
+  khác nhau là 85 triệu. Các hàng Tri-State / Juhász của Bảng 2 (`bench_res`) không được kiểm chéo với GEOS (cột `vs_geos_mismatch` trống) vì
+  GEOS đo ở một lượt riêng.
+- **Khối lượng «điểm đều»** rải trong hộp bao, nên phần lớn điểm nằm ngoài đa giác: tỉ lệ điểm trong là NOR 1.5%, CHL 4.6%, USA 5.9%,
+  IDN 19.8%, RUS 20.0%, VNM 25.7%, CAN 46.2% (hộp bao của RUS và USA gần trọn 360° kinh độ vì lãnh thổ vắt qua kinh tuyến 180°). Lưới thô (§17)
+  trả lời các điểm đó rất rẻ; Juhász, GEOS, slab không có cơ chế tương đương. Các tỉ số ×5.25 (Juhász) và ×23.9 (GEOS) của §21.5 phần lớn đến từ đây.
+- **Baseline Juhász chưa tối ưu:** bảng `CellHash` lưu cả mảng giá trị 4 byte không dùng (12 byte/khe), tra từng điểm, không prefetch,
+  trong khi Tri-State có pipeline lô có prefetch. Cách cài bám mô tả của bài nhưng không phải bản tốt nhất của phương pháp đó; các nhận xét
+  «Tri-State nhanh hơn Juhász cả trên điểm sát biên ở res mịn vì bảng băm của Juhász trượt cache» (§12.1, §12.3, §20.3) dựa vào điểm này.
+- **Baseline khác:** slab chia ~√L dải cố định, không dò tham số (CAN điểm đều ×21.6, CHL sát biên ×12.6 cho thấy baseline yếu ở đa giác dài
+  theo vĩ độ); bộ nhớ của GEOS là mức tăng heap (`mallinfo2`, gồm chi phí bộ cấp phát), các phương pháp khác tính bằng byte của cấu trúc.
+- **Tài liệu:** README gốc vẫn dùng số của Tri-State phẳng §16 (GEOS ×8.9, Juhász ×1.8, 167 Mpts/s), 96 test C++ / 16 pytest (thực tế 133 / 23),
+  encoder «23–32 lần»; spec §20.5 và §21.5 ghi Tri ÷ GEOS ×25.1 trong khi dữ liệu cho ×25.05 (đã sửa thành ×25.0); sau §21 điểm đều được
+  tóm thành «giữ nguyên» trong khi 6/7 nước chậm đi (trung vị ×0.96, trong nhiễu nhưng cùng chiều).
+- **Thiết kế / tái lập** (chưa sửa ở lượt này): mỗi ô là lượt nhanh nhất của 5 lượt, không ghi độ phân tán; ba kết quả trong spec (§20.3,
+  §20.4, §21.2) đến từ chương trình tạm không đưa vào kho; script sinh PDF nằm ngoài kho.
+
+### 22.2 Thay đổi (benchmark chuẩn phiên bản 2)
+
+- `include/pip/index/cell_hash.hpp`: `CellSet` — tập chỉ lưu khóa (8 byte/khe, tải ≤ 0.7, cùng hàm băm và dò tuyến tính với `CellHash`),
+  `contains_batch` tính khe của cả lô 256 phần tử trước rồi prefetch khe của phần tử i + 16 trong lúc dò phần tử i. Khóa 0 không bao giờ thuộc tập.
+- `JuhaszBaseline`: tham số `JuhaszTable {Paper, Tuned}` (mặc định Paper, mọi lời gọi cũ không đổi); Tuned dùng `CellSet` cho mọi đường
+  (một điểm, lô, lô cell id). Kết quả hai bảng giống hệt.
+- `benchmark/data_generator.hpp`: `fill_uniform_inside_soa` — lấy mẫu loại bỏ theo lô 2^20 ứng viên đều trong hộp bao, giữ ứng viên mà vị từ
+  (ở đây `AcceleratedPip`, exact, chạy song song) đánh dấu nằm trong; tất định theo seed.
+- `tools/phase5_bench.cpp`:
+  - `bench`: thêm khối lượng `inside` (10M điểm đều trong đa giác, seed 105) bên cạnh `uniform` (seed 101) và `boundary` (seed 102); thêm hai
+    phương pháp `tristate_flat` (cùng chỉ mục, `set_coarse(false)` chỉ trong lúc chạy, đo xen kẽ với `tristate`) và `juhasz_tuned`.
+  - `bench_res`: thêm `juhasz_tuned`; đầu ra GEOS của từng khối lượng được giữ lại làm oracle cho mọi hàng theo res (`measure_rr` nhận
+    `geos_out` có sẵn).
+  - `bench_mt`: thêm `juhasz_tuned`.
+- `tools/juhasz_bench.cpp`: hàng `juhasz_tuned` (cùng phủ libh3; cover_s = polygonToCells + dựng bảng tối ưu; join và đường một lệnh đo trong
+  cùng vòng xoay); cảnh báo nếu kết quả khác `juhasz`.
+- Báo cáo: `report_benchmark.py` — Bảng 1 có cột «% trong» và ba khối lượng, **Bảng 1b** (kiểm tra công bằng), Bảng 2 / 3 / Hình 1–5 có
+  Juhász tối ưu, «Kết quả chính» đếm điểm khác nhau và số lần đánh giá, số hàng có kiểm chéo GEOS, và kết luận theo số đo (vùng ±10% = ngang);
+  `report_juhasz.py` — Bảng 4a/4b có Juhász tối ưu, mục 5 của «Đọc Bảng 4» so cả hai bảng; `visualize_results.py` có màu cho hai phương pháp mới.
+- Test mới: `CellSet.MatchesCellHashIncludingZeroKeyAndBatches`, `TriState.JuhaszTunedTableMatchesPaperTable` (res 7 và 9, mọi đường, ô 0,
+  dựng từ chỉ mục lẫn từ phủ libh3), `DataGenerator.UniformInsidePointsAreInsideDeterministicAndUniform`. g++-13 136/136, pytest 23/23,
+  clang và ASan + UBSan sạch ở các test mới và liên quan.
+
+### 22.3 Benchmark chuẩn phiên bản 2 (lượt 2026-10-19 05:50–06:17 UTC, cắm sạc; canary một luồng trung vị 3.98 GHz; nhật ký Windows sạch)
+
+Lượt §21 được lưu nguyên vẹn ở `history.zip`, `archive/benchmark_2026-10-15_0838_s21/`. Engine không đổi so với §21, nên lượt này cũng là phép
+đo nhiễu: Tri-State lượt mới ÷ lượt §21 trung vị ×0.99 (từng nước ×0.94–1.04 điểm đều, ×0.96–1.22 sát biên); Juhász, GEOS, slab ×0.99–1.02.
+
+**Độ đúng:** 0 điểm sai của Tri-State, Tri-State phẳng, GEOS, slab trên **149 triệu điểm khác nhau** (617 triệu lần đánh giá của Tri-State);
+0 điểm khác GEOS trên 241 hàng có kiểm chéo, nay gồm cả Bảng 2. Hai bảng của Juhász cho kết quả giống hệt nhau ở mọi hàng.
+
+| Trung vị 7 nước, một luồng | đều · hộp bao | đều · trong đa giác | sát biên |
+|---|---|---|---|
+| % điểm nằm trong đa giác | 19.8% | 100% | 55.1% |
+| Tri-State (Mpts/s) | 82.6 | 55.4 | 13.0 |
+| Tri-State phẳng (tắt lưới thô) | 27.6 | 28.2 | 13.2 |
+| Juhász như bài / Juhász tối ưu | 15.6 / 23.9 | 21.6 / 29.8 | 15.3 / 27.7 |
+| Juhász sai | 0.008–0.20% | 0.12–0.57% | 46–50% |
+| Tri ÷ chính nó khi tắt lưới thô | ×3.23 (×2.46–4.42) | ×2.03 (×1.63–3.54) | ×0.99 (×0.98–1.01) |
+| Juhász tối ưu ÷ như bài | ×1.59 (×1.15–2.39) | ×1.31 (×1.05–1.38) | ×1.81 (×1.24–2.07) |
+| Tri ÷ Juhász như bài | ×5.74 (×2.78–13.45) | ×2.75 (×1.70–5.37) | ×1.04 (×0.54–1.51) |
+| **Tri ÷ Juhász tối ưu** | **×3.09 (×2.32–5.62)** | **×1.99 (×1.53–3.89)** | **×0.64 (×0.42–0.78)** |
+| Tri phẳng ÷ Juhász tối ưu | ×1.11 (×0.73–1.30) | ×0.94 (×0.60–1.10) | ×0.65 |
+| Tri ÷ GEOS | ×23.1 | ×17.7 | ×8.0 |
+
+Bộ nhớ bảng tối ưu nhỏ hơn bảng như bài đúng ×1.50 (VNM res 10: 403 → 268 MB). Bảng 2 (VNM): Juhász tối ưu res 7 → 10 = 1.05 → 268 MB,
+33.2 → 21.5 Mpts/s trên điểm đều (bảng như bài 28.2 → 7.7), vẫn sai 43–50% trên điểm sát biên. 12 luồng: Tri-State 434 / 68 Mpts/s
+(đều / sát biên); Tri ÷ Juhász như bài / tối ưu / GEOS / slab = ×4.23 / ×3.09 / ×28.2 / ×11.18 trên điểm đều, ×0.77 / ×0.55 / ×8.5 / ×3.90
+trên điểm sát biên. Bảng 4: on-the-fly không đổi (GEOS nhanh hơn Tri-State 12/14 tách pha, 8/14 một lệnh một luồng, 5/14 một lệnh 12 luồng;
+BRA res 6, 5M điểm lại đổi phía như ở §21.5 — hòa trong nhiễu); Level 2 join Juhász tối ưu ÷ Tri-State ×0.71–1.57 (trung vị ×1.28, bảng như
+bài ×1.66), vì ở kịch bản toàn cầu phần lớn điểm rơi vào ô vắng mà bảng khối trả lời rẻ.
+
+### 22.4 Đọc lại các kết luận cũ
+
+- **Điểm đều: phần lớn lợi thế là lưới thô.** Bỏ lưới thô đi thì Tri-State chỉ ngang Juhász tối ưu (×1.11 trên điểm đều trong hộp bao, ×0.94
+  trong đa giác; chậm hơn ở CAN ×0.60–0.73), dù vẫn đúng tuyệt đối. Tri-State phẳng đạt 26–31 Mpts/s ở 5/7 nước (CAN 17–18, NOR trong đa
+  giác 17): ~36 ns/điểm ở 4 GHz, phần lớn là mã hóa H3 (~21 ns/điểm theo encode rate của Bảng 4) cộng tra bảng khối; ở CAN res 8 bảng khối
+  13 MB vượt cache. Lưới thô thuộc DGGS (§17) nên là một phần hợp lệ của Tri-State, nhưng mọi tỉ số với phương pháp
+  không có thứ bậc ô phải đọc cùng con số phẳng. Trên điểm đều trong đa giác lưới thô vẫn có ích (×2.03): phần sâu trong vùng trong cũng được
+  trả lời ở khối thô.
+- **Điểm sát biên: Tri-State chậm hơn Juhász tối ưu ở mọi nước** (×0.42–0.78, trung vị ×0.64; ~77 ns so với ~36 ns mỗi điểm ở 4 GHz). Các nhận
+  xét ở §12.1, §12.3 và §20.3 rằng Tri-State nhanh hơn Juhász trên điểm sát biên ở VNM, NOR, IDN (CHL) vì bảng băm của Juhász trượt cache chỉ
+  đúng với bảng như bài: một bảng chỉ khóa, tra theo lô có prefetch xóa phần lợi đó (VNM res 9: 13.6 → 26.5 Mpts/s). Khoảng chênh còn lại là
+  giá của phép kiểm exact (bản ghi ô biên + kiểm cạnh), đúng phần Juhász bỏ qua và vì thế sai 46–50% số điểm này.
+- **Juhász trên điểm đều trong đa giác sai 0.12–0.57%**, gấp ×1.1–35 so với trên điểm đều trong hộp bao (0.008–0.20%; NOR ×35, CHL ×11, USA ×8,
+  CAN ×1.1 vì CAN đã có 46% điểm nằm trong): khối lượng hộp bao pha loãng độ sai bằng các điểm ở xa biên. Con số trong đa giác sát hơn với một truy vấn mà điểm nằm quanh vùng quan tâm.
+- **Kết luận còn đứng:** đúng tuyệt đối (0 sai, 0 khác GEOS); nhanh hơn GEOS ×8.0–23.1 và slab ×3.9–11.1 (trung vị theo khối lượng); bộ nhớ
+  nhỏ hơn bảng ô của Juhász ở res mịn (VNM res 9: 4.57 MB so với 33.6 MB bảng tối ưu); phép join đã dựng sẵn (Level 2) vẫn nhanh hơn ở trung vị.
+
+### 22.5 Giới hạn
+
+- Juhász tối ưu là bản hash-join dự án tự cài cho cùng phương pháp; chưa thử bảng cuckoo, dò SIMD theo nhóm (kiểu Swiss table) hay mảng ô sắp
+  xếp + tìm theo khối, nên đây là cận dưới của một Juhász tối ưu hoàn toàn. Bảng như bài vẫn được đo và báo song song.
+- Slab vẫn chưa dò số dải; GEOS vẫn đo bộ nhớ bằng mức tăng heap.
+- Chưa làm (mục 4–5 của lượt kiểm tra): ghi độ phân tán giữa các lượt vào CSV; đưa các chương trình tạm (§20.3, §20.4, §21.2) và script sinh PDF
+  vào kho.
+- Chưa đo lại AVX-512 (§10, §12.5) với lưới thô và với Juhász tối ưu.
+
+## 23. Xử lý theo ô cho điểm dày đặc quanh biên (đã đo — không đạt ngưỡng, không đưa vào engine)
+
+Câu hỏi của người dùng (2026-10-19): có cách học thuật nào để Tri-State có được lợi thế «tốc độ thô cao nhất trên dữ liệu dày đặc quanh biên»
+của Juhász không. Giới hạn đã biết (§20.3, §22.4): điểm cách cạnh 1e-9° thì mọi phương pháp exact phải kiểm hình học, nên Tri-State không thể
+vượt hẳn Juhász trên khối lượng này; mục tiêu là thu hẹp từ ×0.64 về gần ×1. Kế hoạch được duyệt: đo trước khi làm, chỉ đưa vào engine nếu
+nhanh hơn pipeline hiện tại ≥ ×1.3.
+
+### 23.1 Chẩn đoán
+
+`tools/cost_breakdown` (bố cục Fast; 1M điểm sát biên; ns mỗi điểm ở ~4 GHz):
+
+| | USA res 6 | VNM res 9 |
+|---|---|---|
+| mã hóa H3 (chung cho cả hai phương pháp) | 22 | 23 |
+| Tri-State: bảng khối / bản ghi ô biên + hộp / quét cạnh | 9 / 8 / 24 | 12 / 11 / 1 |
+| Tri-State tổng; Juhász (bảng như bài) tổng | 63; 42 | 46; 70 |
+| thứ tự ngẫu nhiên → 1000 ô nóng («chờ bộ nhớ») | 63 → 59 | 46 → 41 |
+| 1000 ô nóng → điểm xếp theo ô («nhánh đoán sai») | 59 → 45 | 41 → 35 |
+
+Điểm suy biến (đúng đỉnh / trên cạnh, 20%) chỉ thêm ~4 ns trung bình; phần lớn khoảng chênh là việc lặp lại cho từng điểm của cùng ô (đọc bản
+ghi, dựng danh sách, rẽ nhánh theo loại ô, quét cạnh). Gợi ý: gom điểm theo ô để chia chi phí mỗi ô cho cả nhóm (radix-partitioned /
+sort-merge join; vector hóa theo bản ghi — SIMD theo điểm thay vì theo cạnh; trong không gian: PBSM, Raster Join).
+
+### 23.2 Cài đặt thử
+
+- `BatchMode::Grouped`: các tầng 0 / A / B của `batch_staged` như thường (mã hóa, lưới thô, bảng khối — điểm Cin / Cout / Fallback xong ngay);
+  điểm rơi vào ô biên được gom thành bản ghi 24 byte (k << 32 | i, x, y) trong mỗi khối `group_block` điểm, sắp theo k bằng radix LSD 11 bit
+  (ổn định), rồi mỗi đoạn cùng k: đọc bản ghi ô một lần, kiểm hộp từng điểm, kiểm cả nhóm bằng `s2::points_ids_avx2` (4 điểm một vector, cạnh
+  phát cho cả 4 lane, cùng dãy phép IEEE với `edge_flags`; lane không chắc đi đường chính xác của riêng cặp cạnh–điểm) trên danh sách cạnh
+  đầy đủ của ô (bỏ qua mặt nạ Stage 1); ô có lưới con và điểm ngoài hộp đi đường từng điểm.
+- Bản đầu đọc tọa độ theo chỉ số sau khi sắp (truy cập rải rác): USA tốt nhất ×1.10, VNM ×0.62–0.79. Bản cuối mang tọa độ theo bản ghi.
+- `tools/grouped_probe`: cùng chỉ mục (Succinct), Staged và Grouped với khối 16K / 64K / 256K / 1M điểm, Juhász bảng tối ưu (§22), và hai mốc
+  trên dãy đã xếp theo ô trước khi đo (thời gian xếp không tính): Tri-State Staged, Juhász tối ưu. Bốn khối lượng: sát biên 1M (seed 102),
+  sát biên thưa (100K điểm đầu của chính khối lượng đó), đều trong đa giác 1M, đều trong hộp bao 1M. 5 lượt xoay vòng, lần nhanh nhất.
+
+### 23.3 Kết quả (lượt 2026-10-19 07:42 UTC, cắm sạc, canary 3.93–4.16 GHz; 0 điểm lệch ground truth ở cả 224 phép đo)
+
+Điểm sát biên 1M, ns mỗi điểm:
+
+| Nước res | khe / điểm biên | điểm / ô biên (khối 64K / 1M) | Staged | Grouped tốt nhất (khối) | Staged ÷ Grouped | Juhász tối ưu | Tri ÷ Juhász (Staged → Grouped) |
+|---|---|---|---|---|---|---|---|
+| USA 6 | 9.6 | 5.9 / 79 | 75.1 | 61.2 (64K) | ×1.23 | 31.8 | ×0.42 → ×0.52 |
+| RUS 6 | 8.0 | 4.7 / 61 | 74.0 | 63.1 (64K) | ×1.17 | 32.8 | ×0.44 → ×0.52 |
+| VNM 9 | 2.3 | 2.8 / 26 | 46.0 | 55.5 (256K) | ×0.83 | 35.6 | ×0.77 → ×0.64 |
+| NOR 9 | 2.4 | 1.5 / 8 | 68.7 | 86.1 (64K) | ×0.80 | 52.5 | ×0.76 → ×0.61 |
+| IDN 8 | 2.7 | 1.8 / 14 | 52.3 | 67.1 (64K) | ×0.78 | 37.3 | ×0.71 → ×0.56 |
+| CHL 8 | 3.0 | 2.1 / 18 | 50.7 | 61.2 (64K) | ×0.83 | 33.4 | ×0.66 → ×0.55 |
+| CAN 8 | 3.4 | 1.3 / 6 | 76.1 | 80.3 (1M) | ×0.95 | 37.6 | ×0.49 → ×0.47 |
+
+Điểm sát biên thưa (100K, một khối): USA ×1.29, RUS ×1.28 (khối 1M = cả tập, 2.4 MB bản ghi vừa L3), các nước khác ×0.87–1.02. Điểm đều
+trong đa giác / trong hộp bao: ×1.00–1.11 (rất ít điểm vào ô biên, trong nhiễu). Mốc xếp sẵn theo ô (điểm sát biên 1M): Tri-State Staged nhanh hơn ×1.23–1.73,
+Juhász tối ưu ×1.25–1.45 — Juhász hưởng lợi từ thứ tự theo ô gần như ngang Tri-State, nên ngay cả khi gom miễn phí, Tri ÷ Juhász trên điểm sát
+biên vẫn chỉ ×0.44–0.80 (USA, RUS ×0.44–0.47).
+
+### 23.4 Vì sao không đạt
+
+- **Chi phí gom ngang phần tiết kiệm.** Đưa điểm về thứ tự ô (ghi bản ghi + 2 lượt radix + duyệt đoạn) tốn ~15–20 ns mỗi điểm biên; phần việc
+  sau bảng khối mà nó thay thế chỉ ~13 ns ở res mịn (VNM: 46 − 33) và ~42 ns ở res 6 (USA: 75 − 33). Khối lớn (1M) thì bản ghi 24 MB vượt
+  L3 và lượt sắp bị chặn bởi DRAM (USA 1M: 89.9 ns); khối nhỏ thì mỗi ô chỉ có 1–6 điểm, chi phí mỗi đoạn không được chia.
+- **Mật độ theo ô thấp ở res mịn.** Cùng 1M điểm sát biên rải trên 42K ô (VNM res 9) hay 166K ô (CAN res 8) thay vì 12.7K ô (USA res 6). Dựng
+  ở res thô thì nhiều điểm mỗi ô nhưng mỗi điểm phải kiểm 8–10 khe (USA, RUS); res mịn thì ít khe nhưng ít điểm mỗi ô — §20.3 đã cho thấy đổi
+  res không thoát khỏi đánh đổi này.
+- **Ước lượng ban đầu (~33–35 ns mỗi điểm) sai ở hai chỗ:** bỏ quên tra bảng khối (~9 ns, vẫn phải làm từng điểm trước khi biết ô biên) và
+  đánh giá chi phí gom ~4 ns thay vì ~15–20 ns đo được.
+
+### 23.5 Quyết định và tái lập
+
+Không đưa vào engine (dưới ngưỡng ×1.3 ở 7/7 nước; chậm hơn ở 5/7). Mã đã gỡ; bản vá đầy đủ (`BatchMode::Grouped`, `points_ids_avx2`,
+`SuccinctBoundaryStore::group`, `tools/grouped_probe.cpp`), CSV và nhật ký của lượt cuối nằm trong `history.zip`, `exp_s23_grouped/` (README
+ghi cách áp bản vá và chạy lại). Kết luận cho câu hỏi ban đầu: trên điểm sát biên, khoảng chênh với một hash-join tối ưu là giá của phép kiểm
+exact (đọc bản ghi ô + 2–10 phép định hướng mỗi điểm so với một lần tra bảng); gom theo ô không xóa được nó vì Juhász hưởng lợi từ cùng thứ tự.
+Hướng còn lại (chưa đo): khi dữ liệu đầu vào ĐÃ có thứ tự không gian (vết GPS, AIS theo thời gian), mốc «xếp sẵn» cho Tri-State ×1.23–1.73 trên điểm
+sát biên mà không tốn gì thêm (Juhász cũng được ×1.25–1.45) — đây là thuộc tính của dữ liệu, không phải của thuật toán.

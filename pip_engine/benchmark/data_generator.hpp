@@ -1,6 +1,7 @@
 #pragma once
 #include <cstddef>
 #include <cstdint>
+#include <stdexcept>
 #include <type_traits>
 #include <vector>
 
@@ -43,6 +44,12 @@ std::vector<Point> make_cluster_points(const Polygon& poly, std::size_t n, std::
 void fill_uniform_soa(const BBox& box, std::size_t n, std::uint64_t seed, double* lon, double* lat);
 void fill_soa_from_points(const std::vector<Point>& pts, double* lon, double* lat);
 
+// Điểm đều TRONG đa giác (khối lượng «inside» của benchmark chuẩn, §22) bằng lấy mẫu loại bỏ: ứng viên đều trong `box` theo từng lô
+// (lô b dùng seed suy từ seed gốc và b), giữ ứng viên được inside_batch(lon, lat, m, keep) đánh dấu, theo đúng thứ tự, tới khi đủ n.
+// inside_batch được gọi một lần mỗi lô nên người gọi chạy được nó song song; dãy điểm chỉ phụ thuộc box, n, seed và vị từ.
+template <class InsideBatch>
+void fill_uniform_inside_soa(const BBox& box, std::size_t n, std::uint64_t seed, InsideBatch&& inside_batch, double* lon, double* lat);
+
 // Lưới Fibonacci TOÀN CẦU (Swinbank & Purser 2006; kịch bản «global» của Juhász, SIGSPATIAL '26): điểm i có sin(vĩ độ) =
 // 1 − (2i + 1)/n và kinh độ = i · góc vàng (mod 360°), nên mật độ đều theo diện tích trên mặt cầu. Tất định (không seed).
 void fill_fibonacci_soa(std::size_t n, double* lon, double* lat);
@@ -64,6 +71,26 @@ std::vector<Point> make_urban_points(const Polygon& poly, std::size_t n, std::ui
   using F = std::remove_reference_t<Inside>;
   const auto centers = pick_inside(box, n_clusters, seed, [](const void* c, Point p) { return (*static_cast<const F*>(c))(p); }, &inside);
   return make_urban_points_impl(box, centers, n, seed + 1, sigma_frac);
+}
+
+template <class InsideBatch>
+void fill_uniform_inside_soa(const BBox& box, std::size_t n, std::uint64_t seed, InsideBatch&& inside_batch, double* lon, double* lat) {
+  constexpr std::size_t kBatch = std::size_t{1} << 20;
+  constexpr std::uint64_t kMaxEmptyBatches = 256;  // đa giác (gần như) không có diện tích trong box: dừng thay vì lặp mãi
+  std::vector<double> cx(kBatch), cy(kBatch);
+  std::vector<std::uint8_t> keep(kBatch);
+  std::size_t got = 0;
+  for (std::uint64_t b = 0; got < n; ++b) {
+    if (got == 0 && b == kMaxEmptyBatches) throw std::runtime_error("fill_uniform_inside_soa: không có ứng viên nào nằm trong đa giác");
+    fill_uniform_soa(box, kBatch, seed + 0x9E3779B97F4A7C15ULL * (b + 1), cx.data(), cy.data());
+    inside_batch(cx.data(), cy.data(), kBatch, keep.data());
+    for (std::size_t i = 0; i < kBatch && got < n; ++i)
+      if (keep[i]) {
+        lon[got] = cx[i];
+        lat[got] = cy[i];
+        ++got;
+      }
+  }
 }
 
 }  // namespace pip::gen

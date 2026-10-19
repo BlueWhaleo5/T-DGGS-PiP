@@ -13,6 +13,8 @@
 // encode và join đo ở 1 luồng và ở mọi luồng phần cứng (parallel_chunks, khúc 16384). cover: hàng 1 luồng là bộ dựng một luồng; ở hàng
 // nhiều luồng, Tri-State dùng bộ dựng song song (build_threads = số luồng phần cứng, §18), còn polygonToCells của libh3 và prepare của
 // GEOS không có bản song song nên giữ số một luồng. Mỗi pha lấy lượt nhanh nhất của nhiều lượt đo xoay vòng giữa các phương pháp.
+// «juhasz_tuned» (§22) = cùng phủ libh3 và cùng encoder với «juhasz», nhưng bảng của bước join là tập chỉ khóa tra theo lô có prefetch
+// (JuhaszTable::Tuned): kiểm xem tỉ số với Tri-State có dựa vào một bảng băm chưa tối ưu hay không. Kết quả giống hệt «juhasz».
 // Cột fused_s = đường một lệnh của engine (contains_batch: nhận lon/lat thô, tự mã hóa; với Tri-State lưới thô §17 loại điểm ở xa
 // trước khi mã hóa ở res mịn), nên on-the-fly theo đường này = cover_s + fused_s (report_juhasz.py báo cả hai cách tính).
 // Dữ liệu (chỉ Natural Earth, xuất bằng tools/export_ne.py): «urban» = vùng đô thị London (ne_10m_urban_areas) + điểm hỗn hợp Gaussian
@@ -87,10 +89,11 @@ int reps_for(double est_s) { return est_s < 0.5 ? 5 : (est_s < 3.0 ? 3 : 2); }
 struct Built {
   std::unique_ptr<TriStateIndex> tri;
   std::unique_ptr<JuhaszBaseline> juh;
+  std::unique_ptr<JuhaszBaseline> juh_t;  // §22: cùng phủ libh3, bảng tối ưu (JuhaszTable::Tuned)
   std::vector<std::unique_ptr<GeosBaseline>> geos;  // [0] dùng cho 1 luồng; đủ một bản mỗi luồng cho đo đa luồng
-  double t_tri = 1e300, t_juh = 1e300, t_juh_fill = 1e300, t_geos = 1e300;
+  double t_tri = 1e300, t_juh = 1e300, t_juh_fill = 1e300, t_juh_t = 1e300, t_geos = 1e300;
   double t_tri_mt = 1e300;  // bộ dựng Tri-State với build_threads = số luồng phần cứng (§18); Juhász và GEOS không có bộ dựng song song
-  std::size_t ram_tri = 0, ram_juh = 0, ram_geos = 0, n_cover = 0, n_tri_cells = 0;
+  std::size_t ram_tri = 0, ram_juh = 0, ram_juh_t = 0, ram_geos = 0, n_cover = 0, n_tri_cells = 0;
   long long cover_only_h3 = 0, cover_only_tri = 0;  // ô chỉ có trong phủ libh3 / chỉ có trong tập «tâm trong» của Tri-State
 };
 
@@ -128,15 +131,20 @@ Built build_all(const Polygon& poly, int res, unsigned pool, bool quick) {
         }
         case 1: {
           b.juh.reset();
+          b.juh_t.reset();
           const double t0 = now_s();
           std::vector<CellId> cells = JuhaszBaseline::h3_cover(poly, res);
           const double t1 = now_s();
           auto j = std::make_unique<JuhaszBaseline>(res, cells);
           const double t2 = now_s();
+          auto jt = std::make_unique<JuhaszBaseline>(res, cells, JuhaszTable::Tuned);
+          const double t3 = now_s();
           b.t_juh_fill = std::min(b.t_juh_fill, t1 - t0);
           b.t_juh = std::min(b.t_juh, t2 - t0);
+          b.t_juh_t = std::min(b.t_juh_t, (t1 - t0) + (t3 - t2));  // cùng polygonToCells + dựng bảng tối ưu
           b.n_cover = cells.size();
           b.juh = std::move(j);
+          b.juh_t = std::move(jt);
           break;
         }
         default: {
@@ -158,6 +166,7 @@ Built build_all(const Polygon& poly, int res, unsigned pool, bool quick) {
   for (unsigned k = 1; k < pool; ++k) b.geos.push_back(std::make_unique<GeosBaseline>(poly));
   b.ram_tri = b.tri->memory_report().total();
   b.ram_juh = b.juh->bytes();
+  b.ram_juh_t = b.juh_t->bytes();
   // Đối chiếu: phủ của libh3 phải trùng tập Cin + ô biên có tâm trong đa giác của Tri-State (cùng quy tắc tâm ô)
   CellHash tri_cells(b.tri->stats().n_interior + b.tri->stats().n_boundary + 16);
   b.tri->for_each_interior_cell([&](CellId c) { tri_cells.insert(c, 1); });
@@ -402,9 +411,9 @@ void run_config(Ctx& c, const Built& b, int res, const Points& p, const std::vec
   for (std::size_t i = 0; i < n; ++i) enc_mismatch += cells[i] != cells_h3[i];
 
   // ---- pha join (điểm đã mã hóa) và đường gộp (fused), theo từng số luồng
-  std::vector<std::uint8_t> o_tri(n), o_juh(n), o_geos(n), o_ftri(n), o_fjuh(n);
+  std::vector<std::uint8_t> o_tri(n), o_juh(n), o_geos(n), o_ftri(n), o_fjuh(n), o_jt(n), o_fjt(n);
   struct J {
-    double tri, juh, geos, ftri, fjuh;
+    double tri, juh, geos, ftri, fjuh, jt, fjt;
   };
   auto join_at = [&](unsigned T) {
     auto par = [&, T](auto&& f) { parallel_chunks(n, kParallelChunk, T, f); };
@@ -414,8 +423,10 @@ void run_config(Ctx& c, const Built& b, int res, const Points& p, const std::vec
         [&] { par([&](unsigned w, std::size_t a, std::size_t e) { b.geos[w]->contains_batch(x + a, y + a, e - a, o_geos.data() + a); }); },
         [&] { par([&](unsigned, std::size_t a, std::size_t e) { b.tri->contains_batch(x + a, y + a, e - a, o_ftri.data() + a); }); },
         [&] { par([&](unsigned, std::size_t a, std::size_t e) { b.juh->contains_batch(x + a, y + a, e - a, o_fjuh.data() + a); }); },
+        [&] { par([&](unsigned, std::size_t a, std::size_t e) { b.juh_t->contains_batch_cells(cells.data() + a, e - a, o_jt.data() + a); }); },
+        [&] { par([&](unsigned, std::size_t a, std::size_t e) { b.juh_t->contains_batch(x + a, y + a, e - a, o_fjt.data() + a); }); },
     });
-    return J{t[0], t[1], t[2], t[3], t[4]};
+    return J{t[0], t[1], t[2], t[3], t[4], t[5], t[6]};
   };
   const J j1 = join_at(1);
   const J jm = join_at(hw);
@@ -426,6 +437,7 @@ void run_config(Ctx& c, const Built& b, int res, const Points& p, const std::vec
   const Acc a_ftri = accuracy(o_ftri, truth), a_fjuh = accuracy(o_fjuh, truth);
   if (a_ftri.missed + a_ftri.extra != a_tri.missed + a_tri.extra || a_fjuh.matched != a_juh.matched)
     std::printf("  !! đường gộp khác đường tách pha (tri %zu/%zu, juh %zu/%zu)\n", a_ftri.missed, a_ftri.extra, a_fjuh.matched, a_juh.matched);
+  if (o_jt != o_juh || o_fjt != o_fjuh) std::printf("  !! Juhász bảng tối ưu khác bảng của bài\n");
   if (a_tri.missed + a_tri.extra + a_geos.missed + a_geos.extra != 0)
     std::printf("  !! phương pháp exact lệch ground truth: tri %zu/%zu geos %zu/%zu\n", a_tri.missed, a_tri.extra, a_geos.missed, a_geos.extra);
 
@@ -462,6 +474,7 @@ void run_config(Ctx& c, const Built& b, int res, const Points& p, const std::vec
     };
     row("tristate", te[m ? 2 : 0], m ? b.t_tri_mt : b.t_tri, j.tri, j.ftri, a_tri, b.tri->stats().n_interior + b.tri->stats().n_boundary, b.ram_tri);
     row("juhasz", te[m ? 2 : 0], b.t_juh, j.juh, j.fjuh, a_juh, b.n_cover, b.ram_juh, b.t_juh_fill);
+    row("juhasz_tuned", te[m ? 2 : 0], b.t_juh_t, j.jt, j.fjt, a_juh, b.n_cover, b.ram_juh_t, b.t_juh_fill);
     row("juhasz_h3", te[m ? 3 : 1], b.t_juh, j.juh, kNaN, a_juh, b.n_cover, b.ram_juh, b.t_juh_fill);
     row("geos", 0.0, b.t_geos, j.geos, kNaN, a_geos, 0, b.ram_geos);
   }
@@ -514,7 +527,7 @@ int main(int argc, char** argv) {
   const bool quick = profile == "quick";
   const unsigned hw = std::max(1U, std::thread::hardware_concurrency());
 
-  // Định nghĩa cố định (phiên bản 1). urban: như Fig. 3–4 của bài (1M điểm, 5 cụm, H3 res 9 và 10). global: như Fig. 5 (Brazil, Nam
+  // Định nghĩa cố định (phiên bản 1; phiên bản 2 của benchmark chuẩn, §22, giữ nguyên kịch bản và chỉ thêm juhasz_tuned). urban: như Fig. 3–4 của bài (1M điểm, 5 cụm, H3 res 9 và 10). global: như Fig. 5 (Brazil, Nam
   // Phi; lưới Fibonacci 100k / 1M / 5M; res thô / mịn mỗi nước chọn theo cỡ tập phủ: ~30K ô / ~220K ô. Mịn hơn thì polygonToCells
   // của libh3 tốn hàng chục giây mỗi lần dựng: Nam Phi res 8 21 s, Brazil res 6 16.5 s — xem probe).
   struct Global {

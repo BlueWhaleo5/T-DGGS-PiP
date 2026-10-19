@@ -32,8 +32,9 @@ from matplotlib.ticker import FuncFormatter, LogLocator, NullLocator
 import visualize_results as vr
 import visualize_rerun as vrr
 
-METHODS = ["tristate", "juhasz", "juhasz_h3", "geos"]
-NAME = {"tristate": "Tri-State", "juhasz": "Juhász", "juhasz_h3": "Juhász · encoder libh3", "geos": "GEOS (vector)"}
+METHODS = ["tristate", "juhasz", "juhasz_tuned", "juhasz_h3", "geos"]
+FIG6_METHODS = ["tristate", "juhasz", "juhasz_h3", "geos"]  # Hình 6 như Fig. 3 của bài; Juhász tối ưu chỉ khác pha join (rất nhỏ ở đây)
+NAME = {"tristate": "Tri-State", "juhasz": "Juhász", "juhasz_tuned": "Juhász · bảng tối ưu", "juhasz_h3": "Juhász · encoder libh3", "geos": "GEOS (vector)"}
 # Pha theo thứ tự pipeline: slot 3 / 6 / 7 của bảng màu chung (không trùng màu của phương pháp; đã chạy validate_palette.js cả hai nền)
 PHASE_SLOT = {"encode": 3, "cover": 6, "join": 7}
 PHASE_NAME = {"encode": "mã hóa điểm", "cover": "phủ ô đa giác / dựng chỉ mục", "join": "join"}
@@ -125,8 +126,10 @@ def readme_section(df: pd.DataFrame) -> list[str]:
          "Mỗi pha đo riêng (lượt nhanh nhất của nhiều lượt xoay vòng). Phủ ô của Juhász là `polygonToCells` của libh3, đúng hàm mà phía H3 "
          "trong dashboard của bài gọi, cộng bước dựng bảng băm. Tập ô này **trùng tuyệt đối** với tập «tâm ô trong đa giác» của Tri-State "
          "(lệch 0 ô ở mọi cấu hình). «Juhász · encoder libh3» là cùng phương pháp nhưng mã hóa điểm bằng `latLngToCell` của libh3 như bài; "
-         "«Juhász» dùng encoder vector của dự án, giống Tri-State. Phía vector là GEOS PreparedGeometry gọi thẳng từ C++, không phải "
-         "DuckDB `ST_Intersects`. Bảng ở 1 luồng." + flag_text(df), ""]
+         "«Juhász» dùng encoder vector của dự án, giống Tri-State"
+         + ("; «Juhász · bảng tối ưu» (§22) dùng cùng phủ và cùng encoder nhưng bảng của bước join chỉ lưu khóa và tra theo lô có prefetch "
+            "(cùng kết quả)" if (df.method == "juhasz_tuned").any() else "")
+         + ". Phía vector là GEOS PreparedGeometry gọi thẳng từ C++, không phải DuckDB `ST_Intersects`. Bảng ở 1 luồng." + flag_text(df), ""]
     # ---- 4a: telemetry
     L += ["**Bảng 4a — Các chỉ số trên bảng telemetry của bài** (Fig. 3 và 5)", "",
           "| Kịch bản | Phương pháp | Total latency (on-the-fly, tách pha) | On-the-fly một lệnh | Encode rate | Vector matched | DGGS matched | Missed / Extra | Join speedup (cách bài) | So với GEOS, đầu–cuối (tách pha / một lệnh) |",
@@ -157,7 +160,7 @@ def readme_section(df: pd.DataFrame) -> list[str]:
           f"On-the-fly một lệnh, {hw} luồng | Level 2, {hw} luồng |",
           "|---|---|---|---|---|---|---|---|---|---|---|"]
     for c in cs:
-        for m in ("tristate", "juhasz", "geos"):
+        for m in ("tristate", "juhasz", "juhasz_tuned", "geos"):
             r, rm = row(df, c, m), row(df, c, m, hw)
             if r is None:
                 continue
@@ -166,7 +169,7 @@ def readme_section(df: pd.DataFrame) -> list[str]:
                 cover += f" (δ tính sẵn; ước lượng cũ {sec(r.cover_delta_s)})"
             if m == "tristate" and rm is not None and rm.cover_s < r.cover_s * 0.97:  # lượt từ sau §19 có bộ dựng song song ở hàng nhiều luồng
                 cover += f" ({sec(rm.cover_s)} với {hw} luồng)"
-            if m == "juhasz" and r.cover_polyfill_s == r.cover_polyfill_s:
+            if m.startswith("juhasz") and r.cover_polyfill_s == r.cover_polyfill_s:
                 cover += f" (polygonToCells {sec(r.cover_polyfill_s)})"
             name = f"**{NAME[m]}**" if m == "tristate" else NAME[m]
             enc = "—" if m == "geos" else sec(r.encode_s)
@@ -233,13 +236,23 @@ def findings(df: pd.DataFrame) -> list[str]:
                  f"Juhász {times(juh.speedup_paper.min())}–{times(juh.speedup_paper.max())}. So hai bên cùng đã dựng sẵn (Level 2, GEOS đã prepare): "
                  f"Tri-State {times(tri.speedup_l2.min())}–{times(tri.speedup_l2.max())}, Juhász {times(juh.speedup_l2.min())}–{times(juh.speedup_l2.max())}. "
                  + geos_vs_duckdb(geos))
-    # 5. Level 2: Tri-State so với Juhász
+    # 5. Level 2: Tri-State so với Juhász (bảng như bài, và bảng tối ưu nếu lượt đo có)
     if len(tri):
-        m2 = (juh.set_index(["scenario", "polygon", "res", "n_points"]).join_s / tri.set_index(["scenario", "polygon", "res", "n_points"]).join_s)
-        verdict = ("join của Tri-State nhanh hơn" if m2.median() > 1.05 else ("join của Juhász nhanh hơn" if m2.median() < 0.95 else "hai bên ngang nhau"))
-        L.append(f"5. **Level 2 (chỉ còn join):** thời gian join của Juhász ÷ Tri-State = ×{m2.min():.2f}–{m2.max():.2f} (trung vị ×{m2.median():.2f}): "
-                 f"{verdict}. Join của Juhász ở đây là tra bảng băm từng điểm (không prefetch); join của Tri-State đi qua pipeline lô có prefetch "
-                 "và còn kiểm exact các điểm rơi vào ô biên. Tri-State đúng tuyệt đối, Juhász sai ở biên.")
+        k4 = ["scenario", "polygon", "res", "n_points"]
+        tj = tri.set_index(k4).join_s
+
+        def says(m2):
+            return "join của Tri-State nhanh hơn" if m2.median() > 1.05 else ("join của Juhász nhanh hơn" if m2.median() < 0.95 else "hai bên ngang nhau")
+        m2 = juh.set_index(k4).join_s / tj
+        s = (f"5. **Level 2 (chỉ còn join):** thời gian join của Juhász như bài ÷ Tri-State = ×{m2.min():.2f}–{m2.max():.2f} (trung vị ×{m2.median():.2f}): "
+             f"{says(m2)}. Join của Juhász như bài là tra bảng băm từng điểm (không prefetch); join của Tri-State đi qua pipeline lô có prefetch "
+             "và còn kiểm exact các điểm rơi vào ô biên.")
+        jt = one[one.method == "juhasz_tuned"]
+        if len(jt):
+            m3 = jt.set_index(k4).join_s / tj
+            s += (f" Với bảng tối ưu (chỉ khóa, tra theo lô có prefetch), Juhász ÷ Tri-State = ×{m3.min():.2f}–{m3.max():.2f} (trung vị "
+                  f"×{m3.median():.2f}): {says(m3)}.")
+        L.append(s + " Tri-State đúng tuyệt đối, Juhász sai ở biên.")
     L.append("")
     return L
 
@@ -324,7 +337,7 @@ def fig_b6(df: pd.DataFrame, st, out: Path) -> None:
     for i, r in enumerate(ress):
         ax = axes[i][0]
         q = u[u.res == r].set_index("method")
-        ms = [m for m in METHODS if m in q.index]
+        ms = [m for m in FIG6_METHODS if m in q.index]
         vr.style_axes(ax, st, grid=False)
         ax.xaxis.grid(True, color=st.t["grid"], linewidth=0.8, zorder=0)
         ax.set_xlim(0, xmax)

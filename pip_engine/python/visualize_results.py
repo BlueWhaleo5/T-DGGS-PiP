@@ -52,6 +52,9 @@ ENTITIES = {
     "slab": ("Slab theo x (≈ Simba, AVX2)", 4),
     "tristate_compact_succinct": ("Tri-State Compact (Rank/Select)", 5),
     "exact_scalar": ("Ground truth (x-bucket + orient2d)", 6),
+    # §22 (benchmark chuẩn phiên bản 2): hai phép kiểm công bằng; không xuất hiện cùng hình với rtree / exact_scalar
+    "juhasz_tuned": ("Juhász, bảng băm tối ưu (chỉ khóa + prefetch)", 3),
+    "tristate_flat": ("Tri-State phẳng (tắt lưới thô)", 6),
 }
 WORKLOAD_LABEL = {"uniform": "điểm đều trong hộp bao", "cluster": "cụm Gaussian (vắt ngang biên)", "boundary": "điểm bám biên (1e-3…1e-9°)"}
 ABLATION_LABEL = {

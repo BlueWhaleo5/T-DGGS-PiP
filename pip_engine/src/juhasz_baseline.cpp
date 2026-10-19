@@ -16,7 +16,7 @@ bool JuhaszBaseline::contains(Point p) const {
   LatLng ll{p.y * kDeg2Rad, p.x * kDeg2Rad};
   H3Index c = 0;
   if (latLngToCell(&ll, res_, &c) != E_SUCCESS) return false;
-  return cells_.contains(c);
+  return lookup(c);
 }
 
 void JuhaszBaseline::contains_batch(const double* lon, const double* lat, std::size_t n, std::uint8_t* out,
@@ -25,6 +25,10 @@ void JuhaszBaseline::contains_batch(const double* lon, const double* lat, std::s
 }
 
 void JuhaszBaseline::contains_batch_cells(const CellId* cells, std::size_t n, std::uint8_t* out) const {
+  if (table_ == JuhaszTable::Tuned) {
+    set_.contains_batch(cells, n, out);
+    return;
+  }
   for (std::size_t i = 0; i < n; ++i) out[i] = cells[i] != 0 && cells_.contains(cells[i]);
 }
 
@@ -113,7 +117,7 @@ void JuhaszBaseline::batch(const double* lon, const double* lat, std::size_t n, 
       }
     }
     if constexpr (kProf) stage_lap(prof, mark, StageProfile::kEnc);
-    for (std::size_t k = 0; k < m; ++k) out[base + k] = cells[k] != 0 && cells_.contains(cells[k]);
+    contains_batch_cells(cells, m, out + base);
     if constexpr (kProf) {
       stage_lap(prof, mark, StageProfile::kTable);
       prof->points += m;

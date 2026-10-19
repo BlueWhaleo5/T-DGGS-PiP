@@ -11,8 +11,10 @@
 //   e6  RQ4   ablation: Stage 1, SIMD Stage 2, encoder, bitvector vs CSR, bố cục, pipeline
 //   e7  RQ1   dữ liệu thật (Natural Earth, 7 quốc gia) ở res như Pha 4
 //   e8        hiệu năng bộ dựng chỉ mục (ghi <out>_build.csv)
-//   bench     BENCHMARK CHUẨN cố định: Tri-State vs Juhász vs GEOS vs slab, 7 quốc gia, điểm đều + điểm sát biên (scripts/run_benchmark.sh)
-//   bench_res đánh đổi theo res cho VNM (res 7…10): Tri-State vs Juhász, GEOS / slab làm mốc
+//   bench     BENCHMARK CHUẨN cố định (phiên bản 2, §22): Tri-State vs Juhász vs GEOS vs slab, 7 quốc gia, điểm đều trong hộp bao + điểm đều
+//             trong đa giác + điểm sát biên; thêm hai phép kiểm công bằng: Tri-State phẳng (tắt lưới thô) và Juhász với bảng tối ưu
+//             (scripts/run_benchmark.sh)
+//   bench_res đánh đổi theo res cho VNM (res 7…10): Tri-State vs Juhász (bảng của bài và bảng tối ưu), GEOS / slab làm mốc và oracle
 //   (bench / bench_res không nằm trong «all»)
 //
 // «tristate» dùng cấu hình mặc định hiện hành (gồm các tối ưu §12). e1/e3/e4/e7 đo thêm «tristate_phase5» = engine như lúc đo Pha 4–6
@@ -213,13 +215,22 @@ struct Workload {
   std::size_t size() const { return lon.size(); }
 };
 
-Workload make_workload(const std::string& kind, const Dataset& ds, std::size_t n, std::uint64_t seed) {
+// exact: vị từ chính xác, chỉ cần cho «inside» (lấy mẫu loại bỏ; độc lập với mọi phương pháp được đo).
+Workload make_workload(const std::string& kind, const Dataset& ds, std::size_t n, std::uint64_t seed, const AcceleratedPip* exact = nullptr) {
   Workload w;
   w.name = kind;
   w.lon.resize(n);
   w.lat.resize(n);
   if (kind == "uniform") {
     gen::fill_uniform_soa(ds.poly.bbox(), n, seed, w.lon.data(), w.lat.data());
+  } else if (kind == "inside") {  // §22: điểm đều TRONG đa giác — không còn phần điểm ở xa mà lưới thô loại rất rẻ
+    if (exact == nullptr) throw std::runtime_error("khối lượng 'inside' cần vị từ exact");
+    auto keep = [exact](const double* x, const double* y, std::size_t m, std::uint8_t* k) {
+      parallel_chunks(m, kParallelChunk, 0, [&](unsigned, std::size_t a, std::size_t b) {
+        for (std::size_t i = a; i < b; ++i) k[i] = exact->contains({x[i], y[i]}) ? 1 : 0;
+      });
+    };
+    gen::fill_uniform_inside_soa(ds.poly.bbox(), n, seed, keep, w.lon.data(), w.lat.data());
   } else if (kind == "cluster") {
     gen::fill_soa_from_points(gen::make_cluster_points(ds.poly, n, seed), w.lon.data(), w.lat.data());
   } else if (kind == "boundary") {  // 1e-3 … 1e-9 độ như kế hoạch (bộ kiểm exact mặc định dùng 1e-1 … 1e-14)
@@ -328,6 +339,7 @@ void measure(const Spec& s, Ctx& c) {
 void measure_rr(std::vector<Spec>& specs, Ctx& c, int reps) {
   const Workload& w = *c.wl;
   const std::size_t m = specs.size();
+  std::vector<std::uint8_t>* const given_geos = c.geos_out;  // đầu ra GEOS đo ở lượt trước trên cùng khối lượng (bench_res), nếu có
   std::vector<std::vector<std::uint8_t>> outs(m, std::vector<std::uint8_t>(w.size()));
   std::vector<std::size_t> ns(m);
   for (std::size_t i = 0; i < m; ++i) {
@@ -351,7 +363,7 @@ void measure_rr(std::vector<Spec>& specs, Ctx& c, int reps) {
       }
     }
   const double canary1 = canary_ghz();
-  std::vector<std::uint8_t>* geos = nullptr;
+  std::vector<std::uint8_t>* geos = given_geos;
   for (std::size_t i = 0; i < m; ++i)
     if (specs[i].method == "geos") {
       c.geos_store.assign(outs[i].begin(), outs[i].begin() + static_cast<std::ptrdiff_t>(std::min(c.truth->n, ns[i])));
@@ -361,7 +373,7 @@ void measure_rr(std::vector<Spec>& specs, Ctx& c, int reps) {
     c.geos_out = specs[i].method == "geos" ? nullptr : geos;
     finish_row(specs[i], c, ns[i], best[i], ticks[i], canary0, canary1, outs[i]);
   }
-  c.geos_out = nullptr;
+  c.geos_out = given_geos;
 }
 
 // Điền một hàng kết quả từ lượt chạy nhanh nhất rồi ghi ra CSV: thông lượng, độ chính xác trên phần có ground truth (`out` là đầu ra của
@@ -515,7 +527,8 @@ std::vector<Spec> baseline_specs(const Baselines& b, bool include_exact = true, 
 
 struct Tri {
   std::unique_ptr<TriStateIndex> idx;
-  std::unique_ptr<JuhaszBaseline> juh;
+  std::unique_ptr<JuhaszBaseline> juh;        // bảng băm như bài (JuhaszTable::Paper)
+  std::unique_ptr<JuhaszBaseline> juh_tuned;  // §22: cùng tập ô, bảng chỉ khóa + tra theo lô có prefetch (JuhaszTable::Tuned)
   double build_seconds = kNaN;
   int res = 0;
 };
@@ -533,7 +546,10 @@ Tri build_tri(const Dataset& ds, int res, bool retain, bool with_juhasz = true) 
   const double t0 = now_s();
   t.idx = std::make_unique<TriStateIndex>(TriStateIndex::build(ds.poly, res, opt));
   t.build_seconds = now_s() - t0;
-  if (with_juhasz) t.juh = std::make_unique<JuhaszBaseline>(*t.idx, res);
+  if (with_juhasz) {
+    t.juh = std::make_unique<JuhaszBaseline>(*t.idx, res);
+    t.juh_tuned = std::make_unique<JuhaszBaseline>(*t.idx, res, JuhaszTable::Tuned);
+  }
   return t;
 }
 
@@ -663,16 +679,34 @@ Spec tri_spec(Tri& t, const Variant& v) {
   return s;
 }
 
-Spec juhasz_spec(Tri& t, bool libh3) {
+// §22: Tri-State PHẲNG (không lưới thô §17) trên CÙNG chỉ mục và cùng cấu hình kho với `tri` (spec «tristate» vừa tạo): lưới thô chỉ tắt
+// trong lúc chạy biến thể này, nên nó đo xen kẽ được với «tristate» trong cùng vòng xoay. Tách phần lợi thế của lưới thô khỏi các tỉ số
+// với Juhász / GEOS / slab (không phương pháp nào trong số đó có thứ bậc ô). Bộ nhớ không tính lưới thô.
+Spec tri_flat_spec(const Spec& tri, Tri& t) {
+  Spec s = tri;
+  s.method = "tristate_flat";
+  TriStateIndex* ip = t.idx.get();
+  s.ram_bytes = ip->memory_report().total() - ip->memory_report().coarse;
+  s.run = [ip](const double* x, const double* y, std::size_t n, std::uint8_t* o) {
+    const bool prev = ip->coarse_enabled();
+    ip->set_coarse(false);
+    ip->contains_batch(x, y, n, o, nullptr, true);
+    ip->set_coarse(prev);
+  };
+  return s;
+}
+
+// tuned = false: bảng băm như bài («juhasz»); true: bảng tối ưu («juhasz_tuned», §22), cùng tập ô và cùng encoder.
+Spec juhasz_spec(Tri& t, bool libh3, bool tuned = false) {
   Spec s;
-  s.method = "juhasz";
+  s.method = tuned ? "juhasz_tuned" : "juhasz";
   s.encoder = libh3 ? "libh3" : "vec";
   s.res = t.res;
-  s.layout = "hash";
-  s.ram_bytes = t.juh->bytes();
+  s.layout = tuned ? "keyset_prefetch" : "hash";
+  const JuhaszBaseline* j = tuned ? t.juh_tuned.get() : t.juh.get();
+  s.ram_bytes = j->bytes();
   s.build_seconds = t.build_seconds;
   if (libh3) s.cap = 2 * kMillion;
-  const JuhaszBaseline* j = t.juh.get();
   s.run = [j, libh3](const double* x, const double* y, std::size_t n, std::uint8_t* o) { j->contains_batch(x, y, n, o, !libh3); };
   return s;
 }
@@ -1001,13 +1035,16 @@ void exp_e7(Csv& csv, const Profile& P, double tsc) {
 }
 
 // ------------------------------------------------------------------------------------------- benchmark chuẩn (cố định)
-// «bench» — MỘT benchmark cố định (phiên bản 1, 2026-10-06) để so Tri-State với Juhász và hai phương pháp exact cùng loại «lọc rồi tinh
-// chỉnh»: GEOS PreparedGeometry (thư viện chuẩn của PostGIS/Shapely) và slab theo x ở mức SIMD cao nhất của máy (cài đặt của dự án).
-// Cấu hình cố định, ĐỪNG đổi (muốn khác thì tạo phiên bản mới): 7 quốc gia Natural Earth ở res như E7; điểm đều 10M trong hộp bao
-// (seed 101) và điểm sát biên 1M (lệch 1e-3…1e-9°, gồm điểm trùng đỉnh / nằm trên cạnh; seed 102); một luồng; Juhász dùng CÙNG encoder
-// H3 vector với Tri-State; ground truth chính xác cho mọi điểm; đo xoay vòng 5 lượt (measure_rr), lấy lượt nhanh nhất.
-// «bench_res» — đánh đổi theo res cho VNM (res 7…10): Tri-State vs Juhász, cùng GEOS / slab làm mốc không phụ thuộc res; 1M điểm đều
-// (seed 103) và 1M điểm sát biên (seed 104).
+// «bench» — MỘT benchmark cố định để so Tri-State với Juhász và hai phương pháp exact cùng loại «lọc rồi tinh chỉnh»: GEOS PreparedGeometry
+// (thư viện chuẩn của PostGIS/Shapely) và slab theo x ở mức SIMD cao nhất của máy (cài đặt của dự án). Cấu hình cố định, ĐỪNG đổi (muốn
+// khác thì tạo phiên bản mới): 7 quốc gia Natural Earth ở res như E7; một luồng; Juhász dùng CÙNG encoder H3 vector với Tri-State; ground
+// truth chính xác cho mọi điểm; đo xoay vòng 5 lượt (measure_rr), lấy lượt nhanh nhất.
+//   phiên bản 1 (2026-10-06): điểm đều 10M trong hộp bao (seed 101) và điểm sát biên 1M (lệch 1e-3…1e-9°, gồm điểm trùng đỉnh / nằm trên
+//                             cạnh; seed 102); tristate, juhasz, geos, slab.
+//   phiên bản 2 (2026-10-19, §22): thêm điểm đều 10M trong đa giác (seed 105) và hai phép kiểm công bằng: tristate_flat (tắt lưới thô) và
+//                             juhasz_tuned (bảng chỉ khóa, tra theo lô có prefetch).
+// «bench_res» — đánh đổi theo res cho VNM (res 7…10): Tri-State vs Juhász (hai bảng), cùng GEOS / slab làm mốc không phụ thuộc res và làm
+// oracle; 1M điểm đều (seed 103) và 1M điểm sát biên (seed 104).
 const std::vector<std::pair<const char*, int>> kBenchReals = {{"VNM", 9}, {"NOR", 9}, {"IDN", 8}, {"CHL", 8}, {"USA", 6}, {"RUS", 6}, {"CAN", 8}};
 
 std::string best_simd_name() {
@@ -1034,16 +1071,21 @@ void exp_bench(Csv& csv, const Profile& P, double tsc) {
     std::printf("-- %s (%zu đỉnh), res %d\n", ds.name.c_str(), ds.n_vertices, res);
     Baselines b = build_baselines(ds);
     Tri t = build_tri(ds, res, false);
-    for (const char* kind : {"uniform", "boundary"}) {
-      const bool uni = std::string(kind) == "uniform";
-      const std::size_t n = uni ? (P.quick ? kMillion : 10 * kMillion) : (P.quick ? 200000 : kMillion);
-      Workload w = make_workload(kind, ds, n, uni ? 101 : 102);
+    const Spec tri = tri_spec(t, {"tristate"});
+    // điểm đều trong hộp bao (seed 101), điểm đều TRONG đa giác (§22, seed 105), điểm sát biên (seed 102)
+    for (const char* kind : {"uniform", "inside", "boundary"}) {
+      const bool big = std::string(kind) != "boundary";
+      const std::size_t n = big ? (P.quick ? kMillion : 10 * kMillion) : (P.quick ? 200000 : kMillion);
+      const std::uint64_t seed = std::string(kind) == "uniform" ? 101 : (std::string(kind) == "inside" ? 105 : 102);
+      Workload w = make_workload(kind, ds, n, seed, b.exact.get());
       Truth truth = compute_truth(*b.exact, w, truth_cap(w.size()));
       std::vector<std::uint8_t> out(w.size());
       Ctx c{&csv, "bench", &ds, &w, &truth, &out, nullptr, tsc};
       std::vector<Spec> specs;
-      specs.push_back(tri_spec(t, {"tristate"}));
+      specs.push_back(tri);
+      specs.push_back(tri_flat_spec(tri, t));
       specs.push_back(juhasz_spec(t, false));
+      specs.push_back(juhasz_spec(t, false, true));
       for (Spec& s : bench_baselines(b)) specs.push_back(std::move(s));
       measure_rr(specs, c, reps);
     }
@@ -1058,6 +1100,7 @@ void exp_bench_res(Csv& csv, const Profile& P, double tsc) {
   struct Slot {
     Workload w;
     Truth truth;
+    std::vector<std::uint8_t> geos;  // đầu ra GEOS trên khối lượng này: oracle độc lập cho các hàng theo res (§22)
   };
   std::vector<Slot> slots;
   for (const char* kind : {"uniform", "boundary"}) {
@@ -1071,16 +1114,18 @@ void exp_bench_res(Csv& csv, const Profile& P, double tsc) {
     Ctx c{&csv, "bench_res", &ds, &sl.w, &sl.truth, &out, nullptr, tsc};
     std::vector<Spec> specs = bench_baselines(b);
     measure_rr(specs, c, reps);
+    sl.geos = c.geos_store;
   }
   for (int res : P.quick ? std::vector<int>{7, 9} : std::vector<int>{7, 8, 9, 10}) {
     Tri t = build_tri(ds, res, false);
     std::printf("  [res %d] dựng %.2fs: %zu ô Cin, %zu ô biên\n", res, t.build_seconds, t.idx->stats().n_interior, t.idx->stats().n_boundary);
     for (Slot& sl : slots) {
       std::vector<std::uint8_t> out(sl.w.size());
-      Ctx c{&csv, "bench_res", &ds, &sl.w, &sl.truth, &out, nullptr, tsc};
+      Ctx c{&csv, "bench_res", &ds, &sl.w, &sl.truth, &out, sl.geos.empty() ? nullptr : &sl.geos, tsc};
       std::vector<Spec> specs;
       specs.push_back(tri_spec(t, {"tristate"}));
       specs.push_back(juhasz_spec(t, false));
+      specs.push_back(juhasz_spec(t, false, true));
       measure_rr(specs, c, reps);
     }
   }
@@ -1088,7 +1133,8 @@ void exp_bench_res(Csv& csv, const Profile& P, double tsc) {
 
 // «bench_mt» (§14) — đa luồng trên benchmark chuẩn: cùng 7 quốc gia ở cùng res, cùng hai khối lượng (10M điểm đều seed 101, 1M điểm
 // sát biên seed 102). Với mỗi số luồng T, MỌI phương pháp chạy qua CÙNG sơ đồ chia khúc (parallel_chunks, khúc kParallelChunk điểm, cân
-// tải động) và được đo xoay vòng như «bench»: Tri-State, Juhász (cùng encoder), slab ở mức SIMD cao nhất và GEOS — GEOS mỗi luồng một
+// tải động) và được đo xoay vòng như «bench»: Tri-State, Juhász (cùng encoder; bảng của bài và bảng tối ưu §22), slab ở mức SIMD cao
+// nhất và GEOS — GEOS mỗi luồng một
 // bản hình học + PreparedGeometry + context riêng, vì context GEOS không dùng chung giữa các luồng được. Đúng/sai vẫn kiểm trên mọi điểm.
 Spec mt_spec(Spec s, unsigned T) {
   RunFn base = std::move(s.run);
@@ -1117,6 +1163,7 @@ void exp_bench_mt(Csv& csv, const Profile& P, double tsc) {
     std::vector<Spec> base;
     base.push_back(tri_spec(t, {"tristate"}));
     base.push_back(juhasz_spec(t, false));
+    base.push_back(juhasz_spec(t, false, true));
     for (Spec& s : bench_baselines(b)) base.push_back(std::move(s));
 #ifdef PIP_HAVE_GEOS
     std::vector<std::unique_ptr<GeosBaseline>> pool;  // một bản GEOS cho mỗi luồng
@@ -1220,6 +1267,9 @@ void write_env(const std::string& path, double tsc_hz) {
       << s2::name(s2::ScanKernel::Skip) << ", đường chính xác = " << s2::name(s2::ExactFallback::Expansion) << " (engine Pha 4–6)\n";
     f << "bench_mt (§14): chia khúc động parallel_chunks, khúc " << kParallelChunk
       << " điểm, cho MỌI phương pháp; GEOS mỗi luồng một bản PreparedGeometry + context riêng\n";
+    f << "bench (phiên bản 2, §22): khối lượng uniform (hộp bao, seed 101), inside (đều trong đa giác, lấy mẫu loại bỏ bằng vị từ exact, "
+         "seed 105), boundary (seed 102); tristate_flat = cùng chỉ mục, lưới thô tắt trong lúc đo; juhasz_tuned = cùng tập ô, bảng chỉ khóa "
+         "(8 byte/khe, tải <= 0.7) tra theo lô có prefetch; juhasz = bảng băm của bài (12 byte/khe, tra từng điểm)\n";
   }
 #ifdef PIP_HAVE_GEOS
   f << "GEOS " << GeosBaseline::version() << '\n';

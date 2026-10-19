@@ -1,10 +1,12 @@
 # Kết quả: bắt đầu ở đây
 
-**Kết quả cuối cùng nằm ở [`benchmark/README.md`](benchmark/README.md).** Đó là benchmark chuẩn cố định:
-- 4 phương pháp: Tri-State so với Juhász và hai phương pháp exact cùng loại (GEOS PreparedGeometry, slab SIMD);
-- dữ liệu: 7 quốc gia thật, điểm đều và điểm sát biên; London đô thị và Brazil / Nam Phi toàn cầu cho phần theo thước đo Juhász;
-- 4 bảng (tốc độ / độ chính xác; đánh đổi theo res; đa luồng 1–12 luồng; theo đúng thước đo của bài Juhász: total latency, encode rate,
-  vector / DGGS matched, join speedup, ba kịch bản on-the-fly / pre-indexed) và 8 biểu đồ;
+**Kết quả cuối cùng nằm ở [`benchmark/README.md`](benchmark/README.md).** Đó là benchmark chuẩn cố định (phiên bản 2, spec §22):
+- 4 phương pháp: Tri-State so với Juhász và hai phương pháp exact cùng loại (GEOS PreparedGeometry, slab SIMD); thêm hai phép kiểm công bằng:
+  Tri-State tắt lưới thô và Juhász với bảng băm tối ưu;
+- dữ liệu: 7 quốc gia thật, điểm đều trong hộp bao, điểm đều trong đa giác và điểm sát biên; London đô thị và Brazil / Nam Phi toàn cầu cho
+  phần theo thước đo Juhász;
+- 5 bảng (tốc độ / độ chính xác; kiểm tra công bằng; đánh đổi theo res; đa luồng 1–12 luồng; theo đúng thước đo của bài Juhász: total latency,
+  encode rate, vector / DGGS matched, join speedup, ba kịch bản on-the-fly / pre-indexed) và 8 biểu đồ;
 - tái lập bằng một lệnh: `bash scripts/run_benchmark.sh`.
 
 | Tệp | Nội dung |

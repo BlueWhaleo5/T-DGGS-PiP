@@ -3,6 +3,7 @@
 #include <h3api.h>
 
 #include <cmath>
+#include <random>
 
 #include "data_generator.hpp"
 #include "pip/core/accelerated_pip.hpp"
@@ -192,6 +193,105 @@ TEST(TriState, JuhaszH3CoverEqualsCenterInSetAndPreIndexedJoinAgrees) {
     EXPECT_EQ(bad_juh, 0u) << "res " << res;
     EXPECT_EQ(bad_tri, 0u) << "res " << res;
   }
+}
+
+// §22: CellSet (chỉ khóa, tra theo lô có prefetch) trả lời giống hệt CellHash, kể cả khóa 0 (= mã hóa lỗi ⇒ không thuộc tập) và khi
+// bảng phải rehash nhiều lần; lô dài hơn một khối nội bộ và lô lẻ.
+TEST(CellSet, MatchesCellHashIncludingZeroKeyAndBatches) {
+  std::mt19937_64 rng(5);
+  CellHash ref(16);
+  CellSet set(16);
+  std::vector<CellId> keys;
+  for (int i = 0; i < 50000; ++i) {
+    const CellId k = rng() | 1;  // khóa khác 0
+    keys.push_back(k);
+    EXPECT_EQ(set.insert(k), ref.insert(k, 1));
+  }
+  for (int i = 0; i < 1000; ++i) EXPECT_FALSE(set.insert(keys[static_cast<std::size_t>(i) * 37]));  // khóa trùng
+  EXPECT_EQ(set.size(), ref.size());
+  EXPECT_LT(set.bytes(), ref.bytes());
+  std::vector<CellId> q;
+  for (int i = 0; i < 70001; ++i) q.push_back(i % 3 == 0 ? keys[static_cast<std::size_t>(rng() % keys.size())] : (i % 97 == 0 ? CellId{0} : rng()));
+  std::vector<std::uint8_t> out(q.size());
+  set.contains_batch(q.data(), q.size(), out.data());
+  std::size_t bad = 0, hits = 0;
+  for (std::size_t i = 0; i < q.size(); ++i) {
+    const bool want = q[i] != 0 && ref.contains(q[i]);
+    bad += (out[i] != want) + (set.contains(q[i]) != want);
+    hits += want;
+  }
+  EXPECT_EQ(bad, 0u);
+  EXPECT_GT(hits, q.size() / 4);
+  EXPECT_FALSE(set.contains(0));
+}
+
+// §22: baseline Juhász với bảng tối ưu (JuhaszTable::Tuned) cho kết quả giống hệt bảng của bài ở mọi đường (một điểm, lô với hai
+// encoder, lô cell id có cả ô 0), từ cả hai cách dựng (tập ô của TriStateIndex và phủ libh3), và nhỏ hơn.
+TEST(TriState, JuhaszTunedTableMatchesPaperTable) {
+  const Polygon poly = gen::make_star_polygon(1500, 11, 105.8, 21.0, 0.25, 0.35, 3);
+  for (int res : {7, 9}) {
+    const TriStateIndex idx = TriStateIndex::build(poly, res);
+    const std::vector<CellId> cover = JuhaszBaseline::h3_cover(poly, res);
+    const JuhaszBaseline paper(idx, res), tuned(idx, res, JuhaszTable::Tuned), tuned_h3(res, cover, JuhaszTable::Tuned);
+    EXPECT_EQ(tuned.num_cells(), paper.num_cells());
+    EXPECT_EQ(tuned_h3.num_cells(), paper.num_cells());
+    EXPECT_LT(tuned.bytes(), paper.bytes());
+    auto pts = gen::make_uniform_points(poly.bbox(), 60000, 8);
+    const auto hard = gen::make_boundary_points(poly, 30000, 9);
+    pts.insert(pts.end(), hard.begin(), hard.end());
+    std::vector<double> lon(pts.size()), lat(pts.size());
+    std::vector<CellId> cells(pts.size());
+    for (std::size_t i = 0; i < pts.size(); ++i) {
+      lon[i] = pts[i].x;
+      lat[i] = pts[i].y;
+      cells[i] = i % 50 == 0 ? CellId{0} : cell_of(pts[i], res);
+    }
+    const std::size_t n = pts.size();
+    std::vector<std::uint8_t> p1(n), p2(n), p3(n), t1(n), t2(n), t3(n), h1(n);
+    paper.contains_batch(lon.data(), lat.data(), n, p1.data(), true);
+    paper.contains_batch(lon.data(), lat.data(), n, p2.data(), false);
+    paper.contains_batch_cells(cells.data(), n, p3.data());
+    tuned.contains_batch(lon.data(), lat.data(), n, t1.data(), true);
+    tuned.contains_batch(lon.data(), lat.data(), n, t2.data(), false);
+    tuned.contains_batch_cells(cells.data(), n, t3.data());
+    tuned_h3.contains_batch(lon.data(), lat.data(), n, h1.data());
+    std::size_t bad = 0;
+    for (std::size_t i = 0; i < n; ++i)
+      bad += (p1[i] != t1[i]) + (p2[i] != t2[i]) + (p3[i] != t3[i]) + (p1[i] != h1[i]) +
+             (i % 7 == 0 && static_cast<std::uint8_t>(tuned.contains(pts[i])) != p2[i]);
+    EXPECT_EQ(bad, 0u) << "res " << res;
+  }
+}
+
+// §22: khối lượng «điểm đều trong đa giác»: mọi điểm nằm trong (vị từ exact), đủ n, tất định, và đều theo diện tích (tỉ lệ điểm rơi vào
+// nửa trái hộp bao khớp tỉ lệ diện tích ước lượng bằng điểm đều trong hộp).
+TEST(DataGenerator, UniformInsidePointsAreInsideDeterministicAndUniform) {
+  const Polygon poly = gen::make_star_polygon(900, 41, 10.0, 45.0, 0.4, 0.4, 2);
+  const AcceleratedPip exact(poly);
+  auto keep = [&](const double* x, const double* y, std::size_t m, std::uint8_t* k) {
+    for (std::size_t i = 0; i < m; ++i) k[i] = exact.contains({x[i], y[i]});
+  };
+  constexpr std::size_t n = 300000;
+  std::vector<double> lon(n), lat(n), lon2(n), lat2(n);
+  gen::fill_uniform_inside_soa(poly.bbox(), n, 105, keep, lon.data(), lat.data());
+  gen::fill_uniform_inside_soa(poly.bbox(), n, 105, keep, lon2.data(), lat2.data());
+  const BBox b = poly.bbox();
+  const double xmid = 0.5 * (b.xmin + b.xmax);
+  std::size_t out = 0, diff = 0, left = 0;
+  for (std::size_t i = 0; i < n; ++i) {
+    out += !exact.contains({lon[i], lat[i]});
+    diff += lon[i] != lon2[i] || lat[i] != lat2[i];
+    left += lon[i] < xmid;
+  }
+  EXPECT_EQ(out, 0u);
+  EXPECT_EQ(diff, 0u);
+  std::size_t in_all = 0, in_left = 0;
+  for (const Point& p : gen::make_uniform_points(b, 400000, 3))
+    if (exact.contains(p)) {
+      ++in_all;
+      in_left += p.x < xmid;
+    }
+  EXPECT_NEAR(static_cast<double>(left) / n, static_cast<double>(in_left) / static_cast<double>(in_all), 0.01);
 }
 
 TEST(DataGenerator, FibonacciLatticeIsGlobalAndEqualArea) {
