@@ -1,4 +1,4 @@
-# Phụ thuộc Python. Pha 5 (visualize_results.py / visualize_avx512.py): numpy, pandas, matplotlib.
+# Phụ thuộc Python. Báo cáo benchmark (report_benchmark.py, report_juhasz.py, report_style.py): numpy, pandas, matplotlib.
 # Pha 6 (module pip_engine + pipeline.py + app.py + test): xem thêm pyproject.toml ([project.optional-dependencies]).
 numpy>=1.26
 pandas>=2.1

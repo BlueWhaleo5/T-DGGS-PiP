@@ -77,14 +77,13 @@ Một số chỗ làm khác bài báo (giải thích và chứng minh trong [`do
 | `bindings/` | Module pybind11 `pip_engine._core` |
 | `python/pip_engine/` | Gói Python và các hàm đọc đa giác (shapefile, GeoJSON, shapely, txt) |
 | `python/pipeline.py`, `python/app.py` | Pipeline ETL và dashboard Streamlit (5 kịch bản, xem mục «Pipeline, app và giám sát») |
-| `python/report_*.py`, `visualize_results.py`, `visualize_rerun.py` | Vẽ biểu đồ và viết báo cáo benchmark. Hai file `visualize_*` chứa phần định dạng biểu đồ mà các file report dùng lại |
-| `python/summarize_*.py`, `visualize_avx512.py` | Script tổng hợp của các thí nghiệm cũ (§10, §12, §14). Dữ liệu của chúng nằm trong `docs/results/history.zip` |
-| `tools/` | Chương trình đo (`phase5_bench`, `juhasz_bench`, các `*_probe`), script xuất dữ liệu Natural Earth, script sinh bảng hằng số cho encoder |
+| `python/report_*.py`, `python/report_style.py` | Vẽ biểu đồ và viết báo cáo benchmark; `report_style.py` là kiểu dáng biểu đồ dùng chung |
+| `tools/` | Chương trình đo (`phase5_bench`, `juhasz_bench`, `cost_breakdown`, `gt_cli`), script xuất dữ liệu Natural Earth, script sinh bảng hằng số cho encoder. Tool và script của các thí nghiệm đã xong nằm trong `docs/results/history.zip` (`tools_archive/`, `scripts_archive/`, §24) |
 | `benchmark/` | Sinh dữ liệu điểm để đo |
 | `tests/` | Test C++ (GoogleTest) và test Python (pytest) |
 | `scripts/` | Cài đặt, đồng bộ sang WSL, chạy benchmark, chạy kiểm tra |
 | `monitoring/` | Docker Compose cho Prometheus và Grafana |
-| `docs/spec.md` | Ghi chép kỹ thuật đầy đủ, mỗi giai đoạn một mục (§1–§23) |
+| `docs/spec.md` | Ghi chép kỹ thuật đầy đủ, mỗi giai đoạn một mục (§1–§24) |
 | `docs/results/` | Kết quả cuối (`benchmark/`) và dữ liệu cũ (`history.zip`) |
 
 Trong thư mục cha `T-DGGS-PiP/` có thêm: `data/natural_earth/` (shapefile gốc), `docs/` (file PDF bài báo và kế hoạch làm),

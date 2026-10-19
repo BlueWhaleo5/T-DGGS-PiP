@@ -29,8 +29,7 @@ from matplotlib.lines import Line2D
 from matplotlib.patches import Patch, Polygon as MplPolygon
 from matplotlib.ticker import FuncFormatter, LogLocator, NullLocator
 
-import visualize_results as vr
-import visualize_rerun as vrr
+import report_style as rs
 
 METHODS = ["tristate", "juhasz", "juhasz_tuned", "juhasz_h3", "geos"]
 FIG6_METHODS = ["tristate", "juhasz", "juhasz_h3", "geos"]  # Hình 6 như Fig. 3 của bài; Juhász tối ưu chỉ khác pha join (rất nhỏ ở đây)
@@ -323,22 +322,22 @@ def fig_b6(df: pd.DataFrame, st, out: Path) -> None:
     fig_w = 11.0
     r9 = u[u.res == ress[0]]
     tri0, juh0 = r9[r9.method == "tristate"].iloc[0], r9[r9.method == "juhasz"].iloc[0]
-    lines = vrr.wrap([f"London (vùng đô thị Natural Earth), {int(r9.n_points.iloc[0]) / 1e6:g}M điểm hỗn hợp Gaussian 5 cụm; mỗi pha đo riêng, 1 luồng. "
+    lines = rs.wrap([f"London (vùng đô thị Natural Earth), {int(r9.n_points.iloc[0]) / 1e6:g}M điểm hỗn hợp Gaussian 5 cụm; mỗi pha đo riêng, 1 luồng. "
                       f"Như Fig. 3 của bài: thanh = total latency on-the-fly, chia theo pha. Vector matched {int(tri0.vector_matched):,}; "
                       f"Juhász missed {int(juh0.missed):,} / extra {int(juh0.extra):,} (res {ress[0]}); Tri-State và GEOS 0 / 0."], fig_w)
     handles = [Patch(facecolor=phase_color(st, ph), edgecolor="none", label=PHASE_NAME[ph]) for ph in ("encode", "cover", "join")]
-    hd = vrr.head_h(len(lines), len(handles), 3)
+    hd = rs.head_h(len(lines), len(handles), 3)
     per = 1.75
-    fig_h = per * len(ress) + hd + vr.FOOT_IN + 0.3
+    fig_h = per * len(ress) + hd + rs.FOOT_IN + 0.3
     fig, axes = plt.subplots(len(ress), 1, figsize=(fig_w, fig_h), squeeze=False)
-    fig.subplots_adjust(left=0.2, right=0.9, top=1 - hd / fig_h, bottom=(vr.FOOT_IN + 0.3) / fig_h, hspace=0.75)
+    fig.subplots_adjust(left=0.2, right=0.9, top=1 - hd / fig_h, bottom=(rs.FOOT_IN + 0.3) / fig_h, hspace=0.75)
     xmax = float(u.onfly.max()) * 1.02
     rows_out = []
     for i, r in enumerate(ress):
         ax = axes[i][0]
         q = u[u.res == r].set_index("method")
         ms = [m for m in FIG6_METHODS if m in q.index]
-        vr.style_axes(ax, st, grid=False)
+        rs.style_axes(ax, st, grid=False)
         ax.xaxis.grid(True, color=st.t["grid"], linewidth=0.8, zorder=0)
         ax.set_xlim(0, xmax)
         ax.set_ylim(-0.6, len(ms) - 0.4)
@@ -360,8 +359,8 @@ def fig_b6(df: pd.DataFrame, st, out: Path) -> None:
         ax.xaxis.set_major_formatter(FuncFormatter(lambda v, _: f"{v:g} s"))
         ax.tick_params(axis="x", labelsize=8.0, labelcolor=st.t["ink2"])
         ax.set_title(f"H3 res {r}", loc="left", fontsize=9.2, color=st.t["ink2"], pad=6)
-    vrr.header2(fig, st, "Phân rã total latency theo pha (kịch bản đô thị, như Fig. 3 của Juhász)", lines, 3, handles=handles)
-    vr.save(fig, st, out, "fig_b6_pipeline_breakdown", pd.DataFrame(rows_out))
+    rs.header2(fig, st, "Phân rã total latency theo pha (kịch bản đô thị, như Fig. 3 của Juhász)", lines, 3, handles=handles)
+    rs.save(fig, st, out, "fig_b6_pipeline_breakdown", pd.DataFrame(rows_out))
 
 
 def fig_b7(d: Path, df: pd.DataFrame, st, out: Path) -> None:
@@ -379,7 +378,7 @@ def fig_b7(d: Path, df: pd.DataFrame, st, out: Path) -> None:
     pts, cells, poly, win = pd.read_csv(fp_), pd.read_csv(fc_), pd.read_csv(fpoly), pd.read_csv(fwin).iloc[0]
     juh = u[(u.method == "juhasz") & (u.res == r)].iloc[0]
     fig_w = 12.6
-    lines = vrr.wrap([f"Juhász, res {r}: {int(juh.missed):,} điểm missed (thật sự trong nhưng ô có tâm ngoài đa giác) và {int(juh.extra):,} điểm extra "
+    lines = rs.wrap([f"Juhász, res {r}: {int(juh.missed):,} điểm missed (thật sự trong nhưng ô có tâm ngoài đa giác) và {int(juh.extra):,} điểm extra "
                       "(ngoài đa giác nhưng ô có tâm trong). Tri-State và GEOS: 0 / 0. Phải: khung zoom quanh chỗ dày lỗi nhất, ô biên H3 tô theo "
                       "cách Juhász xử lý (cả ô vào tập phủ, hay cả ô bị bỏ); Tri-State kiểm exact từng điểm trong chính các ô này."], fig_w)
     c_cov, c_gap = st.t["series"][6], st.t["series"][3]
@@ -392,10 +391,10 @@ def fig_b7(d: Path, df: pd.DataFrame, st, out: Path) -> None:
                Line2D([], [], color=st.t["ink"], lw=1.2, label="biên đa giác"),
                Patch(facecolor=c_cov, alpha=0.25, edgecolor=c_cov, label="ô biên trong tập phủ (tâm trong)"),
                Patch(facecolor="none", edgecolor=c_gap, linewidth=1.4, label="ô biên bị bỏ (tâm ngoài)")]
-    hd = vrr.head_h(len(lines), len(handles), 4)
-    fig_h = 5.2 + hd + vr.FOOT_IN
+    hd = rs.head_h(len(lines), len(handles), 4)
+    fig_h = 5.2 + hd + rs.FOOT_IN
     fig = plt.figure(figsize=(fig_w, fig_h))
-    gs = fig.add_gridspec(1, 2, left=0.035, right=0.985, top=1 - hd / fig_h, bottom=(vr.FOOT_IN + 0.15) / fig_h, wspace=0.08, width_ratios=[1.45, 1.0])
+    gs = fig.add_gridspec(1, 2, left=0.035, right=0.985, top=1 - hd / fig_h, bottom=(rs.FOOT_IN + 0.15) / fig_h, wspace=0.08, width_ratios=[1.45, 1.0])
     lat0 = float(poly.lat.mean())
     aspect = 1.0 / np.cos(np.radians(lat0))
 
@@ -449,9 +448,9 @@ def fig_b7(d: Path, df: pd.DataFrame, st, out: Path) -> None:
         s.set_visible(True)
         s.set_color(st.t["ink2"])
         s.set_linewidth(1.2)
-    vrr.header2(fig, st, f"Độ chính xác ở biên: Juhász so với ground truth (London, res {r}; như Fig. 4 của Juhász)", lines, 4, handles=handles)
+    rs.header2(fig, st, f"Độ chính xác ở biên: Juhász so với ground truth (London, res {r}; như Fig. 4 của Juhász)", lines, 4, handles=handles)
     table = pts.groupby("kind").size().rename("n_points").reset_index()
-    vr.save(fig, st, out, "fig_b7_boundary_map", table)
+    rs.save(fig, st, out, "fig_b7_boundary_map", table)
 
 
 def fig_b8(df: pd.DataFrame, st, out: Path) -> None:
@@ -466,21 +465,21 @@ def fig_b8(df: pd.DataFrame, st, out: Path) -> None:
     split = g.fused_s.notna().any()  # lượt cũ không có fused_s thì panel trái là on-the-fly tách pha như trước
     left = "on-the-fly một lệnh (phủ ô / dựng + contains_batch; GEOS: prepare + join), nét đứt: Tri-State tách pha (mã hóa + dựng + join)" if split \
         else "on-the-fly (mã hóa + phủ ô + join)"
-    lines = vrr.wrap([f"Lưới Fibonacci toàn cầu (như Fig. 5 của bài), res mịn của mỗi nước, 1 luồng. Trái: {left}; "
+    lines = rs.wrap([f"Lưới Fibonacci toàn cầu (như Fig. 5 của bài), res mịn của mỗi nước, 1 luồng. Trái: {left}; "
                       "phải: Level 2, phần phủ / hình học đã dựng sẵn, chỉ còn join. Hai trục log."], fig_w)
     handles = [Line2D([], [], color=st.color(k), lw=2.0, marker="o", ms=5.5, mfc=st.color(k), mec=st.t["surface"], label=NAME[k]) for k in keys]
     if split:
         handles.append(Line2D([], [], color=st.color("tristate"), lw=1.6, ls="--", label="Tri-State, tách pha"))
-    hd = vrr.head_h(len(lines), len(handles), 3)
-    fig_h = 2.7 * len(polys) + hd + vr.FOOT_IN + 0.25
+    hd = rs.head_h(len(lines), len(handles), 3)
+    fig_h = 2.7 * len(polys) + hd + rs.FOOT_IN + 0.25
     fig, axes = plt.subplots(len(polys), 2, figsize=(fig_w, fig_h), squeeze=False)
-    fig.subplots_adjust(left=0.085, right=0.95, top=1 - hd / fig_h, bottom=(vr.FOOT_IN + 0.25) / fig_h, hspace=0.62, wspace=0.22)
+    fig.subplots_adjust(left=0.085, right=0.95, top=1 - hd / fig_h, bottom=(rs.FOOT_IN + 0.25) / fig_h, hspace=0.62, wspace=0.22)
     rows_out = []
     for i, p in enumerate(polys):
         q = g[(g.polygon == p) & (g.res == fine[p])]
         for j, col in enumerate(("onfly1" if split else "onfly", "l2")):
             ax = axes[i][j]
-            vr.style_axes(ax, st, ylabel="giây" if j == 0 else None)
+            rs.style_axes(ax, st, ylabel="giây" if j == 0 else None)
             ax.set_xscale("log")
             ax.set_yscale("log")
             ends = []
@@ -519,8 +518,8 @@ def fig_b8(df: pd.DataFrame, st, out: Path) -> None:
                          color=st.t["ink2"], pad=6)
             if i == len(polys) - 1:
                 ax.set_xlabel("số điểm Fibonacci toàn cầu", fontsize=8.4, color=st.t["ink2"])
-    vrr.header2(fig, st, "Kịch bản toàn cầu theo số điểm: on-the-fly và pre-indexed (như Fig. 5 của Juhász)", lines, 3, handles=handles)
-    vr.save(fig, st, out, "fig_b8_global_scaling", pd.DataFrame(rows_out))
+    rs.header2(fig, st, "Kịch bản toàn cầu theo số điểm: on-the-fly và pre-indexed (như Fig. 5 của Juhász)", lines, 3, handles=handles)
+    rs.save(fig, st, out, "fig_b8_global_scaling", pd.DataFrame(rows_out))
 
 
 def figures_md(df: pd.DataFrame) -> list[str]:

@@ -2550,3 +2550,42 @@ ghi cách áp bản vá và chạy lại). Kết luận cho câu hỏi ban đầ
 exact (đọc bản ghi ô + 2–10 phép định hướng mỗi điểm so với một lần tra bảng); gom theo ô không xóa được nó vì Juhász hưởng lợi từ cùng thứ tự.
 Hướng còn lại (chưa đo): khi dữ liệu đầu vào ĐÃ có thứ tự không gian (vết GPS, AIS theo thời gian), mốc «xếp sẵn» cho Tri-State ×1.23–1.73 trên điểm
 sát biên mà không tốn gì thêm (Juhász cũng được ×1.25–1.45) — đây là thuộc tính của dữ liệu, không phải của thuật toán.
+
+## 24. Dọn codebase (không đổi kết quả)
+
+Yêu cầu của người dùng (2026-10-19): tối ưu codebase — gọn hơn, sạch hơn — mà vẫn giữ nguyên kết quả. Quy tắc đặt trước: mỗi bước phải có
+phép kiểm chứng rằng kết quả KHÔNG đổi (so từng byte), đi theo thứ tự rủi ro tăng dần: script Python → tool / build → engine.
+
+### 24.1 Script báo cáo
+
+- `report_benchmark.py` và `report_juhasz.py` từng import `visualize_results.py` (854 dòng) và `visualize_rerun.py` (565 dòng) chỉ để dùng
+  ~20 hàm định dạng. Các hàm đó nay nằm trong `python/report_style.py` (~190 dòng; bỏ nhánh họa tiết `texture` không bao giờ bật).
+- Mười script của các thí nghiệm đã xong đọc những thư mục kết quả đã chuyển vào `history.zip`, nên không chạy được trong cây mã:
+  `visualize_results.py`, `visualize_rerun.py`, `visualize_avx512.py`, năm `summarize_*.py`, `scripts/make_figures.sh`, `scripts/run_lto_ab.sh`.
+  Chúng được chép nguyên văn vào `history.zip/scripts_archive/` (README ghi script nào đọc thư mục nào) rồi gỡ khỏi cây mã.
+- `app.py`: bỏ một biến và một tham số không dùng (pyflakes).
+- Kiểm chứng: sinh lại báo cáo benchmark chuẩn từ cùng `results.csv` / `results_juhasz.csv` / bản đồ London — README, 8 hình PNG và 8 bảng CSV
+  (17 tệp) giống từng byte với bản trước khi sửa (và với bản trong repo); bản nền tối vẫn chạy.
+
+### 24.2 Tool và build
+
+- Mười tool C++ chỉ phục vụ các thí nghiệm đã xong (`phase1_report` … `phase4_report` + `linear_block_table.hpp`, `fallback_probe`,
+  `subgrid_probe`, `opt2_probe`, `build_probe`, `encoder_probe`, `coarse_probe`) và `scripts/run_phase4_{bench,stage1}.sh` chuyển vào
+  `history.zip/tools_archive/` cùng khối CMake của từng tool (`CMakeLists_tools.txt`) để dựng lại với engine hiện tại. Giữ lại: `phase5_bench`,
+  `juhasz_bench` (benchmark chuẩn), `cost_breakdown` (§12.3, §23.1), `gt_cli` (`validate_ground_truth.py`).
+- Sửa cảnh báo duy nhất của build (`-Wdangling-else`, `tests/test_coarse.cpp`).
+- Kiểm chứng (build sạch g++-13, LTO, cùng đường dẫn): `phase5_bench`, `juhasz_bench`, `cost_breakdown`, `gt_cli` giống từng byte với bản
+  trước khi sửa, nên mọi số của benchmark chuẩn không đổi mà không cần đo lại. Build phần dự án 51 → 31 s (20 → 10 target), 0 cảnh báo;
+  136/136 test qua.
+
+### 24.3 Engine: đã kiểm, không đổi
+
+- Code chết: dựng không LTO với `-ffunction-sections` + `--gc-sections`, lấy các hàm `pip::` có định nghĩa mạnh trong `libpip_core.a` mà không
+  tệp chạy nào (test, `phase5_bench`, `juhasz_bench`, `cost_breakdown`, `gt_cli`) giữ lại: 5 / 133. Cả 5 đều đang dùng — `bucket_of`,
+  `finish_cell` (đã inline vào nơi gọi), `PolygonJoin::memory_bytes` (module Python), `H3VecEncoder::front_end` và `encode` dạng AoS (API công
+  khai; `front_end` cần cho `build_probe` / `encoder_probe` trong `tools_archive/`). Engine không có code chết để gỡ.
+- Các biến thể chỉ dùng cho thí nghiệm (bố cục Compact / Fast, `BatchMode::Simple`, `HeadPath`, `ScanKernel::Skip`,
+  `ExactFallback::Expansion`, `Stage1Mode`, CSR, ~1.1K dòng ở `include/pip/index/` + `src/`) vẫn được `phase5_bench` (E1–E8, ablation,
+  `tristate_phase5`), module Python và test dùng. Gỡ chúng là quyết định phạm vi nghiên cứu (mất khả năng chạy lại ablation của §8–§12) và
+  đổi nhị phân của benchmark (phải đo lại), nên KHÔNG làm ở đây. Chúng chỉ được chọn một lần mỗi lô, không nằm trong vòng lặp từng điểm.
+- Đường nóng không sửa: không có lý do đo được (§20, §23 đã thử hai hướng chính cho điểm sát biên).

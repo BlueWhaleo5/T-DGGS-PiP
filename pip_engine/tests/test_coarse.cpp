@@ -156,7 +156,9 @@ TEST(CoarseCells, SeamMarginSweep) {
       const RelationResult a = check_relation(res, seam, u), b = check_relation(res, vert, u);
       std::printf("[coarse]   %5.1f: %6zu / %6zu | %6zu / %6zu   (rep sai %zu | %zu)\n", u, a.bad, a.ok, b.bad, b.ok, a.rep_bad, b.rep_bad);
       EXPECT_EQ(a.bad + b.bad, 0u) << "res " << res << " biên " << u;
-      if (u >= enc::kCoarseSeamUnits) EXPECT_EQ(a.rep_bad + b.rep_bad, 0u) << "res " << res << " biên " << u;
+      if (u >= enc::kCoarseSeamUnits) {
+        EXPECT_EQ(a.rep_bad + b.rep_bad, 0u) << "res " << res << " biên " << u;
+      }
     }
   }
 }

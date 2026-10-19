@@ -93,14 +93,14 @@ def build_index(code: str, res: int):
     cover = np.concatenate([cells[state == 1], bd[keep]])
     t_juh = t_tri + (time.perf_counter() - t0)
     t0 = time.perf_counter()
-    prep = shapely.prepare(geom) or geom  # shapely.prepare làm tại chỗ
+    shapely.prepare(geom)  # làm tại chỗ
     t_geos = time.perf_counter() - t0
     return {"idx": idx, "cells": cells, "state": state, "bd": bd, "bd_ctr": ctr, "bd_in": keep, "cover": np.unique(cover),
             "t_cover": {"geos": t_geos, "juhasz": t_juh, "tristate": t_tri}}
 
 
 @st.cache_data(show_spinner=False, max_entries=6)
-def fibonacci(m: int, bbox: tuple, n_target: int | None = None) -> tuple[np.ndarray, np.ndarray]:
+def fibonacci(m: int, bbox: tuple) -> tuple[np.ndarray, np.ndarray]:
     """Điểm lưới Fibonacci (diện tích đều) của một mặt cầu m điểm, chỉ giữ phần trong hộp bao (sinh theo dải vĩ độ, từng khối)."""
     x0, y0, x1, y1 = bbox
     phi = (1 + 5 ** 0.5) / 2

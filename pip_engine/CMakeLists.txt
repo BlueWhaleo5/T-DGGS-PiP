@@ -155,65 +155,20 @@ target_link_libraries(pip_datagen PUBLIC pip_core PRIVATE pip_options)
 add_executable(gt_cli tools/gt_cli.cpp)
 target_link_libraries(gt_cli PRIVATE pip_core pip_options)
 
-# ---- Báo cáo Pha 1 (độ phình breakpoints, Stage 1, FPR/FNR) -------------------
-add_executable(phase1_report tools/phase1_report.cpp)
-target_include_directories(phase1_report PRIVATE tools)
-target_link_libraries(phase1_report PRIVATE pip_core pip_datagen pip_options)
-
-# ---- Báo cáo Pha 2 (encoder H3 vector hóa vs libh3) -----------------------------
-add_executable(phase2_report tools/phase2_report.cpp)
-target_link_libraries(phase2_report PRIVATE pip_core pip_options)
-
-# ---- Báo cáo Pha 3 (chỉ mục phẳng: bộ nhớ, bố cục, tốc độ) -----------------------
-add_executable(phase3_report tools/phase3_report.cpp)
-target_include_directories(phase3_report PRIVATE tools)
-target_link_libraries(phase3_report PRIVATE pip_core pip_datagen pip_options)
-
-# ---- Báo cáo Pha 4 (SIMD: encoder, kernel Stage 2, đầu-cuối) -----------------------
-add_executable(phase4_report tools/phase4_report.cpp)
-target_include_directories(phase4_report PRIVATE tools)
-target_link_libraries(phase4_report PRIVATE pip_core pip_datagen pip_options)
-
 # ---- Benchmark Pha 5 (RQ1–RQ4 -> results.csv) -----------------------------------------
 add_executable(phase5_bench tools/phase5_bench.cpp)
 target_include_directories(phase5_bench PRIVATE tools)
 target_link_libraries(phase5_bench PRIVATE pip_core pip_datagen pip_options)
 
-# ---- Chẩn đoán: chi phí đường chính xác dự phòng của Stage 2 trên khối lượng bám biên ----
-add_executable(fallback_probe tools/fallback_probe.cpp)
-target_include_directories(fallback_probe PRIVATE tools)
-target_link_libraries(fallback_probe PRIVATE pip_core pip_datagen pip_options)
-
-# ---- Đo A/B lưới con của ô biên nhiều cạnh (hướng 1, spec §12.2) ----
-add_executable(subgrid_probe tools/subgrid_probe.cpp)
-target_include_directories(subgrid_probe PRIVATE tools)
-target_link_libraries(subgrid_probe PRIVATE pip_core pip_datagen pip_options)
-
-# ---- Phân rã chi phí mỗi điểm theo tầng pipeline, Tri-State vs Juhász (chọn cách làm hướng 2, spec §12.3) ----
-# Benchmark theo thước đo của Juhász (Fig. 3–5 của bài demo SIGSPATIAL '26): phần Bảng 4 của benchmark chuẩn (§15)
+# ---- Benchmark theo thước đo của Juhász (Fig. 3–5 của bài demo SIGSPATIAL '26): phần Bảng 4 của benchmark chuẩn (§15) ----
 add_executable(juhasz_bench tools/juhasz_bench.cpp)
 target_include_directories(juhasz_bench PRIVATE tools)
 target_link_libraries(juhasz_bench PRIVATE pip_core pip_datagen pip_options)
 
+# ---- Phân rã chi phí mỗi điểm theo tầng pipeline, Tri-State vs Juhász (spec §12.3, §23.1) ----
 add_executable(cost_breakdown tools/cost_breakdown.cpp)
 target_include_directories(cost_breakdown PRIVATE tools)
 target_link_libraries(cost_breakdown PRIVATE pip_core pip_datagen pip_options)
-
-# ---- Đo A/B hướng 2: đường gọn tầng C + kernel quét không rẽ nhánh (spec §12.4) ----
-add_executable(opt2_probe tools/opt2_probe.cpp)
-target_include_directories(opt2_probe PRIVATE tools)
-target_link_libraries(opt2_probe PRIVATE pip_core pip_datagen pip_options)
-
-# ---- Phân rã thời gian dựng chỉ mục theo pha (tối ưu on-the-fly, spec §16) ----
-add_executable(build_probe tools/build_probe.cpp)
-target_include_directories(build_probe PRIVATE tools)
-target_link_libraries(build_probe PRIVATE pip_core pip_options)
-add_executable(encoder_probe tools/encoder_probe.cpp)
-target_include_directories(encoder_probe PRIVATE tools)
-target_link_libraries(encoder_probe PRIVATE pip_core pip_datagen pip_options)
-add_executable(coarse_probe tools/coarse_probe.cpp)
-target_include_directories(coarse_probe PRIVATE tools)
-target_link_libraries(coarse_probe PRIVATE pip_core pip_datagen pip_options)
 
 # ---- Tests --------------------------------------------------------------------
 if(PIP_BUILD_TESTS)

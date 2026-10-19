@@ -13,7 +13,7 @@
     <dir>/figures/fig_b5_threads           đa luồng (§14): thông lượng theo số luồng, 4 phương pháp cùng sơ đồ chia khúc
     <dir>/figures/fig_b6…b8                thước đo của Juhász (§15, report_juhasz.py; cần <dir>/results_juhasz.csv): phân rã pha, bản đồ biên, toàn cầu
     (bảng số liệu của từng hình trong <dir>/figures/tables/)
-Chạy toàn bộ (đo + báo cáo): scripts/run_benchmark.sh. Kiểu dáng dùng lại visualize_results.py (Pandas + Matplotlib).
+Chạy toàn bộ (đo + báo cáo): scripts/run_benchmark.sh. Kiểu dáng chung: report_style.py (Pandas + Matplotlib).
 """
 from __future__ import annotations
 
@@ -32,8 +32,7 @@ from matplotlib.lines import Line2D  # noqa: E402
 from matplotlib.ticker import FuncFormatter, LogLocator, NullLocator  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import visualize_results as vr  # noqa: E402
-import visualize_rerun as vrr  # noqa: E402  (header2 / head_h / wrap / pct / mb)
+import report_style as rs  # noqa: E402
 import report_juhasz as rj  # noqa: E402  (Bảng 4, Hình 6–8: thước đo của Juhász, §15)
 
 T = "throughput_mpts"
@@ -51,14 +50,14 @@ HW = "một luồng"
 EXACT_ERR = 0  # tổng điểm sai của Tri-State, GEOS, slab (đặt trong main từ dữ liệu; mong đợi 0)
 
 
-class BStyle(vr.Style):
+class BStyle(rs.Style):
     def label(self, key: str) -> str:
         return LABEL[key]
 
 
 # ------------------------------------------------------------------------------------------------------------ dữ liệu
 def load(d: Path) -> pd.DataFrame:
-    df = vr.load(d / "results.csv")
+    df = rs.load(d / "results.csv")
     for c in ("tp", "tn", "fp", "fn", "ram_bytes", "n_points", "res", "n_vertices", "vs_geos_mismatch"):
         df[c] = pd.to_numeric(df[c], errors="coerce")
     n = df.tp + df.tn + df.fp + df.fn
@@ -157,44 +156,44 @@ def fig_b1(t: pd.DataFrame, st: BStyle, out: Path) -> None:
     keys = [k for k in FIG_METHODS if k != "juhasz_tuned" or t.juh_t.notna().any()]
     fig_w = max(9.0, 1.95 * len(order) + 1.4)
     u, bd = t[t.workload == "uniform"], t[t.workload == "boundary"]
-    lines = vrr.wrap([f"{HW}. Tri-State, GEOS, slab: {EXACT_ERR} điểm sai. Nhãn trên cột xanh = Tri-State (Mpts/s); dưới tên quốc gia = độ sai của Juhász "
+    lines = rs.wrap([f"{HW}. Tri-State, GEOS, slab: {EXACT_ERR} điểm sai. Nhãn trên cột xanh = Tri-State (Mpts/s); dưới tên quốc gia = độ sai của Juhász "
                       "(hai bảng của Juhász cho cùng kết quả, chỉ khác tốc độ).",
                       f"Tri-State ÷ GEOS {rng(t.tri_div_geos, '.1f')}, ÷ slab {rng(t.tri_div_slab)}; ÷ Juhász như bài {rng(u.tri_div_juh)} (đều · hộp bao), "
                       f"{rng(bd.tri_div_juh)} (sát biên, nơi Juhász sai {rng(bd.juh_err * 100, '.0f', '')}%)"
                       + (f"; ÷ Juhász tối ưu {rng(t.tri_div_juh_t)} trên mọi khối lượng." if "juhasz_tuned" in keys else ".")], fig_w)
-    hd = vrr.head_h(len(lines), len(keys), 3)
-    fig_h = 3.35 * len(wls) + hd + vr.FOOT_IN + 0.25
+    hd = rs.head_h(len(lines), len(keys), 3)
+    fig_h = 3.35 * len(wls) + hd + rs.FOOT_IN + 0.25
     fig, axes = plt.subplots(len(wls), 1, figsize=(fig_w, fig_h), squeeze=False)
-    fig.subplots_adjust(left=0.065, right=0.99, top=1 - hd / fig_h, bottom=(vr.FOOT_IN + 0.25) / fig_h, hspace=0.62)
+    fig.subplots_adjust(left=0.065, right=0.99, top=1 - hd / fig_h, bottom=(rs.FOOT_IN + 0.25) / fig_h, hspace=0.62)
     col = {"tristate": "tri", "juhasz": "juh", "juhasz_tuned": "juh_t", "geos": "geos", "slab": "slab"}
     ymax = float(t[[col[k] for k in keys]].max().max())
     for r, wl in enumerate(wls):
         q = t[t.workload == wl].set_index("polygon").reindex(order)
         ax = axes[r][0]
         ax.set_ylim(0, ymax * 1.16)
-        vr.style_axes(ax, st, ylabel="Mpts/s (triệu điểm/giây)")
+        rs.style_axes(ax, st, ylabel="Mpts/s (triệu điểm/giây)")
         fig.canvas.draw()
         series = {k: list(q[col[k]]) for k in keys}
-        groups = [f"{c} · res {int(q.loc[c, 'res'])}\nJuhász sai {vrr.pct(q.loc[c, 'juh_err'])}%" for c in order]
-        vr.grouped_bars(ax, st, groups, series, keys, label_keys={"tristate"})
+        groups = [f"{c} · res {int(q.loc[c, 'res'])}\nJuhász sai {rs.pct(q.loc[c, 'juh_err'])}%" for c in order]
+        rs.grouped_bars(ax, st, groups, series, keys, label_keys={"tristate"})
         ax.tick_params(axis="x", labelsize=8.0)
         ax.set_title(f"{WL[wl]} · {int(q.n_points.max()) / 1e6:g}M điểm mỗi quốc gia" + (f" · {q.inside.median() * 100:.0f}% điểm nằm trong (trung vị)"
                      if wl == "uniform" else ""), loc="left", fontsize=9.2, color=st.t["ink2"], pad=6)
-    vrr.header2(fig, st, f"Thông lượng một luồng trên {len(order)} quốc gia: Tri-State so với Juhász, GEOS và slab", lines, 3, keys=keys)
-    vr.save(fig, st, out, "fig_b1_throughput", t)
+    rs.header2(fig, st, f"Thông lượng một luồng trên {len(order)} quốc gia: Tri-State so với Juhász, GEOS và slab", lines, 3, keys=keys)
+    rs.save(fig, st, out, "fig_b1_throughput", t)
 
 
 def fig_b2(t: pd.DataFrame, st: BStyle, out: Path) -> None:
     wls = [w for w in WORKLOADS if w in set(t.workload)]
     fig_w = 6.5 * len(wls)
-    lines = vrr.wrap([f"Mỗi điểm = một quốc gia. Trái: ba phương pháp exact (sai 0, gạch ngang = trung vị); phải: Juhász như bài theo độ sai (log). {HW}."],
+    lines = rs.wrap([f"Mỗi điểm = một quốc gia. Trái: ba phương pháp exact (sai 0, gạch ngang = trung vị); phải: Juhász như bài theo độ sai (log). {HW}."],
                      fig_w)
     handles = [Line2D([], [], lw=0, marker="s" if k == "juhasz" else "o", ms=6.5, mfc=st.color(k), mec=st.t["surface"], mew=1.0, label=LABEL[k])
                for k in METHODS]
-    hd = vrr.head_h(len(lines), len(handles), 4)
-    fig_h = 4.1 + hd + vr.FOOT_IN + 0.3
+    hd = rs.head_h(len(lines), len(handles), 4)
+    fig_h = 4.1 + hd + rs.FOOT_IN + 0.3
     fig = plt.figure(figsize=(fig_w, fig_h))
-    gs = fig.add_gridspec(1, len(wls), left=0.065, right=0.99, top=1 - hd / fig_h, bottom=(vr.FOOT_IN + 0.3) / fig_h, wspace=0.16)
+    gs = fig.add_gridspec(1, len(wls), left=0.065, right=0.99, top=1 - hd / fig_h, bottom=(rs.FOOT_IN + 0.3) / fig_h, wspace=0.16)
     ymax = float(t[["tri", "juh", "geos", "slab"]].max().max()) * 1.12
     rows_out = []
     rng_ = np.random.default_rng(7)
@@ -203,7 +202,7 @@ def fig_b2(t: pd.DataFrame, st: BStyle, out: Path) -> None:
         sub = gs[0, c].subgridspec(1, 2, width_ratios=[1.15, 1.6], wspace=0.08)
         axl, axr = fig.add_subplot(sub[0, 0]), None
         axr = fig.add_subplot(sub[0, 1], sharey=axl)
-        vr.style_axes(axl, st, ylabel="Mpts/s (triệu điểm/giây)" if c == 0 else None)
+        rs.style_axes(axl, st, ylabel="Mpts/s (triệu điểm/giây)" if c == 0 else None)
         for x, m in enumerate(EXACT):
             col = {"tristate": "tri", "geos": "geos", "slab": "slab"}[m]
             ys = q[col].to_numpy(dtype=float)
@@ -211,7 +210,7 @@ def fig_b2(t: pd.DataFrame, st: BStyle, out: Path) -> None:
             axl.scatter(xs, ys, s=34, color=st.color(m), edgecolor=st.t["surface"], linewidth=0.9, zorder=3)
             med = float(np.nanmedian(ys))
             axl.plot([x - 0.3, x + 0.3], [med, med], color=st.color(m), lw=2.2, solid_capstyle="round", zorder=4)
-            axl.annotate(vr.fmt_num(med), (x + 0.32, med), xytext=(2, 0), textcoords="offset points", va="center", fontsize=7.4, color=st.t["ink"])
+            axl.annotate(rs.fmt_num(med), (x + 0.32, med), xytext=(2, 0), textcoords="offset points", va="center", fontsize=7.4, color=st.t["ink"])
             for p, yv in zip(q.polygon, ys):
                 rows_out.append(dict(workload=wl, polygon=p, method=m, throughput_mpts=yv, error_rate=0.0))
         axl.set_xticks(range(len(EXACT)))
@@ -219,7 +218,7 @@ def fig_b2(t: pd.DataFrame, st: BStyle, out: Path) -> None:
         axl.set_xlim(-0.55, len(EXACT) - 0.25)
         axl.set_ylim(0, ymax)
         axl.set_xlabel("exact (sai 0)", fontsize=8.0, color=st.t["ink2"])
-        vr.style_axes(axr, st)
+        rs.style_axes(axr, st)
         axr.set_xscale("log")
         e = (q.juh_err * 100.0).clip(lower=1e-4)
         axr.scatter(e, q.juh, s=40, marker="s", color=st.color("juhasz"), edgecolor=st.t["surface"], linewidth=0.9, zorder=3)
@@ -230,14 +229,14 @@ def fig_b2(t: pd.DataFrame, st: BStyle, out: Path) -> None:
         lo, hi = float(e.min()) / 3.0, min(130.0, float(e.max()) * 3.0)
         axr.set_xlim(lo, hi)
         axr.xaxis.set_major_locator(LogLocator(base=10, subs=(1.0, 2.0, 5.0) if math.log10(hi / lo) < 1.6 else (1.0,)))
-        axr.xaxis.set_major_formatter(FuncFormatter(vrr.err_fmt))
+        axr.xaxis.set_major_formatter(FuncFormatter(rs.err_fmt))
         axr.xaxis.set_minor_locator(NullLocator())
         axr.tick_params(axis="x", labelsize=7.6, labelcolor=st.t["ink2"])
         axr.tick_params(labelleft=False)
         axr.set_xlabel("độ sai của Juhász (% điểm, log)", fontsize=8.0, color=st.t["ink2"])
         axl.set_title(f"{WL[wl]}", loc="left", fontsize=9.2, color=st.t["ink2"], pad=6)
-    vrr.header2(fig, st, "Tốc độ và độ chính xác: phương pháp exact so với Juhász", lines, 4, handles=handles)
-    vr.save(fig, st, out, "fig_b2_speed_accuracy", pd.DataFrame(rows_out))
+    rs.header2(fig, st, "Tốc độ và độ chính xác: phương pháp exact so với Juhász", lines, 4, handles=handles)
+    rs.save(fig, st, out, "fig_b2_speed_accuracy", pd.DataFrame(rows_out))
 
 
 def fig_b3(t2: pd.DataFrame, st: BStyle, out: Path) -> None:
@@ -249,16 +248,16 @@ def fig_b3(t2: pd.DataFrame, st: BStyle, out: Path) -> None:
     fig_w = 12.6
     r0 = tri.iloc[0]
     j_u_ok = juh[juh.uniform_err <= 0.001]
-    lines = vrr.wrap([
+    lines = rs.wrap([
         f"VNM, 1M điểm mỗi khối lượng, {HW}. Juhász chỉ giảm độ sai bằng cách tăng res, nên bộ nhớ tăng ~×8 mỗi res và bảng băm vượt cache.",
-        f"Tri-State đúng tuyệt đối ở mọi res: ngay res {int(r0.res)} chỉ cần {vrr.mb(r0.ram_bytes)} và đạt {r0.uniform_mpts:.1f} Mpts/s trên điểm đều"
-        + (f"; Juhász cần res {int(j_u_ok.iloc[0].res)} ({vrr.mb(j_u_ok.iloc[0].ram_bytes)}, {j_u_ok.iloc[0].uniform_mpts:.1f} Mpts/s) để sai ≤ 0.1%."
+        f"Tri-State đúng tuyệt đối ở mọi res: ngay res {int(r0.res)} chỉ cần {rs.mb(r0.ram_bytes)} và đạt {r0.uniform_mpts:.1f} Mpts/s trên điểm đều"
+        + (f"; Juhász cần res {int(j_u_ok.iloc[0].res)} ({rs.mb(j_u_ok.iloc[0].ram_bytes)}, {j_u_ok.iloc[0].uniform_mpts:.1f} Mpts/s) để sai ≤ 0.1%."
            if len(j_u_ok) else ".")], fig_w)
     keys = ["tristate", "juhasz"] + (["juhasz_tuned"] if len(juht) else []) + ["geos", "slab"]
-    hd = vrr.head_h(len(lines), len(keys), 3)
-    fig_h = 2 * 2.75 + hd + vr.FOOT_IN + 0.2
+    hd = rs.head_h(len(lines), len(keys), 3)
+    fig_h = 2 * 2.75 + hd + rs.FOOT_IN + 0.2
     fig, axes = plt.subplots(2, 2, figsize=(fig_w, fig_h), squeeze=False)
-    fig.subplots_adjust(left=0.075, right=0.86, top=1 - hd / fig_h, bottom=(vr.FOOT_IN + 0.2) / fig_h, wspace=0.42, hspace=0.55)
+    fig.subplots_adjust(left=0.075, right=0.86, top=1 - hd / fig_h, bottom=(rs.FOOT_IN + 0.2) / fig_h, wspace=0.42, hspace=0.55)
     ress = list(tri.res)
 
     def line(ax, xs, ys, key, dashed=False, label=None):
@@ -278,7 +277,7 @@ def fig_b3(t2: pd.DataFrame, st: BStyle, out: Path) -> None:
                         fontsize=7.4, color=st.t["ink2"])
 
     def finish(ax, title, ylabel, logy=False, fmt=None):
-        vr.style_axes(ax, st, ylabel=ylabel)
+        rs.style_axes(ax, st, ylabel=ylabel)
         if logy:
             ax.set_yscale("log")
             ax.yaxis.set_minor_locator(NullLocator())
@@ -299,7 +298,7 @@ def fig_b3(t2: pd.DataFrame, st: BStyle, out: Path) -> None:
     if len(juht):
         line(ax, list(juht.res), list(juht.ram_bytes), "juhasz_tuned", label="tối ưu")
     ref_lines(ax, {m: float(d.ram_bytes.iloc[0]) for m, d in refs.items() if len(d)})
-    finish(ax, "Bộ nhớ chỉ mục (log)", None, logy=True, fmt=vrr.bytes_fmt)
+    finish(ax, "Bộ nhớ chỉ mục (log)", None, logy=True, fmt=rs.bytes_fmt)
     allm = t2.ram_bytes[t2.ram_bytes > 0]
     ax.set_ylim(float(allm.min()) / 2.5, float(allm.max()) * 2.5)
     ax.yaxis.set_major_locator(LogLocator(base=10))
@@ -312,8 +311,8 @@ def fig_b3(t2: pd.DataFrame, st: BStyle, out: Path) -> None:
         ref_lines(ax, {m: float(d[f"{wl}_mpts"].iloc[0]) for m, d in refs.items() if len(d)})
         finish(ax, f"Thông lượng · {WL_SHORT[wl]} (Mpts/s)", "Mpts/s" if c == 0 else None)
         ax.set_ylim(0, max(float(t2[f"{wl}_mpts"].max()) * 1.15, 1.0))
-    vrr.header2(fig, st, "Đánh đổi theo độ phân giải H3 (Việt Nam): độ sai · bộ nhớ · tốc độ", lines, 3, keys=keys)
-    vr.save(fig, st, out, "fig_b3_tradeoff_vnm", t2)
+    rs.header2(fig, st, "Đánh đổi theo độ phân giải H3 (Việt Nam): độ sai · bộ nhớ · tốc độ", lines, 3, keys=keys)
+    rs.save(fig, st, out, "fig_b3_tradeoff_vnm", t2)
 
 
 def fig_b4(t: pd.DataFrame, st: BStyle, out: Path) -> None:
@@ -321,16 +320,16 @@ def fig_b4(t: pd.DataFrame, st: BStyle, out: Path) -> None:
     order = [c for c in COUNTRIES if c in m.index]
     fig_w = 10.5
     keys = [k for k in FIG_METHODS if k != "juhasz_tuned" or m.juh_t_ram.notna().any()]
-    lines = vrr.wrap([f"Byte của cấu trúc truy vấn sau khi dựng (GEOS: mức tăng heap khi dựng hình học + prepare, gồm cả chi phí bộ cấp phát — đo "
-                      f"khác cách với các phương pháp còn lại). Juhász tăng theo res và diện tích (tới {vrr.mb(m.juh_ram.max())}"
-                      + (f"; bảng tối ưu chỉ lưu khóa: tới {vrr.mb(m.juh_t_ram.max())}" if "juhasz_tuned" in keys else "")
-                      + f"); Tri-State {vrr.mb(m.tri_ram.min())}–{vrr.mb(m.tri_ram.max())}; GEOS và slab chỉ lưu cạnh nên nhỏ nhất."], fig_w)
+    lines = rs.wrap([f"Byte của cấu trúc truy vấn sau khi dựng (GEOS: mức tăng heap khi dựng hình học + prepare, gồm cả chi phí bộ cấp phát — đo "
+                      f"khác cách với các phương pháp còn lại). Juhász tăng theo res và diện tích (tới {rs.mb(m.juh_ram.max())}"
+                      + (f"; bảng tối ưu chỉ lưu khóa: tới {rs.mb(m.juh_t_ram.max())}" if "juhasz_tuned" in keys else "")
+                      + f"); Tri-State {rs.mb(m.tri_ram.min())}–{rs.mb(m.tri_ram.max())}; GEOS và slab chỉ lưu cạnh nên nhỏ nhất."], fig_w)
     handles = [Line2D([], [], lw=0, marker="o", ms=7, mfc=st.color(k), mec=st.t["surface"], mew=1.0, label=LABEL[k]) for k in keys]
-    hd = vrr.head_h(len(lines), len(handles), 2)
-    fig_h = 0.42 * len(order) + 0.9 + hd + vr.FOOT_IN
+    hd = rs.head_h(len(lines), len(handles), 2)
+    fig_h = 0.42 * len(order) + 0.9 + hd + rs.FOOT_IN
     fig, ax = plt.subplots(figsize=(fig_w, fig_h))
-    fig.subplots_adjust(left=0.14, right=0.97, top=1 - hd / fig_h, bottom=(vr.FOOT_IN + 0.35) / fig_h)
-    vr.style_axes(ax, st, grid=False)
+    fig.subplots_adjust(left=0.14, right=0.97, top=1 - hd / fig_h, bottom=(rs.FOOT_IN + 0.35) / fig_h)
+    rs.style_axes(ax, st, grid=False)
     ax.xaxis.grid(True, color=st.t["grid"], linewidth=0.8, zorder=0)
     ax.set_xscale("log")
     rows_out = []
@@ -344,14 +343,14 @@ def fig_b4(t: pd.DataFrame, st: BStyle, out: Path) -> None:
     ax.set_yticks(range(len(order)))
     ax.set_yticklabels([f"{c} · res {int(m.loc[c, 'res'])}" for c in reversed(order)], fontsize=8.4, color=st.t["ink2"])
     ax.xaxis.set_major_locator(LogLocator(base=10))
-    ax.xaxis.set_major_formatter(FuncFormatter(vrr.bytes_fmt))
+    ax.xaxis.set_major_formatter(FuncFormatter(rs.bytes_fmt))
     ax.xaxis.set_minor_locator(NullLocator())
     ax.tick_params(axis="x", labelsize=8.0, labelcolor=st.t["ink2"])
     ax.set_ylim(-0.6, len(order) - 0.4)
     allv = [r["ram_bytes"] for r in rows_out if r["ram_bytes"] > 0]
     ax.set_xlim(min(allv) / 2.5, max(allv) * 2.5)
-    vrr.header2(fig, st, "Bộ nhớ chỉ mục theo quốc gia (log)", lines, 2, handles=handles)
-    vr.save(fig, st, out, "fig_b4_memory", pd.DataFrame(rows_out))
+    rs.header2(fig, st, "Bộ nhớ chỉ mục theo quốc gia (log)", lines, 2, handles=handles)
+    rs.save(fig, st, out, "fig_b4_memory", pd.DataFrame(rows_out))
 
 
 def fig_b5(t3: pd.DataFrame, st: BStyle, out: Path) -> None:
@@ -360,22 +359,22 @@ def fig_b5(t3: pd.DataFrame, st: BStyle, out: Path) -> None:
     fig_w = 10.5
     top = t3[t3.threads == max(ts)]
     tri_u = top[(top.method == "tristate") & (top.workload == "uniform")]
-    lines = vrr.wrap([f"Trung vị 7 quốc gia; mọi phương pháp qua CÙNG sơ đồ chia khúc động (16384 điểm/khúc), đo xoay vòng 5 lượt ở mỗi số luồng; "
+    lines = rs.wrap([f"Trung vị 7 quốc gia; mọi phương pháp qua CÙNG sơ đồ chia khúc động (16384 điểm/khúc), đo xoay vòng 5 lượt ở mỗi số luồng; "
                       f"GEOS mỗi luồng một bản riêng. Tri-State, GEOS, slab: {EXACT_ERR} điểm sai. CPU 6 lõi / 12 luồng; trục tung log."]
                      + ([f"{max(ts)} luồng: Tri-State {tri_u.mpts.iloc[0]:.0f} Mpts/s trên điểm đều (×{tri_u.speedup.iloc[0]:.1f} so với một luồng)."]
                         if len(tri_u) else []), fig_w)
     keys = [k for k in FIG_METHODS if (t3.method == k).any()]
     handles = [Line2D([], [], color=st.color(k), lw=2.2, marker="o", ms=6, mfc=st.color(k), mec=st.t["surface"], mew=1.0, label=LABEL[k])
                for k in keys]
-    hd = vrr.head_h(len(lines), len(handles), 2)
-    fig_h = 3.9 + hd + vr.FOOT_IN
+    hd = rs.head_h(len(lines), len(handles), 2)
+    fig_h = 3.9 + hd + rs.FOOT_IN
     fig, axes = plt.subplots(1, len(wls), figsize=(fig_w, fig_h), squeeze=False)
-    fig.subplots_adjust(left=0.075, right=0.985, top=1 - hd / fig_h, bottom=(vr.FOOT_IN + 0.45) / fig_h, wspace=0.16)
+    fig.subplots_adjust(left=0.075, right=0.985, top=1 - hd / fig_h, bottom=(rs.FOOT_IN + 0.45) / fig_h, wspace=0.16)
     lo = max(0.5, float(t3.mpts.min()) / 1.6)
     hi = float(t3.mpts.max()) * 1.6
     for i, wl in enumerate(wls):
         ax = axes[0][i]
-        vr.style_axes(ax, st, ylabel="Mpts/s (tổng, mọi luồng)" if i == 0 else None, grid=False)
+        rs.style_axes(ax, st, ylabel="Mpts/s (tổng, mọi luồng)" if i == 0 else None, grid=False)
         ax.yaxis.grid(True, color=st.t["grid"], linewidth=0.8, zorder=0)
         ax.set_yscale("log")
         ax.set_ylim(lo, hi)
@@ -397,8 +396,8 @@ def fig_b5(t3: pd.DataFrame, st: BStyle, out: Path) -> None:
         ax.set_xlabel("số luồng", fontsize=8.8, color=st.t["ink2"])
         ax.tick_params(axis="both", labelsize=8.0, labelcolor=st.t["ink2"])
         ax.set_title(WL[wl], loc="left", fontsize=9.2, color=st.t["ink2"], pad=6)
-    vrr.header2(fig, st, "Đa luồng: thông lượng theo số luồng, mọi phương pháp ở cùng số luồng", lines, 2, handles=handles)
-    vr.save(fig, st, out, "fig_b5_threads", t3)
+    rs.header2(fig, st, "Đa luồng: thông lượng theo số luồng, mọi phương pháp ở cùng số luồng", lines, 2, handles=handles)
+    rs.save(fig, st, out, "fig_b5_threads", t3)
 
 
 # ---------------------------------------------------------------------------------------------------------- README
@@ -474,18 +473,18 @@ def readme(df: pd.DataFrame, t: pd.DataFrame, t2: pd.DataFrame, t3: pd.DataFrame
         tri, juh = t2[t2.method == "tristate"].sort_values("res"), t2[t2.method == "juhasz"].sort_values("res")
         juht = t2[t2.method == "juhasz_tuned"].sort_values("res")
         r0, j0, j1 = tri.iloc[0], juh.iloc[0], juh.iloc[-1]
-        L.append(f"{k}. **Cân bằng thời gian · độ chính xác (VNM, Bảng 2):** Juhász giảm độ sai trên điểm đều từ {vrr.pct(j0.uniform_err)}% (res {int(j0.res)}) "
-                 f"xuống {vrr.pct(j1.uniform_err)}% (res {int(j1.res)}) bằng cách tăng bộ nhớ {vrr.mb(j0.ram_bytes)} → {vrr.mb(j1.ram_bytes)}"
-                 + (f" (bảng tối ưu {vrr.mb(juht.iloc[0].ram_bytes)} → {vrr.mb(juht.iloc[-1].ram_bytes)})" if len(juht) else "")
+        L.append(f"{k}. **Cân bằng thời gian · độ chính xác (VNM, Bảng 2):** Juhász giảm độ sai trên điểm đều từ {rs.pct(j0.uniform_err)}% (res {int(j0.res)}) "
+                 f"xuống {rs.pct(j1.uniform_err)}% (res {int(j1.res)}) bằng cách tăng bộ nhớ {rs.mb(j0.ram_bytes)} → {rs.mb(j1.ram_bytes)}"
+                 + (f" (bảng tối ưu {rs.mb(juht.iloc[0].ram_bytes)} → {rs.mb(juht.iloc[-1].ram_bytes)})" if len(juht) else "")
                  + f" và tụt thông lượng {j0.uniform_mpts:.1f} → {j1.uniform_mpts:.1f} Mpts/s"
                  + (f" (bảng tối ưu {juht.iloc[0].uniform_mpts:.1f} → {juht.iloc[-1].uniform_mpts:.1f})" if len(juht) else "")
                  + f"; trên điểm sát biên vẫn sai {rng(juh.boundary_err * 100, '.0f', '')}% ở mọi res. Tri-State ở res {int(r0.res)} đã đúng tuyệt đối "
-                 f"với {vrr.mb(r0.ram_bytes)} và {r0.uniform_mpts:.1f} Mpts/s.")
+                 f"với {rs.mb(r0.ram_bytes)} và {r0.uniform_mpts:.1f} Mpts/s.")
         k += 1
-    L.append(f"{k}. **Bộ nhớ:** Juhász {vrr.mb(u.juh_ram.min())}–{vrr.mb(u.juh_ram.max())}"
-             + (f" (bảng tối ưu {vrr.mb(u.juh_t_ram.min())}–{vrr.mb(u.juh_t_ram.max())})" if fair else "")
-             + f", Tri-State {vrr.mb(u.tri_ram.min())}–{vrr.mb(u.tri_ram.max())}; GEOS {vrr.mb(u.geos_ram.min())}–{vrr.mb(u.geos_ram.max())} và slab "
-             f"{vrr.mb(u.slab_ram.min())}–{vrr.mb(u.slab_ram.max())} nhỏ nhất (chỉ lưu cạnh) nhưng chậm hơn nhiều (hình 4).")
+    L.append(f"{k}. **Bộ nhớ:** Juhász {rs.mb(u.juh_ram.min())}–{rs.mb(u.juh_ram.max())}"
+             + (f" (bảng tối ưu {rs.mb(u.juh_t_ram.min())}–{rs.mb(u.juh_t_ram.max())})" if fair else "")
+             + f", Tri-State {rs.mb(u.tri_ram.min())}–{rs.mb(u.tri_ram.max())}; GEOS {rs.mb(u.geos_ram.min())}–{rs.mb(u.geos_ram.max())} và slab "
+             f"{rs.mb(u.slab_ram.min())}–{rs.mb(u.slab_ram.max())} nhỏ nhất (chỉ lưu cạnh) nhưng chậm hơn nhiều (hình 4).")
     k += 1
     if len(t3):
         tm = int(t3.threads.max())
@@ -545,11 +544,11 @@ def readme(df: pd.DataFrame, t: pd.DataFrame, t2: pd.DataFrame, t3: pd.DataFrame
           "|---|---|---|---|---|---|---|---|---|---|---|---|"]
     for _, r in t.iterrows():
         L.append(f"| {r.polygon} ({int(r.n_vertices):,} đỉnh) | {int(r.res)} | {WL_SHORT[r.workload]} | {r.inside * 100:.1f}% | **{r.tri:.1f}** | {r.juh:.1f} | "
-                 f"{vrr.pct(r.juh_err)}% | {r.geos:.2f} | {r.slab:.1f} | {x(r.tri_div_juh)} | {x(r.tri_div_geos, 1)} | {x(r.tri_div_slab)} |")
+                 f"{rs.pct(r.juh_err)}% | {r.geos:.2f} | {r.slab:.1f} | {x(r.tri_div_juh)} | {x(r.tri_div_geos, 1)} | {x(r.tri_div_slab)} |")
     for wl in wls:
         s = by[wl]
         L.append(f"| **trung vị** | | {WL_SHORT[wl]} | {s.inside.median() * 100:.1f}% | **{s.tri.median():.1f}** | {s.juh.median():.1f} | "
-                 f"{vrr.pct(s.juh_err.median())}% | {s.geos.median():.2f} | {s.slab.median():.1f} | {x(s.tri_div_juh.median())} | "
+                 f"{rs.pct(s.juh_err.median())}% | {s.geos.median():.2f} | {s.slab.median():.1f} | {x(s.tri_div_juh.median())} | "
                  f"{x(s.tri_div_geos.median(), 1)} | {x(s.tri_div_slab.median())} |")
     L.append("")
     worst = t.loc[t.tri_div_slab.idxmax()]
@@ -571,8 +570,8 @@ def readme(df: pd.DataFrame, t: pd.DataFrame, t2: pd.DataFrame, t3: pd.DataFrame
             s = by[wl]
             L.append(f"| **trung vị** | {WL_SHORT[wl]} | **{s.tri.median():.1f}** | {s.tri_flat.median():.1f} | {s.juh.median():.1f} | {s.juh_t.median():.1f} | "
                      f"{x(s.tri_div_flat.median())} | {x(s.juh_t_div_juh.median())} | **{x(s.tri_div_juh_t.median())}** | {x(s.flat_div_juh_t.median())} |")
-        L += ["", f"Bộ nhớ bảng của Juhász: như bài {vrr.mb(u.juh_ram.min())}–{vrr.mb(u.juh_ram.max())}, tối ưu {vrr.mb(u.juh_t_ram.min())}–"
-              f"{vrr.mb(u.juh_t_ram.max())}. Tri-State phẳng nhỏ hơn Tri-State một chút (không có lưới thô). Juhász tối ưu là bản hash-join tốt hơn mà dự án "
+        L += ["", f"Bộ nhớ bảng của Juhász: như bài {rs.mb(u.juh_ram.min())}–{rs.mb(u.juh_ram.max())}, tối ưu {rs.mb(u.juh_t_ram.min())}–"
+              f"{rs.mb(u.juh_t_ram.max())}. Tri-State phẳng nhỏ hơn Tri-State một chút (không có lưới thô). Juhász tối ưu là bản hash-join tốt hơn mà dự án "
               "tự cài cho cùng phương pháp; chưa thử các cấu trúc khác (vd. bảng băm cuckoo, dò SIMD theo nhóm, mảng ô sắp xếp), nên đây là cận dưới của "
               "một Juhász tối ưu hoàn toàn, không phải cận trên.", ""]
     if len(t2):
@@ -583,8 +582,8 @@ def readme(df: pd.DataFrame, t: pd.DataFrame, t2: pd.DataFrame, t3: pd.DataFrame
         for m in METHODS[:2] + ["juhasz_tuned"] + METHODS[2:]:
             for _, r in t2[t2.method == m].sort_values("res").iterrows():
                 name = f"**{SHORT[m]}**" if m == "tristate" else SHORT[m]
-                L.append(f"| {name} | {int(r.res) if r.res > 0 else '—'} | {vrr.mb(r.ram_bytes)} | {r.uniform_mpts:.1f} | {vrr.pct(r.uniform_err)}% | "
-                         f"{r.boundary_mpts:.1f} | {vrr.pct(r.boundary_err)}% |")
+                L.append(f"| {name} | {int(r.res) if r.res > 0 else '—'} | {rs.mb(r.ram_bytes)} | {r.uniform_mpts:.1f} | {rs.pct(r.uniform_err)}% | "
+                         f"{r.boundary_mpts:.1f} | {rs.pct(r.boundary_err)}% |")
         L.append("")
     if len(t3):
         tm = int(t3.threads.max())
@@ -656,7 +655,7 @@ def readme(df: pd.DataFrame, t: pd.DataFrame, t2: pd.DataFrame, t3: pd.DataFrame
                  f"chia việc ~{chunks / tm / -(-chunks // tm) * 100:.0f}%) và mỗi lượt đo của Tri-State / Juhász chỉ "
                  + (f"~{ms[0]:.0f}–{ms[-1]:.0f} ms" if ms else "vài chục ms") + "; số đo ở đây nhiễu hơn điểm đều (10M điểm), đọc xu hướng hơn là từng bậc.")
     L += rj.limitation_rows(jz)
-    L += [f"- Điều kiện đo: {vr.CLOCK_NOTE}.", ""]
+    L += [f"- Điều kiện đo: {rs.CLOCK_NOTE}.", ""]
     (d / "README.md").write_text("\n".join(L), encoding="utf-8", newline="\n")
     print("  ✓ README.md")
 
@@ -698,7 +697,7 @@ def main() -> None:
     th = pd.to_numeric(df.threads, errors="coerce").fillna(1) if "threads" in df else pd.Series(1, index=df.index)
     parts = [f"{name} {g.median():.2f} GHz ({g.min():.2f}–{g.max():.2f})" for name, g in
              (("hàng một luồng", df.canary_ghz[th == 1].dropna()), ("hàng nhiều luồng", df.canary_ghz[th > 1].dropna())) if len(g)]
-    vr.CLOCK_NOTE = f"Xung nhịp lõi ước lượng (canary): {', '.join(parts)}; {HW}" if parts else HW
+    rs.CLOCK_NOTE = f"Xung nhịp lõi ước lượng (canary): {', '.join(parts)}; {HW}" if parts else HW
     global EXACT_ERR
     ex = df[~df.method.str.startswith("juhasz")]
     EXACT_ERR = int((ex.fp + ex.fn).sum())
@@ -706,7 +705,7 @@ def main() -> None:
     jz = rj.load(a.dir)
     out = a.dir / "figures"
     for th in (["light", "dark"] if a.theme == "both" else [a.theme]):
-        st = BStyle(th, False, a.dpi, ["png"])
+        st = BStyle(th, a.dpi, ["png"])
         fig_b1(t, st, out)
         fig_b2(t, st, out)
         fig_b3(t2, st, out)
