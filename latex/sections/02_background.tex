@@ -1,0 +1,30 @@
+\section{Background and Related Work}\label{sec:background}
+
+\paragraph*{Point-in-polygon tests}
+The crossing-number test casts a ray from the query point and counts edge crossings~\cite{shimrat1962pip}. Its correctness on degenerate
+inputs (points on edges or vertices, collinear configurations) depends on evaluating the sign of an orientation determinant exactly;
+floating-point evaluation with an error-bounded filter and an exact fallback~\cite{shewchuk1997robust} gives exact signs at nearly the cost
+of the plain expression. Libraries such as GEOS~\cite{geos} provide \emph{prepared} geometries that index the polygon edges once and answer
+many PiP queries against them; PostGIS and Shapely use this path, and we use it as the exact reference baseline.
+
+\paragraph*{Cell approximations of polygons}
+Žalik and Kolingerová label the cells of a uniform grid as inside, outside or boundary and test points locally only in boundary
+cells~\cite{zalik2001cellpip}. ACT approximates polygons by hierarchical quadtree cells stored in a radix tree so that most points are
+``true hits'' without a geometric test~\cite{kipf2020act}. Raster Intervals encode full, partial and empty raster cells to filter before
+the exact refinement step~\cite{georgiadis2023raster}. Google S2 builds multi-level coverings and interior coverings of regions on a
+hierarchical spherical grid~\cite{veach2017s2}. Tri-State follows the same three-state principle; what differs is the grid (a geodesic
+hexagonal DGGS whose cell identifiers are the join key) and the requirement that every answer equal the exact planar predicate.
+
+\paragraph*{DGGS and algebraic joins}
+A DGGS partitions the sphere hierarchically into cells with compact identifiers~\cite{sahr2003geodesic}. H3 projects the sphere onto the
+20 faces of an icosahedron with a gnomonic projection and tiles each face with hexagons in an aperture-7 hierarchy~\cite{brodsky2018h3}.
+Juhász~\cite{juhasz2026accelerating} benchmarks PiP joins in DuckDB over four DGGS: points are encoded to cells, polygons are covered by the
+cells whose centre lies inside (\texttt{polygonToCells} in H3), and the join is an equi-join; the work shows that on-the-fly encoding
+dominates latency and that pre-indexed data makes the join itself very fast. Its cover is approximate by construction, and it reports the
+resulting missed and extra points. We reproduce its metrics in Sec.~\ref{sec:results-otf}.
+
+\paragraph*{Succinct indexing}
+Rank and select over bitvectors in $o(n)$ extra bits~\cite{jacobson1989space} are the standard tool for addressing variable-length
+records without pointers. Tri-State uses rank on a per-block boundary mask to address boundary cells (Sec.~\ref{sec:index-block}); we also
+implemented an Euler-bitstream layout with a rank/select directory as originally envisaged and report why it did not matter
+(Sec.~\ref{sec:results-negative}).

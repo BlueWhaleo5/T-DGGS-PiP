@@ -1,0 +1,51 @@
+\section{Introduction}\label{sec:intro}
+
+Assigning points to the polygons that contain them is one of the most frequent operations in spatial analytics: GPS traces are mapped
+to districts, vessel positions to maritime zones, transactions to tax regions. The classical approach indexes the polygon edges (for
+example with an R-tree~\cite{guttman1984rtree}) and evaluates a ray-crossing test~\cite{shimrat1962pip} for every candidate. It is exact,
+but each test walks a pointer-based structure and evaluates geometric predicates, which fits poorly with vectorised columnar
+engines~\cite{raasveldt2019duckdb}.
+
+Discrete Global Grid Systems (DGGS)~\cite{sahr2003geodesic} such as H3~\cite{brodsky2018h3} offer an algebraic alternative. Juhász
+recently showed that once a polygon is covered by grid cells and every point is encoded to its cell identifier, the PiP join becomes a
+relational hash join on 64-bit keys, and that pre-indexed data reaches sub-second join latencies in DuckDB~\cite{juhasz2026accelerating,
+juhasz2026dggsbenchmark}. Two costs remain. First, the cover is an approximation: a cell is either in or out of the cover, typically by
+whether its centre lies in the polygon, so points in cells that straddle the boundary can be misclassified. In the London scenario of
+that work, the cell join reports nearly the right count but misses \R{london.missed} points and adds \R{london.extra} wrong ones out
+of \R{london.true}. Applications such as zone-based billing or maritime jurisdiction cannot accept such errors. Second, encoding
+points to cells is not free: the reference \texttt{latLngToCell} of the H3 library encodes \R{enc.libh3.min}--\R{enc.libh3.max}M points
+per second on our machine, slower than many vector predicates it is meant to replace.
+
+This paper asks whether the algebraic speed of the cell join can be kept while making the answer exact. Our answer is Tri-State, which
+classifies every cell of the cover as inside ($\Cin$), outside ($\Cout$) or boundary ($\Cbnd$). Points in $\Cin$ and $\Cout$ are answered
+by a single table lookup, as in the hash join. Points in $\Cbnd$ are decided with exact orientation predicates on the original polygon
+edges that touch the cell. The idea of a three-state cell approximation is old~\cite{zalik2001cellpip,kipf2020act,georgiadis2023raster};
+the contribution of this paper is to make it exact on a geodesic grid, fast enough to compete with the hash join it extends, and to
+measure honestly when it does and does not.
+
+\paragraph*{Contributions}
+\begin{enumerate}
+\item \emph{Exact Tri-State classification on H3} (Sec.~\ref{sec:index}). H3 cells have geodesic edges while polygons are planar in
+  longitude/latitude. We derive a per-cell conservative bounding box from the great-circle geometry of the cell edges, so that the
+  three-way classification is provably correct, and decide boundary cells from the original edges without clipping, so no rounded
+  coordinate ever enters a predicate.
+\item \emph{A compact, rank-based encoding} (Sec.~\ref{sec:index}). Interior and boundary cells are stored per block of 49 sibling cells
+  with two 49-bit masks; the index of a boundary cell is a rank on the boundary mask. The geometry of a boundary cell is a 32-byte record
+  that references a shared, deduplicated edge table.
+\item \emph{A query pipeline built around encoding cost} (Sec.~\ref{sec:query}): a vectorised H3 encoder that is bit-identical to the
+  reference library, a hierarchical coarse raster that answers most points before fine-grained encoding, and a branch-free staged batch
+  pipeline with SIMD robust predicates.
+\item \emph{A fair evaluation} (Secs.~\ref{sec:setup}--\ref{sec:results}) on \R{countries} national boundaries with three point
+  distributions, against GEOS, an x-slab SIMD index, and two implementations of the DGGS hash join that share our encoder and cover,
+  including a tuned hash table. We isolate the contribution of the coarse raster, decompose the per-point cost on boundary points, and
+  report which design claims did not survive measurement.
+\end{enumerate}
+
+\paragraph*{Summary of findings}
+Tri-State misclassifies no point among \R{points_distinct_m}M and agrees with GEOS on all \R{geos_rows} cross-checked rows. Against exact
+baselines it is \R{tri_div_geos.boundary.med}--\R{tri_div_geos.bbox.med}$\times$ faster than GEOS. Against the tuned hash join the picture
+is two-sided: Tri-State is \R{tri_div_juh_t.bbox.med}$\times$ faster on points uniform in the bounding box and
+\R{tri_div_juh_t.inside.med}$\times$ on points uniform inside the polygon, largely thanks to the coarse raster, but reaches only
+\R{tri_div_juh_t.boundary.med}$\times$ of the hash join's throughput on points within $10^{-3}$ degrees of the boundary
+(\R{tri_div_juh_t.boundary.below1} of \R{countries} countries). That gap is the measured price of exactness: it is spent on exactly the
+points the hash join misclassifies in \R{juh_err.boundary.med}\% of cases.

@@ -1,0 +1,49 @@
+\section{Experimental Setup}\label{sec:setup}
+
+\paragraph*{Platform}
+All measurements run on one laptop: an AMD Ryzen~5 PRO 7530U (Zen~3, 6 cores, 12 threads, AVX2 and FMA, no AVX-512) under WSL2 on
+Windows~11, compiled with g++~13 at \texttt{-O3} with link-time optimisation and \texttt{-ffp-contract=off}. The machine runs on mains
+power, and the operating-system power log is checked after each run for sleep or throttling events. Because laptop clocks vary, every
+measurement records the core clock estimated by a calibrated integer loop immediately around it: the median is \R{canary_ghz}\,GHz for
+single-thread rows and \R{canary_ghz_mt}\,GHz for multi-thread rows. Libraries: H3 4.1.0 and GEOS 3.13.1, built from source.
+
+\paragraph*{Methods}
+\begin{itemize}
+\item \textbf{Tri-State}: the default configuration described in Secs.~\ref{sec:index}--\ref{sec:query}.
+\item \textbf{Tri-State (no coarse)}: the same index with the coarse raster disabled during the run, isolating its contribution.
+\item \textbf{Juhász (paper table)}: the cell join of~\cite{juhasz2026accelerating}. The cover consists of the cells whose centre lies in the
+  polygon, identical to H3 \texttt{polygonToCells} (we checked the cell sets are equal in every configuration), stored in a key--value hash
+  table probed once per point.
+\item \textbf{Juhász (tuned table)}: the same cover in a key-only table (8 bytes per slot, load $\le 0.7$) probed in batches with software
+  prefetching. It returns identical answers and is our best effort at a strong hash join; better tables may exist, so its results are a
+  lower bound for the approach.
+\item \textbf{GEOS prepared}: \texttt{GEOSPreparedIntersectsXY\_r} through the C API, the exact path used by PostGIS and Shapely.
+\item \textbf{x-slab SIMD}: our implementation of an x-partitioned edge index with about $\sqrt{L}$ slabs and the AVX2 kernel of
+  Sec.~\ref{sec:query-kernel}. It is in the spirit of SIMD slab indexes but is not Simba, and the slab count is not tuned.
+\end{itemize}
+Both hash-join variants use the vectorised encoder of Sec.~\ref{sec:query-encoder}, so they differ from Tri-State only in the data structure;
+with the reference encoder they would be far slower (Sec.~\ref{sec:results-otf}).
+
+\paragraph*{Polygons and resolutions}
+Seven national boundaries from Natural Earth (1:10m, with holes): VNM, NOR, IDN, CHL, USA, RUS and CAN, with 4{,}141 to 67{,}781 vertices
+(Table~\ref{tab:throughput}). Each country uses a fixed H3 resolution (6 to 9) at which the hash join's table fits in memory; the
+resolution trade-off is studied separately on VNM at resolutions 7--10.
+
+\paragraph*{Workloads}
+\begin{itemize}
+\item \textbf{Uniform in bounding box}: 10M points uniform in the polygon's bounding box (median \R{inside_frac.bbox.med}\% inside).
+\item \textbf{Uniform inside polygon}: 10M points uniform inside the polygon, by rejection sampling with the exact predicate.
+\item \textbf{Near boundary}: 1M points displaced by $10^{-3}$ to $10^{-9}$ degrees from the boundary, including points exactly on vertices
+  and edges. This is the adversarial case for any cell approximation.
+\end{itemize}
+All workloads use fixed seeds. The two uniform workloads bracket typical applications: the first lets the coarse raster discard far-away
+points, the second removes them.
+
+\paragraph*{Protocol and correctness}
+Each configuration is warmed up and then measured in five rotating rounds; each round runs every method once in a rotated order, and we
+report the fastest round. Dispersion between rounds is not recorded; repeating the single-thread configurations minutes apart in the same
+session gives a median ratio of \R{rep.med} with a range of \R{rep.min}--\R{rep.max} over \R{rep.pairs} pairs, so differences of
+about 10\% for an individual country should not be over-interpreted. Every answer of every method is compared with the reference predicate (Definition~\ref{def:ref}) on all points, and
+every row of the exact methods is cross-checked against GEOS. The complete benchmark is reproduced by one script in about 27 minutes, and
+every benchmark number, table and plot in this paper is generated from its raw output. Numbers from targeted experiments (profiling,
+ablations, cloud runs) are marked as such and documented with their raw data in the accompanying artifact.

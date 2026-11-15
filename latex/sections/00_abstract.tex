@@ -1,0 +1,15 @@
+Point-in-polygon (PiP) joins dominate many spatial analytics pipelines. A recent line of work turns them into algebraic hash joins over
+the cell identifiers of a Discrete Global Grid System (DGGS): polygons are covered by cells, points are encoded to cells, and the
+join becomes an equi-join on 64-bit keys. The price is exactness: a cell that straddles the polygon boundary is labelled as a whole,
+so points near the boundary are misclassified. We present Tri-State, an exact PiP join on the H3 grid that keeps the constant-time
+cell lookup for cells entirely inside or outside a polygon and decides points in boundary cells with robust predicates on the
+original polygon edges. Tri-State combines a conservative cell classification that accounts for the geodesic shape of H3 cells, a
+rank-based block table that encodes interior and boundary cells in a few bits each, a vectorised H3 encoder that is bit-identical to
+the reference library and \R{enc.speedup.min}--\R{enc.speedup.max}$\times$ faster, a hierarchical coarse raster that answers most
+points far from the boundary before fine-grained encoding, and a compact boundary-cell layout probed by a branch-free batch pipeline.
+On \R{countries} national boundaries and \R{points_distinct_m}M points, Tri-State misclassifies no point and agrees with GEOS on
+every row. It is \R{tri_div_geos.boundary.med}--\R{tri_div_geos.bbox.med}$\times$ faster than GEOS prepared geometries and
+\R{tri_div_juh_t.bbox.med}$\times$ faster than a tuned DGGS hash join on uniformly distributed points, but reaches only
+\R{tri_div_juh_t.boundary.med}$\times$ of the hash join's throughput on points concentrated near the boundary, the very points on
+which the hash join errs in \R{juh_err.boundary.med}\% of cases. We quantify where exactness is free and where it costs, and report
+which design choices did not pay off.

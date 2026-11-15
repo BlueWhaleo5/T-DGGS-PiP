@@ -3,6 +3,7 @@
 //                                12 đỉnh (ô ngũ giác) và dải 80–89° (nơi cung phồng nhiều nhất trong (lon, lat)); res 0..15.
 //   CellBox.ContainsArcSamples : điểm lấy dày trên từng cung tròn lớn giữa hai đỉnh liên tiếp (kiểm riêng công thức cực trị vĩ độ, không qua
 //                                latLngToCell) nằm trong hộp.
+//   CellBox.FaceCentre… / IndexExactWhere… : §25, sai số acos của libh3 quanh tâm mặt icosahedron (số hạng nới thứ ba) và ca đầu-cuối.
 //   DeltaBound                 : δ(res) thực nghiệm của §1–§18 (chỉ còn để đối chứng).
 #include <gtest/gtest.h>
 
@@ -15,11 +16,14 @@
 #include <vector>
 
 #include "coarse_util.hpp"
+#include "pip/core/exact_predicates.hpp"
 #include "pip/dggs/delta_bound.hpp"
+#include "pip/dggs/tri_state_grid.hpp"
 #include "test_util.hpp"
 
 extern "C" {
 #include "coordijk.h"
+#include "faceijk.h"
 }
 
 using namespace pip;
@@ -217,6 +221,146 @@ TEST(CellBox, EveryCellCoarseResBoundaryNeighbourhood) {
     std::printf("[cellbox-all] res %d: %zu ô, %zu điểm sát biên / đỉnh: %zu trong hộp, %zu ở ô Fallback, %zu ngoài hộp\n", res, cells.size(), samples,
                 in_box, fallback, outside);
   }
+}
+
+// §25: quanh tâm mặt icosahedron libh3 tính góc tới tâm mặt bằng acos(1 − sqd/2), sai tới ~u / sin r, nên latLngToCell gán cho ô cả điểm nằm
+// ngoài vùng cellToBoundary của ô (tools/exactness_probe tìm ra). Lấy ô quanh cả 20 tâm mặt (hai vòng quanh ô tâm và ô ở bán kính 1e-7 … 1e-4
+// rad) ở res 9 / 12 / 15; quanh mỗi đỉnh và trung điểm cạnh lấy điểm lệch 1e-12 … 1e-6° theo 8 hướng. Mỗi điểm phải nằm trong hộp của ô mà
+// latLngToCell gán cho nó. Test cũng đo phần điểm vượt ra ngoài hộp CHƯA nới: ở res 15 nó phải lớn hơn kCellBoxMarginDeg (tức là thiếu số hạng
+// acos thì hộp sai — test này bắt đúng lỗi đó), và hằng số K = độ vượt theo cung × sin r / u phải nhỏ hơn kCellBoxAcosK với khoảng dư.
+TEST(CellBox, FaceCentreNeighbourhoodNeedsAcosMargin) {
+  using coarse_test::V3;
+  constexpr double kU = 1.1102230246251565e-16;
+  for (int res : {9, 12, 15}) {
+    std::vector<H3Index> cells;
+    auto add_at = [&](V3 v) {
+      double x, y;
+      coarse_test::to_deg(v, x, y);
+      LatLng ll{y / kR2D, x / kR2D};
+      H3Index c = 0;
+      if (latLngToCell(&ll, res, &c) != E_SUCCESS) return;
+      H3Index disk[19] = {};
+      if (gridDisk(c, 2, disk) != E_SUCCESS) return;
+      for (H3Index h : disk)
+        if (h != 0) cells.push_back(h);
+    };
+    for (int f = 0; f < 20; ++f) {
+      const LatLng& g = faceCenterGeo[f];
+      const V3 c{std::cos(g.lat) * std::cos(g.lng), std::cos(g.lat) * std::sin(g.lng), std::sin(g.lat)};
+      // cơ sở tiếp tuyến bất kỳ tại tâm mặt
+      const V3 ax = std::fabs(c.z) < 0.9 ? V3{0, 0, 1} : V3{1, 0, 0};
+      const V3 t1 = coarse_test::normalize(V3{c.y * ax.z - c.z * ax.y, c.z * ax.x - c.x * ax.z, c.x * ax.y - c.y * ax.x});
+      const V3 t2{c.y * t1.z - c.z * t1.y, c.z * t1.x - c.x * t1.z, c.x * t1.y - c.y * t1.x};
+      add_at(c);
+      for (double r : {1e-7, 1e-6, 1e-5, 1e-4})
+        for (int q = 0; q < 4; ++q) {
+          const double ang = 0.3 + q * coarse_test::kPi / 2.0;
+          add_at(coarse_test::normalize(c * std::cos(r) + (t1 * std::cos(ang) + t2 * std::sin(ang)) * std::sin(r)));
+        }
+    }
+    std::sort(cells.begin(), cells.end());
+    cells.erase(std::unique(cells.begin(), cells.end()), cells.end());
+    std::size_t samples = 0, outside = 0;
+    double worst = 0.0, max_excess = 0.0, max_k = 0.0;
+    auto probe = [&](double x, double y) {
+      LatLng ll{y / kR2D, x / kR2D};
+      CellId c = 0;
+      BBox b;
+      double pad = 0.0;
+      if (latLngToCell(&ll, res, &c) != E_SUCCESS || !cell_box_deg(c, b, &pad)) return;
+      ++samples;
+      if (!inside(b, x, y)) {
+        ++outside;
+        worst = std::max({worst, b.xmin - x, x - b.xmax, b.ymin - y, y - b.ymax});
+      }
+      const double excess = std::max({b.xmin + pad - x, x - (b.xmax - pad), b.ymin + pad - y, y - (b.ymax - pad)});
+      if (excess > 0) {
+        int face = 0;
+        double sqd = 0;
+        _geoToClosestFace(&ll, &face, &sqd);
+        max_excess = std::max(max_excess, excess);
+        const double cl = std::cos(ll.lat);  // theo cung: độ vượt trên trục kinh độ nhân cos(vĩ độ)
+        const double arc = std::max({(b.xmin + pad - x) * cl, (x - (b.xmax - pad)) * cl, b.ymin + pad - y, y - (b.ymax - pad)});
+        max_k = std::max(max_k, arc / kR2D * std::sqrt(sqd) / kU);  // dây cung ≈ sin r ở góc nhỏ
+      }
+    };
+    for (H3Index c : cells) {
+      CellBoundary cb;
+      ASSERT_EQ(cellToBoundary(c, &cb), E_SUCCESS);
+      for (int k = 0; k < cb.numVerts; ++k) {
+        const LatLng& a = cb.verts[k];
+        const LatLng& e = cb.verts[(k + 1) % cb.numVerts];
+        for (double t : {0.0, 0.5}) {
+          const double x = (a.lng * (1 - t) + e.lng * t) * kR2D, y = (a.lat * (1 - t) + e.lat * t) * kR2D;
+          probe(x, y);
+          for (int dx = -1; dx <= 1; ++dx)
+            for (int dy = -1; dy <= 1; ++dy)
+              if (dx != 0 || dy != 0)
+                for (double d : {1e-12, 1e-11, 1e-10, 1e-9, 1e-8, 1e-7, 1e-6}) probe(x + dx * d, y + dy * d);
+        }
+      }
+    }
+    EXPECT_EQ(outside, 0u) << "res " << res << ": " << outside << " điểm sát tâm mặt nằm ngoài hộp ô của mình (vượt tối đa " << worst << "°)";
+    EXPECT_LT(max_k, kCellBoxAcosK / 4.0) << "res " << res << ": hằng số của luật u / sin r lớn hơn dự kiến";
+    if (res == 15) {
+      EXPECT_GT(max_excess, kCellBoxMarginDeg) << "không còn tái hiện được sai số acos của libh3: xem lại test";
+    }
+    std::printf("[cellbox-centre] res %2d: %zu ô, %zu điểm; vượt hộp chưa nới tối đa %.3g° (K = %.3g), ngoài hộp đã nới: %zu\n", res, cells.size(),
+                samples, max_excess, max_k, outside);
+  }
+}
+
+// §25, đầu-cuối: dựng đúng tình huống làm bản trước §25 trả SAI. Tìm điểm p mà latLngToCell gán cho ô c dù p nằm ngoài khoảng kinh độ của
+// các đỉnh của c (dọc cung tròn lớn kinh độ đơn điệu nên p chắc chắn ngoài vùng của c), rồi đặt một cạnh đa giác vào giữa p và c: hộp của c
+// (nới theo §19) không chạm cạnh nên c là Cin, và p được trả «trong» dù nằm ngoài đa giác. Với số hạng acos, hộp của c chạm cạnh đó, c thành
+// ô biên và p được kiểm chính xác.
+TEST(CellBox, IndexExactWherePolygonEdgeSeparatesMisplacedPointFromItsCell) {
+  const int res = 15;
+  std::size_t cases = 0, wrong = 0;
+  for (int f = 0; f < 20 && cases < 60; ++f) {
+    LatLng centre = faceCenterGeo[f];
+    H3Index c0 = 0;
+    ASSERT_EQ(latLngToCell(&centre, res, &c0), E_SUCCESS);
+    H3Index disk[19] = {};
+    ASSERT_EQ(gridDisk(c0, 2, disk), E_SUCCESS);
+    for (H3Index c : disk) {
+      if (c == 0) continue;
+      CellBoundary cb;
+      ASSERT_EQ(cellToBoundary(c, &cb), E_SUCCESS);
+      double xmin = 1e300, xmax = -1e300, ymin = 1e300, ymax = -1e300, y_at_xmax = 0, y_at_xmin = 0;
+      for (int k = 0; k < cb.numVerts; ++k) {
+        const double x = cb.verts[k].lng * kR2D, y = cb.verts[k].lat * kR2D;
+        if (x > xmax) xmax = x, y_at_xmax = y;
+        if (x < xmin) xmin = x, y_at_xmin = y;
+        ymin = std::min(ymin, y), ymax = std::max(ymax, y);
+      }
+      if (xmax - xmin > 1.0 || std::fabs(ymax) > 80.0) continue;  // antimeridian / sát cực: ngoài phạm vi của hộp phẳng
+      for (int side : {+1, -1})
+        for (double d : {4e-9, 1e-8, 2e-8, 4e-8})
+          for (int j = -6; j <= 6; ++j) {
+            const Point p{(side > 0 ? xmax : xmin) + side * d, (side > 0 ? y_at_xmax : y_at_xmin) + j * 2e-9};
+            LatLng ll{p.y / kR2D, p.x / kR2D};
+            CellId got = 0;
+            if (latLngToCell(&ll, res, &got) != E_SUCCESS || got != c) continue;  // chỉ lấy điểm bị gán nhầm vào c
+            const double xe = (side > 0 ? xmax : xmin) + side * 0.5 * d;        // cạnh đa giác nằm giữa c và p
+            const double far = (side > 0 ? xmin : xmax) - side * 5e-5;
+            Polygon poly;
+            poly.rings.push_back({{std::min(xe, far), ymin - 5e-5}, {std::max(xe, far), ymin - 5e-5},
+                                  {std::max(xe, far), ymax + 5e-5}, {std::min(xe, far), ymax + 5e-5}});
+            const TriStateIndex idx = TriStateIndex::build(poly, res);
+            std::uint8_t out = 2;
+            idx.contains_batch(&p.x, &p.y, 1, &out);
+            const bool truth = point_in_polygon_exact(poly, p);
+            ASSERT_FALSE(truth);  // p nằm ngoài cạnh xe
+            ++cases;
+            if ((out != 0) != truth && wrong++ < 5)
+              ADD_FAILURE() << "mặt " << f << ": p = (" << p.x << ", " << p.y << ") cách đỉnh của ô " << d << "° được trả «trong»";
+          }
+    }
+  }
+  EXPECT_GT(cases, 0u) << "không tìm được điểm bị libh3 gán nhầm ô: test không còn kiểm §25";
+  EXPECT_EQ(wrong, 0u) << wrong << " / " << cases << " điểm bị gán nhầm ô cho kết quả sai";
+  std::printf("[cellbox-centre] đầu-cuối res %d: %zu điểm bị gán nhầm ô có cạnh đa giác chen giữa, %zu kết quả sai\n", res, cases, wrong);
 }
 
 TEST(DeltaBound, PositiveAndShrinksWithResolution) {

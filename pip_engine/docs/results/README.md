@@ -17,6 +17,7 @@
 | `benchmark/juhasz_map_*.csv` | Điểm / ô biên London cho Hình 7 |
 | `benchmark/figures/` | 8 biểu đồ; `tables/` là số liệu của từng biểu đồ |
 | `benchmark/*_env.txt`, `bench_log.txt` | Môi trường máy và nhật ký lượt đo |
+| `exactness/` | Kiểm phản chứng tính chính xác (spec §25, `build/exactness_probe`): 1.03 tỉ điểm sát cạnh ô H3 ở res 0–15 và 722 triệu điểm trên chỉ mục 7 quốc gia; `encoder_box.csv`, `box_vs_radius.csv`, `index.csv`, `env.txt`, `log.txt`. Kết quả hiện tại: 0 phản ví dụ |
 | `history.zip` | Toàn bộ dữ liệu của các pha phát triển (Pha 2–6, A/B tối ưu §12–§14, AVX-512 AWS, các lượt đo cũ trong `archive/`; tool và script của các thí nghiệm đã xong trong `tools_archive/`, `scripts_archive/`, §24), giữ nguyên đường dẫn tương đối mà `docs/spec.md` nhắc tới. Không cần để hiểu kết quả; giải nén tại thư mục này khi muốn kiểm chứng một mục cũ |
 
 Quy ước chung: số tuyệt đối chỉ so được **trong cùng một tệp, cùng một phiên đo**. Mỗi hàng có `canary_ghz` (xung nhịp lõi ước lượng).

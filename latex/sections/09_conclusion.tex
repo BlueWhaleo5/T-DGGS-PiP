@@ -1,0 +1,12 @@
+\section{Conclusion}\label{sec:conclusion}
+
+DGGS hash joins make point-in-polygon joins algebraic, at the cost of misclassifying points near polygon boundaries. Tri-State keeps the
+algebraic fast path for cells inside and outside a polygon and decides boundary cells with exact predicates, with a cell classification
+that is provably conservative on the geodesic H3 grid. Measured on \R{countries} national boundaries and \R{points_distinct_m}M points, it
+is exact on every point, \R{tri_div_geos.boundary.med}--\R{tri_div_geos.bbox.med}$\times$ faster than GEOS, and
+\R{tri_div_juh_t.bbox.med}$\times$ faster than a tuned hash join on uniform points thanks to a coarse raster over the grid hierarchy. Near
+the boundary it reaches \R{tri_div_juh_t.boundary.med}$\times$ of the tuned hash join's throughput; this is the measured cost of answering
+correctly the points that the hash join gets wrong about half of the time. Two of the largest gains came from components outside the
+original design, the vectorised bit-exact encoder and the coarse raster, while several of its central claims, such as register masks
+resolving most boundary points and AVX-512 doubling edge throughput, did not hold. Future work includes measurements on server hardware,
+real point traces, and integration into a vectorised database engine.

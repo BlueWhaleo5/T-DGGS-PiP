@@ -7,6 +7,8 @@
 #include <cmath>
 #include <random>
 
+#include "pip/dggs/h3_face_tables.hpp"
+
 namespace pip {
 namespace {
 
@@ -29,6 +31,39 @@ Vec3 slerp(const Vec3& a, const Vec3& b, double t) {
 }
 
 // khoảng cách từ q tới đoạn [a,b] trong mặt phẳng
+// Góc (rad) từ điểm đơn vị v tới tâm mặt icosahedron gần nó nhất. Tính qua dây cung (hiệu tọa độ) chứ không qua acos của tích vô hướng,
+// vì chính phép acos đó mất chính xác khi góc nhỏ.
+double angle_to_nearest_face_centre(const Vec3& v) {
+  double best = 1e300;
+  for (int f = 0; f < 20; ++f) {
+    const double dx = v[0] - h3tab::kTab[0][0][f], dy = v[1] - h3tab::kTab[0][1][f], dz = v[2] - h3tab::kTab[0][2][f];
+    best = std::min(best, dx * dx + dy * dy + dz * dz);
+  }
+  return 2.0 * std::asin(std::min(1.0, 0.5 * std::sqrt(best)));
+}
+
+// §25. Độ nới (rad) cho sai số của latLngToCell quanh tâm mặt: libh3 tính góc r từ điểm tới tâm mặt bằng acos(1 − sqd/2) (_geoToHex2d), và
+// phép trừ 1 − sqd/2 làm tròn tới u/2, nên r sai tới ~u / sin r theo phương bán kính — latLngToCell có thể gán cho ô c một điểm nằm NGOÀI
+// vùng cellToBoundary(c) chừng đó (đo ở tools/exactness_probe: hằng số ≤ 1; ở res 15 sát tâm mặt là ~6e-8°, gấp 50 lần kCellBoxMarginDeg).
+// Nới thêm kCellBoxAcosK · u / sin(r_min), r_min = cận dưới của góc từ một điểm bất kỳ trên biên ô tới tâm mặt gần nó nhất:
+//   - rẻ: r(đỉnh 0) − nửa chu vi (mọi điểm trên biên cách đỉnh 0 không quá nửa chu vi; r(đỉnh 0) là min trên cả 20 tâm mặt);
+//   - ô ở gần một tâm mặt (cận rẻ < kNearCentreRad): min theo đỉnh − nửa cạnh dài nhất (điểm trên cạnh cách một đầu mút ≤ nửa cạnh).
+// Trả −1 nếu không có cận dương (không xảy ra với ô H3: ô chứa tâm mặt có r_min ≈ nửa bán kính ngoại tiếp) → ô đi đường Fallback.
+double acos_pad_rad(const CellBoundary& cb, const double* theta) {
+  constexpr double kUnitRoundoff = 1.1102230246251565e-16;  // u = 2^-53
+  constexpr double kNearCentreRad = 1e-3;
+  double perimeter = 0.0, longest = 0.0;
+  for (int i = 0; i < cb.numVerts; ++i) perimeter += theta[i], longest = std::max(longest, theta[i]);
+  double r_min = angle_to_nearest_face_centre(to_vec(cb.verts[0])) - 0.5 * perimeter;
+  if (r_min < kNearCentreRad) {
+    r_min = 1e300;
+    for (int i = 0; i < cb.numVerts; ++i) r_min = std::min(r_min, angle_to_nearest_face_centre(to_vec(cb.verts[i])));
+    r_min -= 0.5 * longest;
+    if (!(r_min > 0.0)) return -1.0;
+  }
+  return kCellBoxAcosK * kUnitRoundoff / std::sin(std::min(r_min, 1.5));
+}
+
 double dist_to_segment(double qx, double qy, double ax, double ay, double bx, double by) {
   const double dx = bx - ax, dy = by - ay;
   const double len2 = dx * dx + dy * dy;
@@ -78,7 +113,7 @@ double estimate_delta_deg(int res, std::size_t n_cells, std::uint64_t seed, doub
   return max_dev * safety_factor;
 }
 
-bool cell_box_deg(CellId c, BBox& out) {
+bool cell_box_deg(CellId c, BBox& out, double* pad_deg) {
   CellBoundary cb;
   if (cellToBoundary(c, &cb) != E_SUCCESS || cb.numVerts < 3) return false;
   const int nv = cb.numVerts;
@@ -114,8 +149,12 @@ bool cell_box_deg(CellId c, BBox& out) {
     lat_max = std::max(lat_max, std::max(ya, ye) + bulge);
   }
   const double x0 = lng_min * kRad2Deg, x1 = lng_max * kRad2Deg, y0 = lat_min * kRad2Deg, y1 = lat_max * kRad2Deg;
-  const double pad = kCellBoxMarginDeg + kCellBoxMarginRel * std::max(x1 - x0, y1 - y0);
+  const double acos_pad = acos_pad_rad(cb, theta);
+  if (acos_pad < 0.0) return false;
+  // Số hạng acos là độ dịch theo cung; một cung δ ở vĩ độ φ là δ / cos φ độ kinh. Dùng chung một độ nới cho cả hai trục (thừa cho vĩ độ).
+  const double pad = kCellBoxMarginDeg + kCellBoxMarginRel * std::max(x1 - x0, y1 - y0) + acos_pad * kRad2Deg / std::cos(reach);
   out = {x0 - pad, y0 - pad, x1 + pad, y1 + pad};
+  if (pad_deg) *pad_deg = pad;
   return true;
 }
 

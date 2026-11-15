@@ -1,0 +1,198 @@
+% Tài liệu tham khảo. Các mục *_v0 giữ nguyên thông tin của bản thảo gốc (archive/main_v0.tex) để bản hiện tại vẫn biên dịch được;
+% mỗi mục có ghi chú kiểm chứng. Khi viết lại, thay \cite{..._v0} bằng mục đã kiểm chứng ở nửa dưới. Xem REWRITE_NOTES.md, mục R.
+
+% ---------------------------------------------------------------------------------------------------------- bản thảo gốc (v0)
+
+% SAI: bài của Juhász là bài demo 4 trang, MỘT tác giả, SIGSPATIAL '26 (không phải 2024, không "et al."). Thay bằng juhasz2026accelerating.
+@inproceedings{juhasz2024accelerating,
+  author    = {Juh{\'a}sz, L. and others},
+  title     = {Accelerating Point-in-Polygon Predicates via Algebraic Hash-Joins and Discrete Global Grids at Scale},
+  booktitle = {Proc. 32nd ACM SIGSPATIAL},
+  year      = {2024}
+}
+
+% SAI: DuckDB là bài demo SIGMOD '19, tr. 1981--1984 (theo danh mục tham khảo của chính Juhász). Thay bằng raasveldt2019duckdb.
+@inproceedings{raasveldt2024duckdb,
+  author    = {Raasveldt, M. and M{\"u}hleisen, H.},
+  title     = {{DuckDB}: An embeddable analytical database},
+  booktitle = {Proc. ACM SIGMOD},
+  year      = {2024},
+  pages     = {605--617}
+}
+
+% CHƯA KIỂM CHỨNG, nghi sai: Simba được biết đến là Xie, Li, Yao, Li, Zhou, Guo, "Simba: Efficient In-Memory Spatial Analytics",
+% SIGMOD 2016 — khác tác giả, tiêu đề và nơi đăng với mục dưới. Tra DOI trước khi dùng. Lưu ý: baseline "slab" của dự án KHÔNG phải Simba.
+@article{xie2020simba,
+  author  = {Xie, D. and Li, F. and Phillips, J. M. and Tran, J.},
+  title   = {Simba: Efficient in-memory spatial analytics with {SIMD} acceleration and hardware-conscious indexing},
+  journal = {IEEE Transactions on Knowledge and Data Engineering},
+  volume  = {33},
+  number  = {7},
+  pages   = {2977--2991},
+  year    = {2020}
+}
+
+% KHÔNG XÁC MINH ĐƯỢC, nghi không tồn tại. Thay bằng tài liệu gốc về Rank/Select (vd. Jacobson 1989; Navarro 2016, "Compact Data
+% Structures") sau khi tra cứu.
+@article{grossi2021succinct,
+  author  = {Grossi, R. and Ottaviano, G.},
+  title   = {Succinct data structures for modern indexing: Theory, implementation, and applications in spatial databases},
+  journal = {ACM Computing Surveys},
+  volume  = {54},
+  number  = {5},
+  pages   = {1--38},
+  year    = {2021}
+}
+
+% CHƯA KIỂM CHỨNG, nghi sai nơi đăng: RadixSpline được biết đến là bài aiDM (hội thảo của SIGMOD) 2020 (Kipf, Marcus, van Renen, Stoian, Kemper,
+% Kraska, Neumann). Ngoài ra chủ đề (learned index) không liên quan tới câu trích dẫn (branch misprediction khi mã hóa H3).
+@article{kipf2021radixspline,
+  author  = {Kipf, A. and others},
+  title   = {{RadixSpline}: A single-pass learned index for fast analytical query processing},
+  journal = {Proc. VLDB Endowment},
+  volume  = {13},
+  number  = {8},
+  pages   = {1199--1212},
+  year    = {2021}
+}
+
+% CHƯA KIỂM CHỨNG. Tài liệu DGGS kinh điển là sahr2003geodesic (bên dưới).
+@article{sahr2021hexagonal,
+  author  = {Sahr, K.},
+  title   = {Hexagonal discrete global grid systems: Geodesic aperture configurations and spatial indexing},
+  journal = {ISPRS International Journal of Geo-Information},
+  volume  = {10},
+  number  = {4},
+  pages   = {215},
+  year    = {2021}
+}
+
+% ---------------------------------------------------------------------------------------------------------- đã kiểm chứng
+% Nguồn: trang đầu và danh mục tham khảo của docs/Accelerating Point-in-Polygon Predicates via Algebraic.pdf.
+
+@inproceedings{juhasz2026accelerating,
+  author    = {Juh{\'a}sz, Levente},
+  title     = {Accelerating Point-in-Polygon Predicates via Algebraic Hash-Joins and Discrete Global Grids at Scale: An Interactive Benchmark},
+  booktitle = {Proc. 34th ACM International Conference on Advances in Geographic Information Systems (SIGSPATIAL '26)},
+  year      = {2026},
+  address   = {Riverside, CA, USA},
+  publisher = {ACM},
+  doi       = {10.1145/3841645.3843101}
+}
+
+@misc{juhasz2026dggsbenchmark,
+  author = {Juh{\'a}sz, Levente},
+  title  = {How Do Discrete Global Grid Systems Actually Perform? A Systematic Benchmark Across Geometry, Computation and Relational Joins},
+  year   = {2026},
+  doi    = {10.31223/X5B47J}
+}
+
+@inproceedings{raasveldt2019duckdb,
+  author    = {Raasveldt, Mark and M{\"u}hleisen, Hannes},
+  title     = {{DuckDB}: an Embeddable Analytical Database},
+  booktitle = {Proc. 2019 International Conference on Management of Data (SIGMOD '19)},
+  pages     = {1981--1984},
+  year      = {2019},
+  publisher = {ACM},
+  doi       = {10.1145/3299869.3320212}
+}
+
+@article{sahr2003geodesic,
+  author  = {Sahr, Kevin and White, Denis and Kimerling, A. Jon},
+  title   = {Geodesic Discrete Global Grid Systems},
+  journal = {Cartography and Geographic Information Science},
+  volume  = {30},
+  number  = {2},
+  pages   = {121--134},
+  year    = {2003},
+  doi     = {10.1559/152304003100011090}
+}
+
+@inproceedings{guttman1984rtree,
+  author    = {Guttman, Antonin},
+  title     = {R-trees: a dynamic index structure for spatial searching},
+  booktitle = {Proc. 1984 ACM SIGMOD International Conference on Management of Data},
+  pages     = {47--57},
+  year      = {1984},
+  doi       = {10.1145/602259.602266}
+}
+
+@article{shimrat1962pip,
+  author  = {Shimrat, M.},
+  title   = {Algorithm 112: Position of point relative to polygon},
+  journal = {Communications of the ACM},
+  volume  = {5},
+  number  = {8},
+  pages   = {434},
+  year    = {1962},
+  doi     = {10.1145/368637.368653}
+}
+
+@misc{brodsky2018h3,
+  author       = {Brodsky, Isaac},
+  title        = {{H3}: Uber's Hexagonal Hierarchical Spatial Index},
+  year         = {2018},
+  howpublished = {\url{https://www.uber.com/us/en/blog/h3/}}
+}
+
+% ---------------------------------------------------------------------------------------------------------- added for the rewrite
+% Source of the next four: pip_engine/docs/spec.md 17.1 (DOIs as recorded there). VERIFY page numbers before submission.
+@article{zalik2001cellpip,
+  author  = {{\v{Z}}alik, Borut and Kolingerov{\'a}, Ivana},
+  title   = {A cell-based point-in-polygon algorithm suitable for large sets of points},
+  journal = {Computers \& Geosciences},
+  volume  = {27},
+  number  = {10},
+  pages   = {1135--1145},
+  year    = {2001}
+}
+
+@inproceedings{kipf2020act,
+  author    = {Kipf, Andreas and others},
+  title     = {Adaptive Main-Memory Indexing for High-Performance Point-Polygon Joins},
+  booktitle = {Proc. 23rd International Conference on Extending Database Technology (EDBT)},
+  year      = {2020},
+  doi       = {10.5441/002/edbt.2020.31}
+}
+
+@article{georgiadis2023raster,
+  author  = {Georgiadis, Thanasis and others},
+  title   = {Raster Intervals: An Approximation Technique for Polygon Intersection Joins},
+  journal = {Proc. ACM on Management of Data (SIGMOD)},
+  year    = {2023},
+  doi     = {10.1145/3588716}
+}
+
+@misc{veach2017s2,
+  author       = {Veach, Eric},
+  title        = {Announcing the {S2} Library: Geometry on the Sphere},
+  year         = {2017},
+  howpublished = {\url{https://opensource.googleblog.com/2017/12/announcing-s2-library-geometry-on-sphere.html}}
+}
+
+% Standard references; VERIFY volume/pages against the publisher before submission.
+@article{shewchuk1997robust,
+  author  = {Shewchuk, Jonathan Richard},
+  title   = {Adaptive Precision Floating-Point Arithmetic and Fast Robust Geometric Predicates},
+  journal = {Discrete \& Computational Geometry},
+  volume  = {18},
+  number  = {3},
+  pages   = {305--363},
+  year    = {1997}
+}
+
+@inproceedings{jacobson1989space,
+  author    = {Jacobson, Guy},
+  title     = {Space-efficient Static Trees and Graphs},
+  booktitle = {Proc. 30th Annual Symposium on Foundations of Computer Science (FOCS)},
+  pages     = {549--554},
+  year      = {1989}
+}
+
+@misc{geos,
+  author       = {{GEOS contributors}},
+  title        = {{GEOS} Computational Geometry Library},
+  year         = {2024},
+  note         = {Version 3.13.1},
+  howpublished = {\url{https://libgeos.org}}
+}

@@ -170,6 +170,11 @@ add_executable(cost_breakdown tools/cost_breakdown.cpp)
 target_include_directories(cost_breakdown PRIVATE tools)
 target_link_libraries(cost_breakdown PRIVATE pip_core pip_datagen pip_options)
 
+# ---- Kiểm phản chứng chuỗi lập luận về tính chính xác: encoder, hộp ô, chỉ mục thật (spec §25) ----
+add_executable(exactness_probe tools/exactness_probe.cpp)
+target_include_directories(exactness_probe PRIVATE tools)
+target_link_libraries(exactness_probe PRIVATE pip_core pip_options)
+
 # ---- Tests --------------------------------------------------------------------
 if(PIP_BUILD_TESTS)
   enable_testing()

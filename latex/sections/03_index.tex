@@ -1,0 +1,113 @@
+\section{The Tri-State Index}\label{sec:index}
+
+\subsection{Semantics}\label{sec:index-semantics}
+Geometry is planar in (longitude, latitude) degrees, $x=\lambda$, $y=\varphi$, as in GEOS and PostGIS on geographic coordinates.
+A polygon is a set of rings evaluated with the even--odd rule, so holes and multipolygons need no special case. A point on an edge
+or vertex is inside (boundary-inclusive, the semantics of GEOS \texttt{covers}/\texttt{intersects}).
+
+\begin{definition}[Reference predicate]\label{def:ref}
+Normalise every edge so that $x_0 \le x_1$. Point $p$ lies in polygon $q$ iff $p$ lies on an edge of $q$, or the number of edges with
+$x_0 \le p_x < x_1$ and $\orient(e_0, e_1, p) < 0$ is odd.
+\end{definition}
+\noindent Here $\orient$ is the sign of the orientation determinant, evaluated exactly~\cite{shewchuk1997robust}. The half-open
+interval resolves vertices and vertical edges without special cases. \emph{Exact} means equal to Definition~\ref{def:ref} for every
+input. Points outside $[-180,180]\times[-90,90]$ (including NaN) are answered by Definition~\ref{def:ref} directly, because a grid
+would silently wrap their longitude.
+
+\subsection{Three-state classification with provable cell boxes}\label{sec:index-classify}
+For a polygon $q$ and an H3 resolution $r$, every cell $c$ of the polygon's bounding region receives one of three states:
+$c\in\Cin$ if every point that H3 assigns to $c$ lies in $q$; $c\in\Cout$ if none does; $c\in\Cbnd$ otherwise. The difficulty is that
+H3 cell edges are arcs of great circles (straight lines of the gnomonic face projection), whereas polygon edges are straight in
+(longitude, latitude). The polygon formed by a cell's vertices is therefore not the set of points the cell contains, and an empirical
+safety margin has no proof.
+
+We bound every cell by a box $B(c)$ that provably contains all of its points. Along a great-circle arc that does not cross a pole,
+longitude is monotone, so the longitude range of a cell is that of its vertices. For latitude, parameterise the arc by length $s$;
+Clairaut's relation gives $\varphi'' = -\sin^2\!\alpha\,\tan\varphi$, hence $|\varphi''| \le \tan|\varphi|_{\max}$, and a function
+with $|f''|\le K$ deviates from its chord by at most $K\theta^2/8$ over an arc of length $\theta$. Bounding
+$\theta \le |\Delta\varphi| + \cos(\varphi_{\min})|\Delta\lambda|$ and $|\varphi|_{\max} \le \max(|\varphi_1|,|\varphi_2|)+\theta/2$
+yields a per-edge latitude bulge from one cosine and one tangent. The box is then padded by three terms,
+each tied to an identified error source of the reference library, whose cell assignment our encoder reproduces: an absolute $10^{-9}$
+degrees for ordinary rounding; $10^{-6}$ of the box side for vertices that the library deliberately merges on odd resolutions; and
+$K u / (\sin r_{\min} \cos\varphi)$ around the 20 icosahedron face centres, with $u=2^{-53}$ and $r_{\min}$ a lower bound on the angle
+between the cell's boundary and the nearest face centre. The third term is needed because the library obtains the angle $r$ to the face
+centre as $\arccos(1-d^2/2)$ from the chord $d$: the subtraction rounds to $u/2$ and the derivative of $\arccos$ is $1/\sin r$, so
+points are displaced radially by up to $u/(2\sin r)$ and can be assigned to a cell whose geometric region they lie outside. We measured
+a constant of at most \R{spec.probe.k.max} (theory: $0.5$) and use $K=\R{spec.probe.k.used}$ (Sec.~\ref{sec:correctness}). Cells whose box would reach beyond $89^\circ$ or that cross the antimeridian are marked
+\emph{fallback} and answered by the exact predicate on the whole polygon.
+
+A cell is in $\Cbnd$ iff $B(c)$ meets some polygon edge. Otherwise the whole box lies on one side of the boundary, and one exact test of
+any point of the box decides between $\Cin$ and $\Cout$. Construction rasterises the edges onto the cells whose boxes they touch and then
+flood-fills the interior per block of cells (Sec.~\ref{sec:index-block}); it runs on multiple threads
+(\R{spec.build.par}$\times$ faster on 12 threads) and took \R{build_s.min}--\R{build_s.max}\,s single-threaded for our seven countries.
+
+\subsection{Rank-based block table}\label{sec:index-block}
+An H3 identifier ends with base-7 digits of three bits each. The last two digits select one of the 49 cells that share an ancestor at
+resolution $r-2$; we call these 49 cells a \emph{block}. The index stores one 32-byte record per non-empty block: the block key, a 49-bit
+mask \textsf{in} of its $\Cin$ cells, a 49-bit mask \textsf{bnd} of its $\Cbnd$ cells, and \textsf{rank\_base}, the number of boundary
+cells in all earlier blocks in identifier order. A point in cell $c$ with in-block position $i$ is resolved by one probe:
+\begin{gather}
+\mathrm{state}(c) =
+\begin{cases}
+\Cin & \text{if } \textsf{in}[i]=1,\\
+\Cbnd,\ \text{index } k & \text{if } \textsf{bnd}[i]=1,\\
+\Cout & \text{otherwise,}
+\end{cases}\\
+k = \textsf{rank\_base} + \mathrm{popcount}\big(\textsf{bnd} \mathbin{\&} (2^{i}-1)\big).
+\end{gather}
+This is the succinct boundary encoding of the index: boundary cells are addressed by rank over a bitvector, with no per-cell pointer
+or hash entry. Interiors are dense (\R{spec.block.cin} interior cells per block), so the table costs about \R{spec.block.bytes} bytes
+per interior cell; for Canada at resolution~8 it shrinks a per-cell hash table from \R{spec.block.can.before}\,MB to
+\R{spec.block.can.after}\,MB. Blocks live in an open-addressing table probed in groups of 16 with 16-bit tags compared by one SSE2
+instruction, which makes absent keys, the common case for $\Cout$, cheap and branch-free
+(\R{spec.block.probe}$\times$ faster lookups than linear probing).
+
+\subsection{Deciding a boundary cell without clipping}\label{sec:index-bbox}
+Clipping edges to a cell would create rounded coordinates and lose exactness. Instead, for a boundary cell with box
+$B=[x_{\min},x_{\max}]\times[y_{\min},y_{\max}]$ and a point $p\in B$, split the edges by their bounding boxes:
+(i) edges whose box meets $B$ are kept verbatim and tested with Definition~\ref{def:ref};
+(ii) edges whose box is disjoint from $B$ and lies entirely \emph{below} $B$ never count;
+(iii) edges entirely \emph{above} $B$ count iff $x_0 \le p_x < x_1$, i.e.\ $[x_0\le p_x]\oplus[x_1\le p_x]$.
+Category (iii) therefore contributes a step function of $p_x$ whose breakpoints are original vertex abscissae in $(x_{\min},x_{\max}]$:
+the parity is $u_0 \oplus \mathrm{parity}(\#\{b \le p_x\})$, with $u_0$ the parity at $x_{\min}$.
+
+\begin{lemma}\label{lem:bp}
+After cancelling equal breakpoints in pairs, a cell with $K$ kept edges has at most $2K$ breakpoints.
+\end{lemma}
+\begin{proof}[Proof sketch]
+A vertex $v$ with abscissa in $(x_{\min},x_{\max}]$ toggles the parity once for each incident edge of category (iii). If both incident
+edges are in category (iii), the two toggles cancel. A toggle survives only if the other incident edge is a kept edge (it cannot be in
+category (ii), since a shared endpoint cannot lie both above and below $B$). Each kept edge has two endpoints.
+\end{proof}
+\noindent Hence the complexity of the polygon above a cell does not inflate the cell. On Natural Earth boundaries the raw breakpoint count
+reaches \R{spec.bp.raw.max} per cell, but after cancellation the mean is at most \R{spec.bp.mean.max} and the maximum
+\R{spec.bp.max}.
+
+\subsection{Compact boundary layout}\label{sec:index-layout}
+Everything a boundary cell needs is original data: kept edges are polygon edges, breakpoints are vertex abscissae. The layout stores each
+distinct edge once in a shared table of 32-byte rows $(x_0,y_0,x_1,y_1)$, and encodes a breakpoint $b$ as the pseudo-edge
+$(b,1000,1000,1000)$. For $|p_x|\le 180$ and $|p_y|\le 90$ this pseudo-edge is active iff $b\le p_x$, and its orientation determinant is
+at most $-7.4\cdot 10^{5}$ while the filter bound is below $10^{-9}$, so its sign is always certain and it toggles parity exactly when
+$b\le p_x$. Breakpoints thus need no separate code path.
+
+A boundary cell is a 32-byte record (two per cache line): the box corner as doubles, width and height as floats rounded up, and two
+32-bit words. A cell with at most two edges stores the two edge indices directly, with $u_0$ in a spare bit; this covers most cells at
+fine resolutions. Cells with more edges point to a 64-byte overflow record holding a Stage-1 mask, up to six inline edge indices or a
+reference to a longer index list, and, above 64 edges, a $4\times4$ sub-grid of edge lists. Compared with our earlier layout that copied
+two edges into a 128-byte record, this layout uses \R{spec.succ.mem}$\times$ less memory.
+
+\subsection{Coarse raster}\label{sec:index-coarse}
+A single-resolution index forces every point to be encoded to the finest resolution, although most points of typical workloads lie
+deep inside or outside the polygon. Tri-State therefore keeps a second level: a 2-bit raster over the cells of resolution $r-2$, i.e.\
+the blocks, built from the block table alone. For a coarse cell $K$ let $R(K)$ be $K$ and its six neighbours. $K$ is \emph{Out} if all
+seven blocks of $R(K)$ are absent from the block table, \emph{In} if all seven are full interior blocks, and \emph{Mixed} otherwise.
+
+\begin{lemma}\label{lem:coarse}
+Let $p$ be a point, $F$ its fine cell, $B$ the block of $F$, and $K$ the coarse cell nearest to an approximate position $p'$ with
+$|p'-p| \le e$ fine-grid units. If $e < \R{spec.coarse.e}$, then $B\in R(K)$.
+\end{lemma}
+\noindent The proof chains the aperture-7 parent distances ($\le 1+\sqrt7$ fine units from $F$ to $B$), the hexagon covering radii of
+both grids, and $e$, and checks the bound against the spacing of the coarse lattice. The lemma lets the coarse lookup run in single
+precision. It holds within one icosahedron face, so a point is looked up only if it is at least \R{spec.coarse.seam} fine units from a
+face seam; the distance is obtained for free from the gap between the best and second-best face scores. Points in \emph{In} or
+\emph{Out} coarse cells are answered immediately; all others continue to the fine path unchanged.

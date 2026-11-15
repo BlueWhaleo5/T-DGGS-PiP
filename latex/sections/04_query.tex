@@ -1,0 +1,60 @@
+\section{Query Processing}\label{sec:query}
+
+\input{figures/fig_architecture}
+
+Figure~\ref{fig:pipeline} shows the path of a batch. Every stage is designed around one observation from profiling: on random data the
+dominant costs are encoding and mispredicted branches, not arithmetic on edges.
+
+\subsection{Vectorised, bit-exact H3 encoding}\label{sec:query-encoder}
+The encoder processes four points per AVX2 vector (eight with AVX-512). It replaces the inverse trigonometric functions of the reference
+implementation by algebraic identities, computes $\sin$ and $\cos$ with Cody--Waite range reduction to $|r|\le\pi/4$ followed by minimax
+polynomials of degree 13 and 14 (truncation error $\R{spec.sin13.err}$; maximum observed error \R{spec.sincos.ulp} ulp over three million
+angles including near-multiples of $\pi/2$), selects the icosahedron face with a branch-free maximum over the 20 face centres while tracking
+the runner-up, and assembles the base-7 digits for all lanes at once with one multiplicative division by 7 per level.
+
+Bit-exactness with \texttt{latLngToCell} does not follow from a small numerical error: any error flips a cell for points close enough to a
+cell edge or face boundary. Only two decisions are made in floating point, the face and the hexagon at the target resolution; the digits
+are then derived from integer coordinates exactly (we verified the integer digit assembly against the reference on six million inputs,
+including all twelve pentagons). The encoder computes the distance of each point to its hexagon's edge and flags points closer than a
+guard band $\varepsilon = u\,S_r\,(K_a + K_b/\sin\theta)$, where $u=2^{-53}$, $S_r$ is the resolution scale and the two terms cover the
+error of both implementations (including the reference's ill-conditioned \texttt{acos} near face centres); near-ties between faces are
+flagged as well. Flagged points are re-encoded by the reference library. Measured deviations stay 16--31$\times$ inside the band, and no
+uniformly distributed point is flagged up to resolution~11. In our measurements the vectorised encoder runs at
+\R{enc.vec.min}--\R{enc.vec.max}M points/s against \R{enc.libh3.min}--\R{enc.libh3.max}M for the reference
+(\R{enc.speedup.min}--\R{enc.speedup.max}$\times$); the hash join returns identical results with either encoder in every scenario. The speed-up comes as much from
+the digit assembly as from the trigonometry: replacing the trigonometric functions alone is \R{spec.trig.speedup}$\times$ faster on that
+part, but the digit loop accounts for most of the reference library's time.
+
+\subsection{Coarse pass}\label{sec:query-coarse}
+Before exact encoding, a single-precision pass (eight lanes) computes each point's face, gnomonic coordinates and resolution-$(r-2)$
+hexagon, and gathers its 2-bit state from the coarse raster (Sec.~\ref{sec:index-coarse}). Points in \emph{In} or \emph{Out} coarse
+cells are answered; the remaining lanes are compacted and passed to the exact encoder. Lemma~\ref{lem:coarse} tolerates the single-precision
+position error, so the pass never changes an answer. An adaptive controller suspends the coarse pass for 16 to 256 chunks after a chunk in
+which fewer than \R{spec.coarse.adapt}\% of the points were resolved, so workloads concentrated on the boundary do not pay for it.
+
+\subsection{Staged, branch-free batch pipeline}\label{sec:query-pipeline}
+Each chunk of 256 points goes through stages that each complete before the next begins: (A) hash every cell's block key and prefetch its
+tag group; (B) probe the block table, finishing $\Cin$ and $\Cout$ points and prefetching boundary records; (C) check the cell box and
+evaluate up to two edges inline, prefetching the overflow record or the edge rows of larger cells; (D) scan the remaining edges. Because a
+stage issues all its prefetches before any of them is consumed, memory latency overlaps across points. Stages B and C contain no
+data-dependent branches: an absent key returns an empty record instead of a null pointer, the list of boundary points is compacted with
+\texttt{n += is\_boundary}, and In/Out results are used as 0/1 values. Only rare cases (fallback cells, out-of-domain points) branch.
+
+\subsection{Robust edge predicates in SIMD}\label{sec:query-kernel}
+For an edge $(a,b)$ and point $p$ each lane computes $d_l=(a_x-p_x)(b_y-p_y)$, $d_r=(a_y-p_y)(b_x-p_x)$ and $d=d_l-d_r$, and accepts the
+sign of $d$ when $|d| > (3+16\epsilon)\epsilon(|d_l|+|d_r|)$, the static filter of Shewchuk's \texttt{orient2d}~\cite{shewchuk1997robust}.
+Certain lanes update the crossing parity with vector masks; an uncertain lane, which occurs only for points within a few ulps of an edge's
+supporting line, evaluates the adaptive exact predicate for that single edge. The code is compiled with \texttt{-ffp-contract=off}, so
+every product is rounded exactly as the filter's error bound assumes and the vector and scalar paths reach identical decisions. Unlike a
+slope-based formulation $y = m(x-x_0)+y_0$, the kernel needs no slope array and no tolerance. A prefilter skips vectors in which no edge
+spans $p_x$. On real boundary chains, where only one or two edges span a point, the AVX2 kernel is \R{spec.s2.avx2.chain}$\times$ faster
+than an equally optimised scalar loop; on worst-case bundles of overlapping edges, \R{spec.s2.avx2.bundle}$\times$.
+
+\subsection{Stage-1 masks}\label{sec:query-stage1}
+A boundary cell with more than two edges may carry two 64-bit masks over an $8\times8$ grid laid on its box, marking sub-cells entirely
+inside or outside the polygon; a point in such a sub-cell is decided without edges. The masks are skipped for cells with at most two edges,
+where evaluating both edges is cheaper than computing the mask index (Sec.~\ref{sec:results-negative}).
+
+\subsection{Parallel execution}\label{sec:query-parallel}
+All methods in our evaluation share one parallel driver: worker threads claim chunks of 16{,}384 points from an atomic counter. The index
+is immutable after construction and each thread owns its scratch buffers, so no synchronisation occurs on the query path.

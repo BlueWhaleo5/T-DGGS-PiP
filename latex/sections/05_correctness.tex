@@ -1,0 +1,46 @@
+\section{Correctness}\label{sec:correctness}
+
+\begin{theorem}\label{thm:exact}
+For every polygon $q$ and every point $p$, Tri-State returns the value of Definition~\ref{def:ref}.
+\end{theorem}
+\begin{proof}[Proof sketch]
+Out-of-domain points and points in fallback cells are evaluated by Definition~\ref{def:ref} directly. Otherwise let $c$ be the cell H3
+assigns to $p$; by the guard band of Sec.~\ref{sec:query-encoder}, the encoder returns exactly this cell. Since $B(c)$ contains every point
+of $c$ (Sec.~\ref{sec:index-classify}), $p \in B(c)$.
+\emph{(a) $c\in\Cin\cup\Cout$.} No edge meets $B(c)$, so the boundary does not separate $p$ from the point used to classify $c$, and both
+have the same value.
+\emph{(b) $c\in\Cbnd$.} Kept edges are tested with an exact orientation sign: the SIMD filter accepts a sign only when it is certain,
+otherwise the exact predicate is evaluated. Edges outside the kept set contribute $u_0 \oplus \mathrm{parity}(\#\{b\le p_x\})$ by the case
+analysis of Sec.~\ref{sec:index-bbox}, and each breakpoint pseudo-edge toggles exactly when $b\le p_x$ (Sec.~\ref{sec:index-layout}).
+A Stage-1 sub-cell or sub-grid list is used only when it was computed exactly from the same edges.
+\emph{(c) Coarse pass.} If $p$ is answered by a coarse cell $K$, Lemma~\ref{lem:coarse} gives $B\in R(K)$ for the block $B$ of $c$; all
+blocks of $R(K)$ are full (or absent), so $c \in \Cin$ (or $c\in\Cout$) and case~(a) applies.
+\end{proof}
+
+\paragraph*{Verification}
+The proof is backed by \R{spec.tests} unit and property tests, run under g++ and clang, with AddressSanitizer and UndefinedBehaviorSanitizer,
+and for the AVX-512 code paths under Intel's Software Development Emulator. They compare the orientation predicate against 128-bit integer
+arithmetic on near-collinear and exactly collinear triples, the reference predicate against an independent integer crossing-number on
+random integer polygons with every degenerate case, the encoder against the reference library near face seams and pentagons, the coarse
+raster against an exhaustive derivation from the block table, and every query path against the reference predicate. The reference
+predicate itself agrees with Shapely/GEOS \texttt{covers} on \R{spec.gt.shapely.points} points including near-boundary ones. Every
+benchmark run checks every answer against the reference predicate and, for exact methods, against GEOS (Sec.~\ref{sec:results-exact}).
+
+\paragraph*{Adversarial search for counterexamples}
+Random points almost never fall where the argument is fragile, so we also tried to falsify it directly. A probe samples
+\R{spec.probe.cells} cells at resolutions 0--15 (uniformly on the sphere, across face seams, around the 12 pentagons, around the 20 face
+centres, and at high latitude) and generates points on their edges and vertices displaced in eight directions by $1.4\cdot10^{-14}$ to
+$10^{-5}$ degrees: \R{spec.probe.points} points for the encoder and the cell boxes, and \R{spec.probe.index.points} more on the indexes
+of the seven benchmark countries.
+The encoder agreed with the reference library on every point; its raw decision differed on \R{spec.probe.rawflip.pct}\% of these
+adversarial points, all of which the guard band had flagged, and the worst of them used \R{spec.probe.guard.use}\% of the band.
+The cell boxes did \emph{not} survive in their first form. Within $10^{-5}$\,rad of the face centres, at resolutions 12 and 15,
+\R{spec.probe.before.outside} points lay outside the box of their assigned cell, by up to $\R{spec.probe.before.excess}$ degrees
+(\R{spec.probe.before.overpad}$\times$ the margin then in force), and a polygon with an edge placed between such a point and its cell
+returned a wrong answer in \R{spec.probe.before.e2e} of \R{spec.probe.before.e2e} constructed cases. The cause is the $\arccos$ term of
+Sec.~\ref{sec:index-classify}; against an 80-bit evaluation of the projection, the reference library places \R{spec.probe.lib_ne_ref}\%
+of the probe points in a different cell, our double-precision kernel \R{spec.probe.raw_ne_ref}\%. With the third margin term the probe
+finds no counterexample, the worst point uses \R{spec.probe.pad.use}\% of the margin, and the constructed cases are part of the test
+suite. The benchmark resolutions (6--10) were not affected.
+This search is evidence, not proof: the guard-band and margin constants are validated by measurement, with factors of
+\R{spec.probe.guard.safety} or more to spare at the worst points found, and the argument is tied to version 4.1.0 of the library.

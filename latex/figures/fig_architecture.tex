@@ -1,0 +1,36 @@
+% Figure: query path of one batch of points (Sec. 4). Plain TikZ, no external data.
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[
+  font=\scriptsize,
+  node distance=3.2mm and 2.4mm,
+  stage/.style={draw=black!60, rounded corners=1.5pt, fill=black!4, align=center, minimum height=6.2mm, inner sep=2pt, text width=21mm},
+  done/.style={draw=black!45, rounded corners=1.5pt, fill=white, align=center, inner sep=1.5pt, text width=13mm},
+  arr/.style={-{Stealth[length=1.6mm]}, black!70},
+  lbl/.style={font=\tiny, text=black!70}]
+\node[stage] (in) {batch of $(\lambda,\varphi)$\\ 256 points};
+\node[stage, below=of in] (coarse) {coarse pass (fp32 SIMD)\\ raster at res $r-2$};
+\node[stage, below=of coarse] (enc) {exact H3 encode\\ (SIMD, guard band)};
+\node[stage, below=of enc] (tab) {block table probe\\ tags + rank};
+\node[stage, below=of tab] (head) {boundary record\\ box, $\le$2 edges};
+\node[stage, below=of head] (scan) {edge scan\\ SIMD $\orient$ filter};
+\node[done, right=of coarse] (r1) {In / Out};
+\node[done, right=of tab] (r2) {$\Cin$ / $\Cout$};
+\node[done, right=of head] (r3) {decided};
+\node[done, right=of scan] (r4) {decided};
+\node[done, left=of scan, text width=12mm] (ex) {exact $\orient$\\ (rare lanes)};
+\draw[arr] (in) -- (coarse);
+\draw[arr] (coarse) -- node[lbl, left] {Mixed} (enc);
+\draw[arr] (enc) -- (tab);
+\draw[arr] (tab) -- node[lbl, left] {$\Cbnd$} (head);
+\draw[arr] (head) -- node[lbl, left] {more edges} (scan);
+\draw[arr] (coarse) -- (r1);
+\draw[arr] (tab) -- (r2);
+\draw[arr] (head) -- (r3);
+\draw[arr] (scan) -- (r4);
+\draw[arr, dashed] (scan) -- (ex);
+\end{tikzpicture}
+\caption{Query path of a batch. Each stage runs over the whole batch before the next one starts, so the memory prefetches issued by a
+stage overlap. Most uniformly distributed points leave at the coarse pass; points near the boundary traverse every stage.}
+\label{fig:pipeline}
+\end{figure}

@@ -2589,3 +2589,137 @@ phép kiểm chứng rằng kết quả KHÔNG đổi (so từng byte), đi theo
   `tristate_phase5`), module Python và test dùng. Gỡ chúng là quyết định phạm vi nghiên cứu (mất khả năng chạy lại ablation của §8–§12) và
   đổi nhị phân của benchmark (phải đo lại), nên KHÔNG làm ở đây. Chúng chỉ được chọn một lần mỗi lô, không nằm trong vòng lặp từng điểm.
 - Đường nóng không sửa: không có lý do đo được (§20, §23 đã thử hai hướng chính cho điểm sát biên).
+
+## 25. Kiểm phản chứng chuỗi lập luận về tính chính xác; sai số acos của libh3 quanh tâm mặt icosahedron
+
+Bối cảnh (2026-11-14): audit bản thảo (`research/RESEARCH_LOG.md`, rủi ro R1) chỉ ra rằng định lý «Tri-State bằng vị từ exact với mọi điểm» dựa
+trên ba mệnh đề mà hai trong số đó mới được kiểm trên điểm ngẫu nhiên hoặc ở res thô. Mục này cố tình tìm phản ví dụ cho từng mệnh đề ở chỗ
+dễ sai nhất — sát cạnh và đỉnh của ô H3, lệch từng bước cỡ ulp — thay vì đếm thêm điểm ngẫu nhiên không sai.
+
+### 25.1 Ba mệnh đề và công cụ
+
+- **H1 (encoder).** `H3VecEncoder` trả đúng ô của `latLngToCell`. Dựa vào dải bảo vệ `eps = u·S·(Ka + Kb / sin r)` (Ka = 256, Kb = 16) và khe hòa
+  mặt 1e-12: hằng số chọn rồi đo, không phải cận chứng minh (§6.3).
+- **H2 (hộp ô).** Mọi điểm mà `latLngToCell` gán cho ô c nằm trong `cell_box_deg(c)`. §19.6 lập luận theo mã nguồn libh3 và kiểm vét cạn mọi ô
+  ở res 0–4 (147 triệu điểm), nhưng điểm thử lệch khỏi cạnh theo tỉ lệ độ dài cạnh (1e-9 … 1e-3), và ở res 5–15 chỉ có điểm ngẫu nhiên.
+- **H3 (chỉ mục).** Với ô biên, truy vấn tự kiểm lúc chạy (điểm ngoài hộp → `BoxViolation` → vị từ exact). Với ô Cin / Cout chỉ có một lần tra
+  bảng, nên đúng sai phụ thuộc hoàn toàn vào H1 và H2.
+
+`tools/exactness_probe` (target CMake cùng tên): mỗi ô lấy 6 vị trí trên mỗi cạnh (cung tròn lớn giữa hai đỉnh liên tiếp của `cellToBoundary`,
+nội suy bằng long double; đỉnh là một trong số đó), từ mỗi vị trí lệch 8 hướng × 34 bước k × 2⁻⁴⁶° (1.4e-14° … 1e-5°): 9 828 điểm mỗi lục giác.
+- `encoder`: res 0–10, 12, 15; tập ô: ngẫu nhiên toàn cầu, vắt qua biên mặt icosahedron, 12 ngũ giác + hai vòng, hai vòng quanh 20 tâm mặt, ô ở
+  bán kính 1e-9 … 3e-3 rad quanh tâm mặt, dải vĩ độ 80–88.9°. Với mỗi điểm: ô của libh3, ô cuối của encoder, quyết định THÔ của kernel (bỏ qua
+  cờ), và ô theo một mốc tham chiếu — cùng phép chiếu đại số của kernel tính bằng long double 80 bit. Đo phần dải bảo vệ thực sự cần
+  (g = khoảng cách tới biên lục giác / eps trên các điểm mà quyết định thô khác libh3), phần độ nới hộp thực sự cần, và độ vượt hộp theo khoảng
+  cách tới tâm mặt gần nhất.
+- `index`: chỉ mục của 7 quốc gia ở res của benchmark chuẩn; ô biên, ô kề ô biên, ô ngẫu nhiên trong hộp bao, và ô ở chỗ lưới thô đổi trạng
+  thái; `contains_batch` (có lưới thô) và đường phẳng có `QueryPath` so với `AcceleratedPip`.
+
+### 25.2 Kết quả trước khi sửa (engine của §24)
+
+1 034 007 156 điểm trên 103 116 ô (encoder) và 722 371 104 điểm trên 73 500 ô (chỉ mục), 12 luồng, 639 s:
+
+| Mệnh đề | Kết quả |
+|---|---|
+| H1 | **Đứng vững.** 0 điểm encoder khác libh3. Quyết định thô của kernel khác libh3 ở 81 459 276 điểm, cả 81 459 276 đều có cờ rơi về libh3 (0 điểm không cờ). Phần dải cần tới: max g = 0.0334 (dư 30 lần, khớp 16–31 lần của §6.3); phần khe hòa mặt cần tới: 3.4e-4. |
+| H2 | **Bị bác bỏ.** 77 227 điểm nằm NGOÀI hộp của ô mà libh3 gán cho chúng: 25 điểm ở res 12 (vượt tới 1.73e-9°, 1.005 lần độ nới) và 77 202 điểm ở res 15 (vượt tới 5.68e-8°, 54 lần độ nới). Tất cả cách một tâm mặt icosahedron dưới 1e-5 rad. Ở res ≤ 10 không điểm nào ra ngoài hộp, nhưng phần độ nới bị dùng tăng đều theo res: 3.5e-5 (res 6), 1.9e-3 (res 8), 1.7e-2 (res 9), 4.2e-2 (res 10). |
+| H3 | **Đứng vững ở res của benchmark** (6–9): 0 điểm sai trên cả hai đường truy vấn, 0 `BoxViolation`. |
+
+Độ vượt hộp CHƯA nới theo khoảng cách r tới tâm mặt gần nhất (mọi res gộp lại; K = độ vượt theo cung × sin r / u, u = 2⁻⁵³; lượt sau khi sửa,
+cùng điểm thử):
+
+| r (rad) | điểm | libh3 khác mốc 80 bit | vượt tối đa | K |
+|---|---|---|---|---|
+| 1e-8 … 1e-7 | 5 644 826 | 37.8% | 0 | — |
+| 1e-7 … 1e-6 | 13 664 854 | 39.7% | 5.68e-8° | 0.38 |
+| 1e-6 … 1e-5 | 28 044 670 | 31.4% | 3.55e-9° | 0.44 |
+| 1e-5 … 1e-4 | 89 311 709 | 26.9% | 6.59e-10° | 0.47 |
+| 1e-4 … 1e-3 | 92 154 442 | 16.8% | 9.61e-11° | 0.43 |
+| 1e-3 … 1e-2 | 99 428 507 | 12.5% | 8.67e-12° | 0.46 |
+| 1e-2 … 0.1 | 118 396 001 | 5.0% | 4.83e-13° | 0.56 |
+| 0.1 … 1 | 587 359 227 | 1.2% | 1.28e-12° | (5.4: vùng làm tròn chung, không theo luật 1 / sin r) |
+
+### 25.3 Cơ chế
+
+`_geoToHex2d` (faceijk.c) tính góc từ điểm tới tâm mặt bằng `r = acos(1 − sqd / 2)`, sqd = bình phương dây cung. Phép trừ `1 − sqd/2` cho kết quả
+trong [0.5, 1) nên làm tròn tới u/2, và d(acos x)/dx = −1 / sin r, nên r sai tới **u / (2 sin r)** cộng vài u (sai số của sqd là O(u·r), của phương
+vị là O(u) theo cung). Đây là sai số vị trí theo phương bán kính: 5.5e-17 / r rad, tức ~3.5 cm ở cách tâm mặt 6 cm, ~0.35 mm ở 6 m. Hằng số đo
+được K = 0.38–0.56 khớp cận lý thuyết 0.5 (bảng trên; trên trục kinh độ độ vượt tính bằng độ còn lớn hơn 1 / cos φ lần — có tâm mặt ở vĩ độ 75°).
+Dưới r ≈ 1e-8 rad kết quả của acos bị lượng tử hóa (0, 1.5e-8, 2.1e-8, …) và điểm bị kéo về tâm mặt, nhưng vẫn nằm trong ô tâm (trung đoạn của
+ô tâm ở res 15 là 8.8e-8 rad), nên không gán nhầm ô.
+
+Hệ quả: sát tâm mặt, **`latLngToCell` không nhất quán với `cellToBoundary`** — nó gán cho ô c cả điểm nằm ngoài vùng của c tới u / (2 sin r). So
+với mốc 80 bit, libh3 đặt khác ô ở 80 991 883 / 1 034 007 156 điểm thử (7.8%; 1.2% ở các tập không quanh tâm mặt), còn quyết định thô của kernel
+(phép chiếu đại số, không acos) chỉ khác ở 3 994 375 điểm (0.39%; 0.43% ở các tập không quanh tâm mặt) — các điểm cách biên ô vài ulp, nơi làm
+tròn double quyết định. Encoder của engine vẫn trùng libh3 ở mọi điểm vì số hạng Kb / sin r của dải bảo vệ đưa các điểm này về libh3: engine
+tái tạo đúng cả chỗ đặt lệch của libh3, và hộp ô (dựng từ `cellToBoundary`) phải bao được chỗ lệch đó.
+
+Vùng bị ảnh hưởng trước khi sửa: độ lệch vượt độ nới 1e-9° khi r < ~3e-6 rad (≈ 20 m; tới ~80 m theo kinh độ ở tâm mặt vĩ độ cao), tức chỉ
+các ô có cạnh nằm trong vài chục mét quanh 20 tâm mặt —
+res ≥ 12 (res 11 sát ngưỡng, không nằm trong tập res đã thử). Benchmark chuẩn (res 6–10) không bị ảnh hưởng.
+
+Đối chiếu upstream (tra ngày 2026-11-14, chưa đọc toàn văn): không thấy báo cáo lỗi tương ứng; PR #1145 «Vec3d indexing refactor» của uber/h3
+(gộp 2026-04) có ghi chú thay chuỗi acos-rồi-tan bằng dạng đại số, nên bản H3 mới hơn có thể không còn hiện tượng này. Dự án cố định libh3 v4.1.0.
+
+### 25.4 Sửa và test hồi quy
+
+`cell_box_deg` (`src/delta_bound.cpp`) nới thêm số hạng thứ ba **kCellBoxAcosK · u / (sin(r_min) · cos φ)**, kCellBoxAcosK = 16 (cùng cơ chế và
+cùng hệ số với Kb của dải bảo vệ; dư ≥ 28 lần so với K đo được):
+- r_min = cận dưới của góc từ một điểm bất kỳ trên biên ô tới tâm mặt gần nó nhất. Cận rẻ: r(đỉnh 0) − nửa chu vi (4 phép lượng giác + 20 hiệu
+  tọa độ mỗi ô). Khi cận rẻ < 1e-3 rad: min theo từng đỉnh − nửa cạnh dài nhất; ô chứa tâm mặt cho r_min ≈ nửa bán kính ngoại tiếp > 0.
+- Chia cos(vĩ độ lớn nhất của ô): độ dịch theo cung δ là δ / cos φ độ kinh.
+- Xa tâm mặt số hạng này là 1e-13 … 1e-11°, nhỏ hơn độ nới tuyệt đối 1e-9° hai bậc trở lên. `cell_box_deg` có thêm tham số ra `pad_deg`.
+
+Test mới trong `tests/test_delta_bound.cpp` (bộ test 136 → 138):
+- `CellBox.FaceCentreNeighbourhoodNeedsAcosMargin`: ô quanh cả 20 tâm mặt ở res 9 / 12 / 15, điểm lệch 1e-12 … 1e-6°; mọi điểm phải trong hộp, K
+  theo cung < kCellBoxAcosK / 4, và ở res 15 độ vượt hộp chưa nới phải > 1e-9° (test tự kiểm rằng nó vẫn tái hiện được hiện tượng).
+- `CellBox.IndexExactWherePolygonEdgeSeparatesMisplacedPointFromItsCell`: ca đầu-cuối. Tìm điểm p bị libh3 gán cho ô c dù nằm ngoài khoảng
+  kinh độ các đỉnh của c, đặt cạnh của một đa giác chữ nhật vào giữa p và c: c là Cin (hộp không chạm cạnh), p nằm ngoài đa giác.
+Chạy hai test trên bản dựng với kCellBoxAcosK = 0 (engine trước khi sửa): cả hai thất bại — 916 điểm ngoài hộp ở res 15, và **112 / 112 điểm cho
+kết quả sai** ở test đầu-cuối. Với bản sửa: cả hai qua, K theo cung 0.38–0.44, 0 / 112 kết quả sai. Toàn bộ 138 test qua (g++-13, LTO).
+
+### 25.5 Kết quả sau khi sửa
+
+Cùng lệnh, cùng seed (`docs/results/exactness/`, 535 s): **0 phản ví dụ** trên 1 034 007 156 + 722 371 104 điểm. H2: 0 điểm ngoài hộp; phần độ nới
+bị dùng tối đa 2.6% (res 15), 2.2% (res 12), 1.1% (res 10), 0.55% (res 9). H1 và H3 không đổi (0 lệch libh3, max g = 0.0334; 0 điểm sai, 0
+`BoxViolation`). Kết quả trước khi sửa: `history.zip`, `exp_s25_exactness_before/`.
+
+### 25.6 Điều rút ra và giới hạn
+
+- Câu «hộp ô chứng minh được» của §19 đúng về hình học của ô nhưng thiếu một nguồn sai số của chính hàm gán ô. Sau §25 độ nới có ba số hạng,
+  mỗi số hạng ứng với một cơ chế đã định danh: làm tròn chung (tuyệt đối), giao điểm bị bỏ ở res lớp III (tương đối), acos quanh tâm mặt (u / sin r).
+- **Vẫn chưa phải chứng minh hình thức.** Hằng số của dải bảo vệ (Ka, Kb, khe hòa mặt) và độ nới tuyệt đối 1e-9° là hằng số chọn rồi đo; phép
+  kiểm này cho biết chúng dư 30 lần / 3 000 lần / ≥ 38 lần ở điểm xấu nhất tìm được, không cho biết không tồn tại điểm xấu hơn. Lập luận gắn với
+  libh3 v4.1.0.
+- Tập res đã thử không có 11, 13, 14; tập ô là mẫu (103 nghìn ô), không vét cạn.
+- Hướng mở (sổ cơ hội O3): định nghĩa ô theo chính kernel của engine (không acos, sai số vài u·S và có thể chặn bằng phân tích sai số chuẩn) thì
+  tính chính xác không còn phụ thuộc libh3 và encoder còn đúng hơn bản gốc; cái giá là mất tính trùng bit với libh3 trong vùng ~1e-8 rad quanh
+  20 tâm mặt và ở các điểm cách biên ô vài ulp.
+
+### 25.7 Chi phí của bản sửa và benchmark chuẩn sau §25
+
+- **Thời gian dựng chỉ mục** (A/B cùng phiên, một luồng, bản trước §25 và bản sau liên kết với cùng mã còn lại; 3 vòng xen kẽ, mỗi vòng lấy
+  lần nhanh nhất của 3 lần dựng): VNM res 9 0.3927 → 0.3904 s, USA res 6 0.1587 → 0.1581 s, IDN res 8 0.7625 → 0.7755 s, CAN res 8
+  2.7653 → 2.7855 s — từ −0.6% tới +1.7%, trong nhiễu. Số ô biên và kích thước bảng khối giống hệt.
+- **Chỉ mục của 7 quốc gia không đổi:** `ram_bytes` của mọi hàng Tri-State giống từng byte với lượt s22; số điểm đúng / sai của mọi hàng giống hệt.
+- **Lượt đo đầu tiên (2026-11-14 12:34 UTC) bị loại.** Nó chạy ngay sau ~20 phút tải toàn lõi của `exactness_probe`: canary một luồng 3.88 GHz
+  (s22: 3.98), 22 phép đo một luồng có cờ «xung nhịp đổi > 15% trong lúc đo» (s22: 0), mọi phương pháp chậm 3–7% kể cả GEOS (mã không đổi),
+  CAN sát biên ×0.70. Lưu ở `history.zip`, `archive/benchmark_2026-11-14_1234_s25_hot/`. Bài học quy trình: để máy nghỉ trước lượt chuẩn.
+- **Lượt chuẩn mới** (2026-11-14 13:16–13:43 UTC, sau 7 phút nghỉ; cắm sạc; không có sự kiện Kernel-Power; canary một luồng trung vị
+  3.96 GHz): so với s22, thông lượng một luồng của từng phương pháp ×0.98–1.03 (trung vị trên 21 cấu hình). Một cấu hình (RUS, điểm đều
+  trong đa giác) có cờ xung nhịp cho cả sáu phương pháp (đo xen kẽ trong cùng vòng; số đo không lệch khỏi s22). 0 điểm sai, 0 điểm khác GEOS
+  trên 241 hàng.
+
+| Trung vị 7 nước | s22 (2026-10-19) | sau §25 |
+|---|---|---|
+| Tri ÷ Juhász tối ưu (hộp bao / trong đa giác / sát biên) | ×3.09 / ×1.99 / ×0.64 | ×2.96 / ×1.95 / ×0.62 |
+| Tri ÷ Juhász như bài | ×5.74 / ×2.75 / ×1.04 | ×5.46 / ×2.76 / ×1.05 |
+| Tri ÷ GEOS | ×23.1 / ×17.7 / ×8.0 | ×24.8 / ×18.1 / ×8.2 |
+| Tri ÷ Tri tắt lưới thô | ×3.23 / ×2.03 / ×0.99 | ×3.31 / ×2.03 / ×0.97 |
+| Tri-State, Mpts/s một luồng | 82.6 / 55.4 / 13.0 | 82.8 / 54.4 / 14.0 |
+| Tri-State, 12 luồng (hộp bao / sát biên) | 434 / 68 Mpts/s | 449 / 67 Mpts/s |
+| On-the-fly, GEOS nhanh hơn: tách pha / một lệnh 1 luồng / một lệnh 12 luồng | 12 / 8 / 5 trên 14 | 12 / 9 / 5 trên 14 |
+| Encoder vector ÷ libh3 | ×25–37 | ×25–38 |
+
+Mọi thay đổi nằm trong nhiễu giữa hai phiên đo (§14: 5–10%, tỉ số gần 1 tới ±15%); không kết luận nào của §22 đổi. Lượt s22 lưu ở
+`history.zip`, `archive/benchmark_2026-10-19_0550_s22/`.

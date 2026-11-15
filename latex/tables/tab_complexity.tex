@@ -1,0 +1,18 @@
+% Bảng 1: so sánh độ phức tạp lý thuyết
+\begin{table}[htbp]
+\centering
+\caption{So sánh độ phức tạp lý thuyết giữa các giải pháp.}
+\label{tab:theoretical_comp}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{lcccc}
+\toprule
+\textbf{Phương Pháp} & \textbf{Query Time} & \textbf{Bộ Nhớ} & \textbf{Exact} & \textbf{SIMD} \\
+\midrule
+R-Tree + GEOS & $O(\log M + K)$ & $O(L)$ heap & 100\% & Không \\
+Juhász et al. & $O(1)$ hash & $O(|\mathcal{C}|)$ & Sai số & Một phần \\
+Simba (TKDE'20) & $O(K / 8)$ & $O(L)$ & 100\% & Có \\
+\textbf{Tri-State (Ours)} & $\mathbf{O(1)}$ \textbf{amort.} & $\mathbf{32L + o(L)}$ & \textbf{100\%} & \textbf{AVX-512} \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
