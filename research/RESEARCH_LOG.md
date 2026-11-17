@@ -18,6 +18,7 @@ Nhãn bằng chứng: **[A]** tài liệu đã công bố · **[B]** suy dẫn t
 | 2026-11-15 | Không báo hiện tượng libh3 cho dự án H3 gốc | Quyết định của người dùng | Chốt; phát hiện chỉ nằm trong bài báo và spec §25 |
 | 2026-11-15 | Cài TeX Live vào `~/texlive` trong WSL; biên dịch bằng `latex/scripts/build_wsl.sh` | Người dùng cho phép | Xong: bài 9 trang, 0 lỗi |
 | 2026-11-15 | Chưa chọn hội nghị | Quyết định của người dùng | Giữ khuôn IEEE; chọn nơi nộp sau vòng 2 của tổng quan tài liệu |
+| 2026-11-15 | Thêm kịch bản NYC nhiều đa giác và baseline S2ShapeIndex (spec §26) | Người dùng duyệt tải dữ liệu và S2 | Xong lần đo đầu: thắng S2 ở 5 đa giác lớn, ngang ở 195, thua ×2.7 ở 38 797 đa giác nhỏ |
 
 ## 2. Sổ rủi ro
 
@@ -30,6 +31,7 @@ Nhãn bằng chứng: **[A]** tài liệu đã công bố · **[B]** suy dẫn t
 | R5 | Một laptop, WSL2, AVX2; không ghi độ phân tán; dữ liệu điểm tổng hợp; mỗi truy vấn một đa giác | Lớn | `benchmark/README.md` mục Giới hạn [C] | Máy chủ, ≥ 10 lần lặp, NYC taxi + ranh giới thật, join nhiều đa giác |
 | R6 | Chưa tích hợp DuckDB | Lớn với hội nghị CSDL | Ngoài phạm vi từ đầu | Extension DuckDB hoặc nêu rõ là thư viện |
 | R7 | `refs.bib` còn mục đánh dấu VERIFY (bài đã biên dịch được 2026-11-15) | Thấp | `latex/README.md` | Tra DOI |
+| R8 | Join nhiều đa giác nhỏ: chậm hơn S2ShapeIndex ×2.7 và tốn 650+ MB, vì mỗi đa giác một chỉ mục riêng và lưới lọc phủ toàn cầu | **Nghiêm trọng** | spec §26, `docs/results/nyc/` | Thiết kế bảng khối chung cho mọi đa giác (việc cài đặt lớn, cần người dùng duyệt) |
 
 ## 3. Sổ cơ hội
 

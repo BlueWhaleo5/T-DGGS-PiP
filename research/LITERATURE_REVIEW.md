@@ -59,7 +59,25 @@ Mục đích: xác định bài báo được tuyên bố gì là mới (điểm
 5. **Ước lượng cần kiểm bằng phép đo, chưa phải kết quả:** từ số của ACT, S2ShapeIndex đạt cỡ 2 M điểm/s mỗi lõi trên neighborhoods (ACT chính
    xác chưa huấn luyện ≈ 29.1 / 2.18 ≈ 13 M điểm/s, chia 6.96). Đây là suy ra từ bài của họ trên máy và dữ liệu của họ.
 
-## 5. Còn phải đọc ở vòng 2
+## 5. Bổ sung vòng 2 (2026-11-15)
+
+- **S2, đọc mã nguồn v0.12.0** (`s2predicates.h`, `s2contains_point_query.h`). Vị từ của S2 là chính xác: «computing conservative error
+  bounds and falling back to high precision or even exact arithmetic when the result is uncertain». `ShapeContains` lấy cờ `contains_center`
+  của ô rồi đảo theo số lần đoạn (tâm ô → điểm) cắt các cạnh gốc của ô. Vậy S2ShapeIndex là một phương pháp **chính xác theo mô hình cầu**,
+  cùng cấu trúc ý tưởng với cách quyết định ô biên của dự án. Mô hình đỉnh CLOSED của S2 chỉ coi ĐỈNH là thuộc hình; điểm nằm trên phần
+  trong của cạnh không được xử lý như «trên biên = trong» của GEOS.
+- **RayJoin, đọc toàn văn phần độ chính xác.** Lõi dò tia của GPU chỉ có FP32; họ dùng «conservative representation that stores polygons in
+  low precision while still delivering exact query results» (nới biên hộp bao bằng cách cộng 1 vào phần định trị để hộp FP32 chắc chắn chứa
+  hình FP64). Cùng nguyên tắc với hộp ô có độ nới của dự án: biểu diễn xấp xỉ nhưng bảo thủ, kết quả cuối vẫn chính xác.
+- **Bài quadtree 2026** (Baumann và cộng sự, hội thảo tại MDM 2026): raster có độ phân giải (ví dụ 5 m² mỗi ô) nén bằng quadtree theo giá
+  trị; độ chính xác «ngang mức» raster, tức phụ thuộc độ phân giải. Không phải join chính xác; không phải đối thủ trực tiếp.
+- **Dữ liệu NYC:** tệp parquet của TLC chỉ còn tọa độ ở các năm 2009–2010 (các năm sau đã đổi sang mã vùng). Dự án dùng tháng 1/2010
+  (14.9 triệu chuyến). Ranh giới lấy từ dịch vụ ArcGIS của Sở Quy hoạch NYC: boroughs 5 đa giác (trung bình 16 189 đỉnh — chi tiết hơn
+  nhiều so với bản 662 đỉnh của ACT), NTA 2010 195 đa giác (ACT: 289 «neighborhoods», nguồn khác), census blocks 2010 38 797 đa giác
+  (ACT: 39 184). Vì nguồn ranh giới khác nhau, số của dự án **không so trực tiếp được** với số trong bài ACT; chỉ so được với
+  S2ShapeIndex chạy trên cùng máy, cùng dữ liệu.
+
+## 6. Còn phải đọc
 
 - Toàn văn: IDEAL bản tạp chí, APRIL, RasterJoin, RayJoin, bài quadtree 2026, bài DGGS benchmark của Juhász (doi 10.31223/X5B47J — chưa
   tìm được văn bản), mã nguồn `s2contains_point_query.h` và `s2predicates` (để xác nhận S2 dùng vị từ chính xác).

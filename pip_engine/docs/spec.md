@@ -2723,3 +2723,46 @@ bị dùng tối đa 2.6% (res 15), 2.2% (res 12), 1.1% (res 10), 0.55% (res 9).
 
 Mọi thay đổi nằm trong nhiễu giữa hai phiên đo (§14: 5–10%, tỉ số gần 1 tới ±15%); không kết luận nào của §22 đổi. Lượt s22 lưu ở
 `history.zip`, `archive/benchmark_2026-10-19_0550_s22/`.
+
+## 26. Join nhiều đa giác trên dữ liệu NYC so với S2ShapeIndex (đo lần đầu — engine hiện tại KHÔNG thắng)
+
+Lý do (2026-11-15, `research/LITERATURE_REVIEW.md`): ACT (EDBT 2020) và cộng đồng đo join điểm–đa giác trên taxi NYC × boroughs /
+neighborhoods / census blocks và lấy Google S2ShapeIndex làm baseline chính xác; benchmark chuẩn của dự án chỉ có một đa giác lớn mỗi truy vấn.
+
+### 26.1 Dữ liệu và công cụ
+
+- `tools/export_nyc.py`: điểm đón khách taxi vàng tháng 1/2010 (tệp parquet của TLC; từ 2011 TLC chỉ còn mã vùng), lọc trong hộp bao NYC:
+  12 triệu điểm đầu ghi ra `points.f64`. Ranh giới từ dịch vụ ArcGIS của Sở Quy hoạch NYC: boroughs (5 đa giác, 80 945 đỉnh), NTA 2010
+  (195 / 111 968), census blocks 2010 (38 797 / 480 310). Nguồn ranh giới khác ACT (boroughs của ACT trung bình 662 đỉnh, ở đây 16 189),
+  nên **không so trực tiếp với số trong bài ACT**.
+- `tools/nyc_bench.cpp` (target tùy chọn `-DPIP_WITH_S2=ON`, cần abseil 20250127.1 + s2geometry v0.12.0 cài ở `~/local`): `PolygonJoin`
+  của engine (nhận lon/lat thô, hoặc mã ô H3 tính sẵn) so với `MutableS2ShapeIndex` + `S2ContainsPointQuery` (CLOSED) ở tối đa 10 và 1 cạnh
+  mỗi ô (SI10 / SI1 của ACT), nhận `S2Point` tính sẵn hoặc lat/lng thô. Kiểm với vị từ exact phẳng trên 1 triệu điểm đầu.
+
+### 26.2 Kết quả (5 triệu điểm, một luồng, lượt nhanh nhất của 2; `docs/results/nyc/`; lưới lọc hộp bao 0.02°)
+
+Triệu điểm/giây; Tri-State lấy res tốt nhất trong 9 / 10 / 11:
+
+| Lớp | Tri-State (lon/lat thô) | Tri-State (mã ô sẵn) | S2 SI1 (S2Point sẵn) | S2 SI1 (lat/lng thô) | S2 SI10 (sẵn) |
+|---|---|---|---|---|---|
+| boroughs (5) | 13.6 | 20.8 | 11.7 | 8.7 | 7.9 |
+| neighborhoods (195) | 5.3 | 6.3 | 6.3 | 5.0 | 3.8 |
+| census (38 797) | 0.49 | 0.49 | 1.32 | 1.22 | 0.92 |
+
+- **Đúng sai:** Tri-State khác vị từ exact phẳng 0 cặp ở mọi cấu hình. S2 khác 0 cặp ở boroughs và neighborhoods, 14 cặp (trên ~1 triệu) ở
+  census — khác biệt mô hình (cạnh trắc địa trên cầu so với cạnh thẳng trong lon/lat; mô hình đỉnh), không phải lỗi của S2.
+- **Tốc độ:** thắng S2 ở 5 đa giác lớn (×1.2–1.8), ngang ở 195 đa giác, **thua ×2.7 ở 38 797 đa giác nhỏ**. So với một đa giác lớn trong
+  benchmark chuẩn (55–120 Mpts/s điểm đều) thì chậm hơn một bậc.
+- **Bộ nhớ:** Tri-State 651–781 MB (trong đó lưới lọc hộp bao ~650 MB), S2 1.8–70.8 MB.
+
+### 26.3 Vì sao
+
+`PolygonJoin` (§11) được thiết kế cho đa giác cỡ quốc gia: (1) mỗi đa giác một `TriStateIndex` riêng — một điểm phải lần lượt hỏi từng đa
+giác ứng viên, và lượt thô (§17) không dùng được trên đường này; (2) lưới lọc hộp bao phủ cả miền lon/lat toàn cầu (ô 0.005° tốn 10 GB; ô
+0.02° tốn 650 MB và ở census mỗi ô lưới chứa hàng trăm đa giác ứng viên). ACT và S2 dùng MỘT cấu trúc chung cho mọi đa giác.
+
+### 26.4 Hệ quả
+
+Kịch bản nhiều đa giác nhỏ là điểm yếu thật của engine và là kịch bản mà cộng đồng dùng để đánh giá. Hướng sửa (chưa làm): một bảng khối
+chung cho mọi đa giác — mỗi ô Cin mang chỉ số đa giác, ô biên mang danh sách (đa giác, cạnh), lưới thô trả thẳng chỉ số đa giác — để mã hóa
+theo nhu cầu của phép join (hướng B) áp dụng được cho join nhiều đa giác.
