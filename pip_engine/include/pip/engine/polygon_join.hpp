@@ -39,6 +39,10 @@ class PolygonJoin {
     // Số luồng mặc định của join / contains (mỗi lời gọi có thể ghi đè): 1 = một luồng như Pha 6 (mặc định, giữ hành vi cũ);
     // 0 = mọi luồng phần cứng. Kết quả không phụ thuộc số luồng (§14).
     unsigned query_threads = 1;
+    // res = -1 (§27, 2D): chọn một res chung bằng mô hình chi phí cho auto_expected_points điểm (trải đều trên hộp bao hợp) và ngân sách bộ
+    // nhớ auto_ram_budget_bytes (0 = không giới hạn); res() cho res đã chọn.
+    double auto_expected_points = 1e6;
+    std::size_t auto_ram_budget_bytes = 0;
   };
 
   struct Pairs {
@@ -57,6 +61,7 @@ class PolygonJoin {
   const Polygon& polygon(std::size_t i) const { return *polys_[i]; }
   const TriStateIndex& index(std::size_t i) const { return *idx_[i]; }
   const BBox& bbox(std::size_t i) const { return boxes_[i]; }
+  const BBox& union_bbox() const { return ubox_; }          // hộp bao hợp của mọi đa giác (miền của lưới lọc)
   double build_seconds() const { return build_seconds_; }   // thời gian thực dựng mọi chỉ mục (song song)
   std::size_t memory_bytes() const;                          // tổng chỉ mục Tri-State + lưới lọc
 
@@ -91,7 +96,8 @@ class PolygonJoin {
   std::vector<BBox> boxes_;
   std::unique_ptr<H3VecEncoder> enc_;
   double build_seconds_ = 0.0;
-  // lưới lọc hộp bao dạng CSR: ô (ix, iy) -> grid_polys_[grid_start_[k] .. grid_start_[k+1])
+  // lưới lọc hộp bao dạng CSR trên hộp bao hợp ubox_ (§27): ô (ix, iy) -> grid_polys_[grid_start_[k] .. grid_start_[k+1])
+  BBox ubox_{};
   std::size_t nx_ = 0, ny_ = 0;
   std::vector<std::uint32_t> grid_start_;
   std::vector<std::int32_t> grid_polys_;

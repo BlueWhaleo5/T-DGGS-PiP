@@ -3,6 +3,7 @@
 #include <h3api.h>
 
 #include <cmath>
+#include <limits>
 #include <random>
 
 #include "data_generator.hpp"
@@ -146,6 +147,85 @@ TEST(TriState, BatchApiMatchesGroundTruthWithBothEncoders) {
     EXPECT_EQ(bad_enc, 0u) << "res " << res;
     EXPECT_EQ(bad_juh, 0u) << "res " << res;
     EXPECT_EQ(st.n, uniform.size());
+  }
+}
+
+// §27 (2A): bộ lọc hộp bao của truy vấn lô không đổi đáp án ở mọi đường (lon/lat thô có / không lưới thô, cell id cho sẵn, đa luồng) với dãy
+// điểm đổi qua lại thưa (Fibonacci toàn cầu: bộ lọc nén khúc) ↔ dày (đều trong hộp bao: bộ lọc tự tắt rồi bật lại), có NaN / ngoài miền / điểm
+// đúng trên cạnh hộp bao, và số điểm không chia hết cho khúc.
+TEST(TriState, BBoxFilterKeepsAnswersOnSparseAndDensePoints) {
+  const Polygon poly = gen::make_star_polygon(1200, 21, 105.8, 21.0, 0.25, 0.35, 3);
+  const BBox bb = poly.bbox();
+  std::vector<double> lon, lat;
+  auto add_fib = [&](std::size_t n) {
+    std::vector<double> x(n), y(n);
+    gen::fill_fibonacci_soa(n, x.data(), y.data());
+    lon.insert(lon.end(), x.begin(), x.end());
+    lat.insert(lat.end(), y.begin(), y.end());
+  };
+  auto add_pts = [&](const std::vector<Point>& v) {
+    for (const Point& q : v) {
+      lon.push_back(q.x);
+      lat.push_back(q.y);
+    }
+  };
+  add_fib(150001);
+  add_pts(gen::make_uniform_points(bb, 120000, 5));  // dày: ≥ 75% trong hộp bao
+  add_pts(gen::make_boundary_points(poly, 30000, 6));
+  add_fib(90007);
+  const double nan = std::numeric_limits<double>::quiet_NaN();
+  add_pts({{nan, 21.0}, {105.8, nan}, {200.0, 21.0}, {105.8, 95.0}, {bb.xmin, 21.0}, {bb.xmax, 21.0}, {105.8, bb.ymin}, {105.8, bb.ymax},
+           {bb.xmin, bb.ymin}, {bb.xmax, bb.ymax}});
+  const std::size_t n = lon.size();
+  for (int res : {6, 9}) {
+    TriStateIndex idx = TriStateIndex::build(poly, res);
+    ASSERT_TRUE(idx.bbox_filter_enabled());
+    std::vector<CellId> cells(n);
+    idx.encoder().encode(lon.data(), lat.data(), n, cells.data());
+    std::vector<std::uint8_t> truth(n);
+    for (std::size_t i = 0; i < n; ++i) truth[i] = idx.exact().contains({lon[i], lat[i]}) ? 1 : 0;
+    for (bool coarse : {true, false}) {
+      idx.set_coarse(coarse);
+      for (bool filter : {true, false}) {
+        idx.set_bbox_filter(filter);
+        std::vector<std::uint8_t> a(n, 7), b(n, 7), c(n, 7);
+        idx.contains_batch(lon.data(), lat.data(), n, a.data());
+        idx.contains_batch_cells(lon.data(), lat.data(), cells.data(), n, b.data());
+        idx.contains_batch_mt(lon.data(), lat.data(), n, c.data(), 4, 4096);
+        EXPECT_EQ(a, truth) << "res " << res << " coarse " << coarse << " filter " << filter;
+        EXPECT_EQ(b, truth) << "res " << res << " coarse " << coarse << " filter " << filter << " (cell id cho sẵn)";
+        EXPECT_EQ(c, truth) << "res " << res << " coarse " << coarse << " filter " << filter << " (đa luồng)";
+      }
+    }
+  }
+  TriStateOptions off;
+  off.bbox_filter = false;
+  EXPECT_FALSE(TriStateIndex::build(poly, 6, off).bbox_filter_enabled());
+}
+
+// §27 (2B): bộ dựng bỏ mặt nạ Stage 1 mà bố cục đích không đọc. Chỉ mục dựng thường phải trả lời giống hệt chỉ mục dựng kèm bản tham chiếu
+// (mặt nạ đầy đủ) ở cả ba bố cục, và giống ground truth.
+TEST(TriState, SkippedStage1MasksDoNotChangeAnswers) {
+  const Polygon poly = gen::make_star_polygon(1500, 11, 105.8, 21.0, 0.25, 0.35, 3);
+  auto pts = gen::make_uniform_points(poly.bbox(), 40000, 8);
+  const auto hard = gen::make_boundary_points(poly, 40000, 9);
+  pts.insert(pts.end(), hard.begin(), hard.end());
+  for (StoreLayout layout : {StoreLayout::Succinct, StoreLayout::Fast, StoreLayout::Compact}) {
+    TriStateOptions o;
+    o.layout = layout;
+    const TriStateIndex lean = TriStateIndex::build(poly, 8, o);
+    o.retain_reference = true;
+    const TriStateIndex full = TriStateIndex::build(poly, 8, o);
+    std::vector<std::uint8_t> a(pts.size()), b(pts.size());
+    std::vector<QueryPath> pa(pts.size()), pb(pts.size());
+    lean.contains_batch(pts.data(), pts.size(), a.data(), pa.data());
+    full.contains_batch(pts.data(), pts.size(), b.data(), pb.data());
+    std::size_t bad = 0;
+    for (std::size_t i = 0; i < pts.size(); ++i) bad += a[i] != static_cast<std::uint8_t>(point_in_polygon_exact(poly, pts[i]));
+    EXPECT_EQ(a, b) << "layout " << static_cast<int>(layout);
+    EXPECT_EQ(pa, pb) << "layout " << static_cast<int>(layout) << ": đường đi (kể cả Stage 1) phải giống hệt";
+    EXPECT_EQ(bad, 0U) << "layout " << static_cast<int>(layout);
+    EXPECT_EQ(lean.memory_report().total(), full.memory_report().total());
   }
 }
 

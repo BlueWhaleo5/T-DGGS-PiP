@@ -1,9 +1,9 @@
 Môi trường benchmark Pha 5
 model name	: AMD Ryzen 5 PRO 7530U with Radeon Graphics
 flags (avx*): avx avx2 
-TSC (đo): 2.01554 GHz
+TSC (đo): 1.96539 GHz
 lưới thô Tri-State phân cấp (§17): BẬT (mặc định)
-xung nhịp lõi ước lượng lúc bắt đầu (canary imul+add): 4.09137 GHz (mỗi hàng của results.csv có canary_ghz riêng)
+xung nhịp lõi ước lượng lúc bắt đầu (canary imul+add): 3.88551 GHz (mỗi hàng của results.csv có canary_ghz riêng)
 avx2_supported=1 avx512_supported=0
 đường chính xác cho lane không chắc (s2::ExactFallback): adaptive
 bố cục kho ô biên của tristate* (§21): Succinct (bản ghi 32 byte + bảng cạnh dùng chung); tristate_phase5: Fast

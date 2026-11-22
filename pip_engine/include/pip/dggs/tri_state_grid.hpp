@@ -59,6 +59,14 @@ struct TriStateOptions {
   SuccinctBoundaryStore::Options succinct{};  // Succinct: lưới con, Stage 1
   BatchMode batch = BatchMode::Staged;
   bool coarse = true;               // §17: dựng lưới thô (Tri-State phân cấp); truy vấn lô giải quyết sớm điểm ở ô thô chắc chắn trong / ngoài
+  // §27 (2A): truy vấn lô loại điểm ngoài hộp bao của đa giác TRƯỚC khi mã hóa / tra bảng khối (điểm ngoài hộp bao chắc chắn ngoài đa giác,
+  // kể cả NaN); khúc có ≥ 75% điểm trong hộp bao thì tự tắt bộ lọc một quãng (lùi lũy thừa). Kết quả giống hệt khi tắt.
+  bool bbox_filter = true;
+  // §27 (2D): build(poly, -1, opt) chọn res bằng mô hình chi phí (resolution_advisor.hpp) cho auto_expected_points điểm trong hộp bao,
+  // build_threads luồng dựng, auto_query_threads luồng truy vấn và ngân sách bộ nhớ auto_ram_budget_bytes (0 = không giới hạn).
+  double auto_expected_points = 1e6;
+  unsigned auto_query_threads = 1;
+  std::size_t auto_ram_budget_bytes = 0;
   EncoderBackend encoder_backend = EncoderBackend::Auto;     // backend của encoder vector hóa (Auto = rộng nhất khả dụng)
   DigitAssembly encoder_digits = DigitAssembly::Vector;      // cách ghép chữ số (Libh3 / Fast = Pha 2 / Vector = Pha 4)
   bool retain_reference = false;    // giữ BoundaryCell dạng AoS (kiểm thử, chẩn đoán, reflatten)
@@ -79,7 +87,8 @@ class TriStateIndex {
  public:
   static constexpr std::size_t kNoBoundary = std::numeric_limits<std::size_t>::max();
 
-  // delta_deg < 0: hộp cung chính xác (mặc định, §19); >= 0: δ đều như §1–§18 (đối chứng).
+  // delta_deg < 0: hộp cung chính xác (mặc định, §19); >= 0: δ đều như §1–§18 (đối chứng). res = -1: tự chọn (§27, xem
+  // TriStateOptions::auto_expected_points); res() cho res đã chọn. Ngoài -1 và [0, 15]: std::invalid_argument.
   static TriStateIndex build(const Polygon& poly, int res, double delta_deg = -1.0);
   static TriStateIndex build(const Polygon& poly, int res, const TriStateOptions& opt);
 
@@ -172,6 +181,10 @@ class TriStateIndex {
   void set_coarse(bool on) { coarse_on_ = on && !coarse_.empty(); }
   bool coarse_enabled() const { return coarse_on_; }
   const CoarseRaster& coarse() const { return coarse_; }
+  // Công tắc bộ lọc hộp bao (§27, 2A), đổi tại chỗ để đo A/B. Đường có thống kê (QueryPath / EncodeStats) không bao giờ qua bộ lọc.
+  void set_bbox_filter(bool on) { bbox_on_ = on; }
+  bool bbox_filter_enabled() const { return bbox_on_; }
+  const BBox& poly_box() const { return poly_box_; }
   // Công tắc hướng 2 (§12.4) của bố cục Fast, đổi tại chỗ: không dựng lại, bố cục bộ nhớ giữ nguyên (đo A/B chỉ khác đường mã).
   void set_head_path(HeadPath h) {
     fast_.set_head_path(h);
@@ -210,6 +223,8 @@ class TriStateIndex {
   CellHash fallback_{16};
   CoarseRaster coarse_;
   bool coarse_on_ = false;
+  BBox poly_box_{};      // hộp bao các đỉnh (§27)
+  bool bbox_on_ = false;
   BoundaryStore store_;
   FastBoundaryStore fast_;
   SuccinctBoundaryStore succ_;

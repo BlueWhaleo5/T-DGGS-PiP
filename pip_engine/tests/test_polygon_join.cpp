@@ -198,6 +198,40 @@ TEST(PolygonJoin, ContainsMethodsAndInvalidPoints) {
   EXPECT_THROW(j.contains(j.size(), p.lon.data(), p.lat.data(), n, tri.data()), std::out_of_range);
 }
 
+// §27 (2C): lưới lọc chỉ phủ hộp bao hợp của các đa giác. Với vùng hẹp (cỡ NYC) và grid_deg = 0.02° lưới phải nhỏ (trước đây phủ 360° × 180°:
+// 648 MB), và join vẫn đúng với điểm ngoài hộp hợp, đúng trên cạnh hộp hợp, NaN / ngoài miền.
+TEST(PolygonJoin, UnionBBoxGridKeepsMemorySmallForFineGrid) {
+  std::vector<Polygon> polys;
+  polys.push_back(make_star_polygon(400, 41, -73.95, 40.70, 0.12, 0.3, 1));
+  polys.push_back(make_star_polygon(300, 42, -73.80, 40.75, 0.10, 0.3, 0));
+  polys.push_back(Polygon{{{{-74.25, 40.50}, {-74.05, 40.50}, {-74.05, 40.62}, {-74.25, 40.62}}}});
+  PolygonJoin::Options o;
+  o.grid_deg = 0.02;
+  const PolygonJoin j(polys, 9, o);
+  std::size_t idx_bytes = 0;
+  for (std::size_t k = 0; k < j.size(); ++k) idx_bytes += j.index(k).memory_report().total();
+  const std::size_t grid_bytes = j.memory_bytes() - idx_bytes;
+  EXPECT_LT(grid_bytes, std::size_t{64} << 10) << "lưới lọc phải chỉ phủ hộp bao hợp";
+  const BBox u = j.union_bbox();
+  EXPECT_EQ(u.xmin, -74.25);
+  EXPECT_EQ(u.ymin, 40.50);
+  Pts p;
+  auto add = [&](const std::vector<Point>& v) {
+    for (const Point& q : v) {
+      p.lon.push_back(q.x);
+      p.lat.push_back(q.y);
+    }
+  };
+  add(make_uniform_points({-74.4, 40.4, -73.6, 41.0}, static_cast<std::size_t>(scaled(60000)), 51));
+  for (std::size_t i = 0; i < polys.size(); ++i) add(make_boundary_points(polys[i], static_cast<std::size_t>(scaled(5000)), 60 + i));
+  add({{u.xmin, u.ymin}, {u.xmax, u.ymax}, {u.xmin, 40.55}, {-74.05, 40.62}, {-74.25, 40.62}, {10.0, 10.0}, {-180.0, -90.0}, {180.0, 90.0}});
+  const double nan = std::numeric_limits<double>::quiet_NaN();
+  add({{nan, 40.6}, {-74.1, nan}, {-200.0, 40.6}});
+  PolygonJoin::Pairs out;
+  j.join(p.lon.data(), p.lat.data(), p.lon.size(), out);
+  EXPECT_EQ(sorted_pairs(out), ground_truth(polys, p));
+}
+
 TEST(PolygonJoin, EmptyInputAndInvalidPolygons) {
   const PolygonJoin j(sample_polygons(), 7);
   PolygonJoin::Pairs out;

@@ -15,9 +15,11 @@
 | `benchmark/results.csv` | Dữ liệu thô Bảng 1–3 |
 | `benchmark/results_juhasz.csv` | Dữ liệu thô Bảng 4 (thước đo Juhász) |
 | `benchmark/juhasz_map_*.csv` | Điểm / ô biên London cho Hình 7 |
+| `benchmark/adaptive.csv`, `adaptive_log.txt` | §27: on-the-fly với res cố định / res tự chọn / `contains_oneshot` so với GEOS (14 cấu hình, 1 và 12 luồng), và Level 2 / đường gộp với bộ lọc hộp bao ở CẢ Tri-State lẫn Juhász tối ưu (`juhasz_bench adaptive`, chạy lại 16:07 UTC sau khi sửa quy tắc luồng cho việc nhỏ) |
 | `benchmark/figures/` | 8 biểu đồ; `tables/` là số liệu của từng biểu đồ |
 | `benchmark/*_env.txt`, `bench_log.txt` | Môi trường máy và nhật ký lượt đo |
-| `exactness/` | Kiểm phản chứng tính chính xác (spec §25, `build/exactness_probe`): 1.03 tỉ điểm sát cạnh ô H3 ở res 0–15 và 722 triệu điểm trên chỉ mục 7 quốc gia; `encoder_box.csv`, `box_vs_radius.csv`, `index.csv`, `env.txt`, `log.txt`. Kết quả hiện tại: 0 phản ví dụ |
+| `exactness/` | Kiểm phản chứng tính chính xác (spec §25, `build/exactness_probe`): 1.03 tỉ điểm sát cạnh ô H3 ở res 0–15 và 722 triệu điểm trên chỉ mục 7 quốc gia; `encoder_box.csv`, `box_vs_radius.csv`, `index.csv`, `env.txt`, `log.txt`; §27: `index_res.csv` = chỉ mục 10 đa giác ở res 0–4 (res mà chế độ tự chọn hay dùng), 1.03 tỉ điểm. Kết quả hiện tại: 0 phản ví dụ |
+| `nyc/` | Join nhiều đa giác trên taxi NYC × boroughs / neighborhoods / census so với S2ShapeIndex (spec §26, chạy lại sau §27: `tools/nyc_bench`, cần `-DPIP_WITH_S2=ON`) |
 | `history.zip` | Toàn bộ dữ liệu của các pha phát triển (Pha 2–6, A/B tối ưu §12–§14, AVX-512 AWS, các lượt đo cũ trong `archive/`; tool và script của các thí nghiệm đã xong trong `tools_archive/`, `scripts_archive/`, §24), giữ nguyên đường dẫn tương đối mà `docs/spec.md` nhắc tới. Không cần để hiểu kết quả; giải nén tại thư mục này khi muốn kiểm chứng một mục cũ |
 
 Quy ước chung: số tuyệt đối chỉ so được **trong cùng một tệp, cùng một phiên đo**. Mỗi hàng có `canary_ghz` (xung nhịp lõi ước lượng).

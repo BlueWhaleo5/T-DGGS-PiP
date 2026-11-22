@@ -1,0 +1,81 @@
+juhasz_bench adaptive: 14 cấu hình, T = 1 và 12, ghi /mnt/d/Code/T-DGGS-PiP/pip_engine/docs/results/benchmark/adaptive.csv
+
+=== urban LON_URBAN res 9, 1000000 điểm (805648 trong hộp bao) ===
+  T=1  geos   154.58 ms | fixed r9     41.58 ms (×3.72) | auto r8     42.76 ms (×3.62) | oneshot index r8     43.83 ms (×3.53)  sai: 0/0/0/0
+  T=12 geos    32.13 ms | fixed r9     11.88 ms (×2.71) | auto r7     11.18 ms (×2.87) | oneshot index r7     13.51 ms (×2.38)  sai: 0/0/0/0
+
+=== urban LON_URBAN res 10, 1000000 điểm (805648 trong hộp bao) ===
+  T=1  geos   157.02 ms | fixed r10    69.35 ms (×2.26) | auto r8     42.58 ms (×3.69) | oneshot index r8     44.23 ms (×3.55)  sai: 0/0/0/0
+  T=12 geos    31.54 ms | fixed r10    21.08 ms (×1.50) | auto r7     11.86 ms (×2.66) | oneshot index r7     14.14 ms (×2.23)  sai: 0/0/0/0
+
+=== global BRA res 5, 100000 điểm (4058 trong hộp bao) ===
+  T=1  geos    26.71 ms | fixed r5     25.86 ms (×1.03) | auto r2     11.38 ms (×2.35) | oneshot pip   r2      1.45 ms (×18.42)  sai: 0/0/0/0
+  T=12 geos    26.09 ms | fixed r5      8.37 ms (×3.12) | auto r2      7.96 ms (×3.28) | oneshot pip   r2      1.46 ms (×17.86)  sai: 0/0/0/0
+
+=== global BRA res 5, 1000000 điểm (40580 trong hộp bao) ===
+  T=1  geos    42.51 ms | fixed r5     28.47 ms (×1.49) | auto r2     16.06 ms (×2.65) | oneshot pip   r2      7.34 ms (×5.79)  sai: 0/0/0/0
+  T=12 geos    29.22 ms | fixed r5      8.50 ms (×3.44) | auto r2      9.68 ms (×3.02) | oneshot pip   r2      4.50 ms (×6.49)  sai: 0/0/0/0
+
+=== global BRA res 5, 5000000 điểm (202904 trong hộp bao) ===
+  T=1  geos   108.51 ms | fixed r5     41.60 ms (×2.61) | auto r3     36.73 ms (×2.95) | oneshot index r3     28.98 ms (×3.74)  sai: 0/0/0/0
+  T=12 geos    42.84 ms | fixed r5     12.96 ms (×3.31) | auto r3     16.19 ms (×2.65) | oneshot index r3     16.59 ms (×2.58)  sai: 0/0/0/0
+
+=== global BRA res 6, 100000 điểm (4058 trong hộp bao) ===
+  T=1  geos    26.49 ms | fixed r6     52.60 ms (×0.50) | auto r2     11.21 ms (×2.36) | oneshot pip   r2      1.37 ms (×19.39)  sai: 0/0/0/0
+  T=12 geos    25.70 ms | fixed r6     15.50 ms (×1.66) | auto r2      7.47 ms (×3.44) | oneshot pip   r2      1.44 ms (×17.85)  sai: 0/0/0/0
+
+=== global BRA res 6, 1000000 điểm (40580 trong hộp bao) ===
+  T=1  geos    41.91 ms | fixed r6     54.36 ms (×0.77) | auto r2     15.74 ms (×2.66) | oneshot pip   r2      7.17 ms (×5.85)  sai: 0/0/0/0
+  T=12 geos    28.76 ms | fixed r6     17.43 ms (×1.65) | auto r2      9.90 ms (×2.91) | oneshot pip   r2      4.53 ms (×6.35)  sai: 0/0/0/0
+
+=== global BRA res 6, 5000000 điểm (202904 trong hộp bao) ===
+  T=1  geos   106.55 ms | fixed r6     66.24 ms (×1.61) | auto r3     35.76 ms (×2.98) | oneshot index r3     28.61 ms (×3.72)  sai: 0/0/0/0
+  T=12 geos    42.96 ms | fixed r6     20.70 ms (×2.07) | auto r3     15.23 ms (×2.82) | oneshot index r3     16.49 ms (×2.60)  sai: 0/0/0/0
+
+=== global ZAF res 6, 100000 điểm (1058 trong hộp bao) ===
+  T=1  geos     3.31 ms | fixed r6     11.72 ms (×0.28) | auto r2      2.32 ms (×1.43) | oneshot pip   r2      0.32 ms (×10.19)  sai: 0/0/0/0
+  T=12 geos     2.67 ms | fixed r6      4.57 ms (×0.58) | auto r2      2.96 ms (×0.90) | oneshot pip   r2      0.34 ms (×7.84)  sai: 0/0/0/0
+
+=== global ZAF res 6, 1000000 điểm (10583 trong hộp bao) ===
+  T=1  geos    15.71 ms | fixed r6     13.85 ms (×1.13) | auto r2      5.45 ms (×2.88) | oneshot pip   r2      2.16 ms (×7.28)  sai: 0/0/0/0
+  T=12 geos     6.64 ms | fixed r6      6.81 ms (×0.98) | auto r2      5.60 ms (×1.19) | oneshot pip   r2      2.46 ms (×2.70)  sai: 0/0/0/0
+
+=== global ZAF res 6, 5000000 điểm (52917 trong hộp bao) ===
+  T=1  geos    69.97 ms | fixed r6     22.78 ms (×3.07) | auto r3     19.07 ms (×3.67) | oneshot index r3     11.24 ms (×6.22)  sai: 0/0/0/0
+  T=12 geos    17.59 ms | fixed r6      8.89 ms (×1.98) | auto r3      9.75 ms (×1.80) | oneshot index r3      8.25 ms (×2.13)  sai: 0/0/0/0
+
+=== global ZAF res 7, 100000 điểm (1058 trong hộp bao) ===
+  T=1  geos     3.34 ms | fixed r7     29.89 ms (×0.11) | auto r2      2.34 ms (×1.43) | oneshot pip   r2      0.33 ms (×10.12)  sai: 0/0/0/0
+  T=12 geos     2.75 ms | fixed r7     10.89 ms (×0.25) | auto r2      3.09 ms (×0.89) | oneshot pip   r2      0.33 ms (×8.30)  sai: 0/0/0/0
+
+=== global ZAF res 7, 1000000 điểm (10583 trong hộp bao) ===
+  T=1  geos    15.83 ms | fixed r7     32.08 ms (×0.49) | auto r2      5.50 ms (×2.88) | oneshot pip   r2      2.14 ms (×7.39)  sai: 0/0/0/0
+  T=12 geos     5.12 ms | fixed r7     12.11 ms (×0.42) | auto r2      4.72 ms (×1.08) | oneshot pip   r2      2.12 ms (×2.42)  sai: 0/0/0/0
+
+=== global ZAF res 7, 5000000 điểm (52917 trong hộp bao) ===
+  T=1  geos    70.42 ms | fixed r7     41.05 ms (×1.72) | auto r3     19.40 ms (×3.63) | oneshot index r3     11.63 ms (×6.06)  sai: 0/0/0/0
+  T=12 geos    17.92 ms | fixed r7     15.18 ms (×1.18) | auto r3      9.84 ms (×1.82) | oneshot index r3      8.27 ms (×2.17)  sai: 0/0/0/0
+
+thắng GEOS (on-the-fly, 14 cấu hình): fixed 9 (T=1) / 10 (T=12); auto_res 14 / 12; oneshot 14 / 14
+
+--- Level 2 / đường gộp: bộ lọc hộp bao ở cả hai phía ---
+  (bộ lọc hộp bao bớt 4 điểm extra ngoài hộp bao của Juhász)
+  (bộ lọc hộp bao bớt 4 điểm extra ngoài hộp bao của Juhász)
+  urban LON_URBAN r9 T=1  join: tri 14.66/14.61 ms (lọc/không)  juh_t 12.44/10.35 ms → tri÷juh_t ×0.85 (cùng lọc) ×0.71 (chỉ tri lọc) | fused: tri 21.13/21.02  juh_t 28.56/30.17 → ×1.35 (cùng lọc)
+  (bộ lọc hộp bao bớt 4 điểm extra ngoài hộp bao của Juhász)
+  (bộ lọc hộp bao bớt 4 điểm extra ngoài hộp bao của Juhász)
+  urban LON_URBAN r9 T=12 join: tri 2.80/2.90 ms (lọc/không)  juh_t 2.45/2.02 ms → tri÷juh_t ×0.88 (cùng lọc) ×0.72 (chỉ tri lọc) | fused: tri 4.60/4.36  juh_t 5.30/5.88 → ×1.15 (cùng lọc)
+  global BRA r5 T=1  join: tri 13.18/37.00 ms (lọc/không)  juh_t 9.05/51.25 ms → tri÷juh_t ×0.69 (cùng lọc) ×3.89 (chỉ tri lọc) | fused: tri 15.45/61.53  juh_t 12.84/155.69 → ×0.83 (cùng lọc)
+  global BRA r5 T=12 join: tri 4.55/8.05 ms (lọc/không)  juh_t 4.35/8.09 ms → tri÷juh_t ×0.96 (cùng lọc) ×1.78 (chỉ tri lọc) | fused: tri 4.51/12.58  juh_t 4.63/27.98 → ×1.03 (cùng lọc)
+  (bộ lọc hộp bao bớt 1 điểm extra ngoài hộp bao của Juhász)
+  (bộ lọc hộp bao bớt 1 điểm extra ngoài hộp bao của Juhász)
+  global BRA r6 T=1  join: tri 12.91/37.48 ms (lọc/không)  juh_t 9.35/47.39 ms → tri÷juh_t ×0.72 (cùng lọc) ×3.67 (chỉ tri lọc) | fused: tri 14.12/48.02  juh_t 13.37/154.49 → ×0.95 (cùng lọc)
+  (bộ lọc hộp bao bớt 1 điểm extra ngoài hộp bao của Juhász)
+  (bộ lọc hộp bao bớt 1 điểm extra ngoài hộp bao của Juhász)
+  global BRA r6 T=12 join: tri 4.49/7.93 ms (lọc/không)  juh_t 4.56/7.45 ms → tri÷juh_t ×1.02 (cùng lọc) ×1.66 (chỉ tri lọc) | fused: tri 4.18/10.55  juh_t 4.65/27.97 → ×1.11 (cùng lọc)
+  global ZAF r6 T=1  join: tri 11.00/35.57 ms (lọc/không)  juh_t 6.40/52.15 ms → tri÷juh_t ×0.58 (cùng lọc) ×4.74 (chỉ tri lọc) | fused: tri 11.05/46.61  juh_t 7.14/159.60 → ×0.65 (cùng lọc)
+  global ZAF r6 T=12 join: tri 4.55/8.80 ms (lọc/không)  juh_t 4.41/9.11 ms → tri÷juh_t ×0.97 (cùng lọc) ×2.00 (chỉ tri lọc) | fused: tri 4.29/11.41  juh_t 4.33/31.74 → ×1.01 (cùng lọc)
+  global ZAF r7 T=1  join: tri 11.35/40.21 ms (lọc/không)  juh_t 7.05/48.55 ms → tri÷juh_t ×0.62 (cùng lọc) ×4.28 (chỉ tri lọc) | fused: tri 11.14/41.74  juh_t 7.96/158.52 → ×0.71 (cùng lọc)
+  global ZAF r7 T=12 join: tri 4.11/7.97 ms (lọc/không)  juh_t 4.03/7.93 ms → tri÷juh_t ×0.98 (cùng lọc) ×1.93 (chỉ tri lọc) | fused: tri 3.92/9.01  juh_t 3.94/27.99 → ×1.00 (cùng lọc)
+
+Xong: /mnt/d/Code/T-DGGS-PiP/pip_engine/docs/results/benchmark/adaptive.csv

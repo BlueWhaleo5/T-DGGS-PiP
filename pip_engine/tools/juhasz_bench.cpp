@@ -2,6 +2,7 @@
 //
 //   juhasz_bench [--profile quick|full] [--out results_juhasz.csv] [--dir OUT_DIR] [--data ~/pip_data] [--env juhasz_env.txt]
 //   juhasz_bench probe POLY res... [--data DIR]      (chỉ đo bước phủ ô của ba phương pháp, để chọn res)
+//   juhasz_bench adaptive [--profile quick|full] [--out adaptive.csv | --dir OUT_DIR]   (§27: res thích nghi + Level 2 công bằng; xem adaptive())
 //
 // Bài đo pipeline DGGS theo ba pha và báo: total latency, encode rate, vector matched, DGGS matched (missed / extra), join speedup;
 // ba kịch bản: on-the-fly (mã hóa điểm + phủ ô đa giác + join), pre-indexed Level 1 (điểm mã hóa sẵn: phủ ô + join), Level 2 (cả hai
@@ -23,6 +24,7 @@
 #include <malloc.h>
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -38,6 +40,7 @@
 #include "data_generator.hpp"
 #include "pip/core/accelerated_pip.hpp"
 #include "pip/core/parallel.hpp"
+#include "pip/dggs/resolution_advisor.hpp"
 #include "pip/dggs/tri_state_grid.hpp"
 #include "pip/engine/juhasz_baseline.hpp"
 #ifdef PIP_HAVE_GEOS
@@ -498,12 +501,225 @@ int probe(const std::string& data, const std::string& name, const std::vector<in
   return 0;
 }
 
+// ------------------------------------------------------------------------- §27: chọn res thích nghi (2D) và Level 2 công bằng
+// Bộ lọc hộp bao dùng cho BASELINE (§27): khúc 256 điểm, chỉ chạy f trên điểm trong hộp bao, điểm ngoài cho 0 — cùng phép loại rẻ mà
+// Tri-State có sẵn (TriStateOptions::bbox_filter), để tỉ số Level 2 / đường gộp không dựa vào việc chỉ một bên có bộ lọc.
+template <class F>
+void bbox_prefiltered(const BBox& bb, const double* x, const double* y, const CellId* cells, std::size_t n, std::uint8_t* out, F&& f) {
+  constexpr std::size_t kC = 256;
+  double gx[kC], gy[kC];
+  CellId gc[kC];
+  std::uint32_t gi[kC];
+  std::uint8_t go[kC];
+  for (std::size_t b = 0; b < n; b += kC) {
+    const std::size_t m = std::min(kC, n - b);
+    std::size_t k = 0;
+    for (std::size_t i = 0; i < m; ++i) {
+      gi[k] = static_cast<std::uint32_t>(i);
+      k += static_cast<std::size_t>(bb.contains({x[b + i], y[b + i]}));
+    }
+    std::memset(out + b, 0, m);
+    if (k == 0) continue;
+    for (std::size_t j = 0; j < k; ++j) {
+      gx[j] = x[b + gi[j]];
+      gy[j] = y[b + gi[j]];
+      if (cells != nullptr) gc[j] = cells[b + gi[j]];
+    }
+    f(gx, gy, cells != nullptr ? gc : nullptr, k, go);
+    for (std::size_t j = 0; j < k; ++j) out[b + gi[j]] = go[j];
+  }
+}
+
+// juhasz_bench adaptive: hai phần, ghi chung một CSV (cột kind).
+//   onthefly — 14 cấu hình on-the-fly của Bảng 4 (urban LON_URBAN r9/r10 1M; global BRA r5/r6, ZAF r6/r7 × 0.1M/1M/5M Fibonacci), T = 1 và
+//     mọi luồng: geos (dựng + PreparedIntersects), tri_fixed (dựng ở res của Bảng 4 + truy vấn lô), tri_auto_res (đếm điểm trong hộp bao →
+//     r* của mô hình → dựng + truy vấn lô), tri_oneshot (contains_oneshot: đường «pip» hoặc «index» ghi ở cột path).
+//   l2 — Level 2 (cell id có sẵn, chỉ mục dựng sẵn) và đường gộp, một luồng và mọi luồng: Tri-State có / không bộ lọc hộp bao, Juhász bảng
+//     tối ưu có / không bộ lọc hộp bao (bbox_prefiltered) — tỉ số công bằng của §27.
+int adaptive(const std::string& data, const std::string& out_path, bool quick) {
+  const unsigned hw = std::max(1U, std::thread::hardware_concurrency());
+  std::ofstream csv(out_path);
+  if (!csv) throw std::runtime_error("không ghi được " + out_path);
+  csv << "kind,scenario,polygon,res,n_points,threads,method,res_used,path,in_bbox,seconds,missed,extra,canary_ghz\n";
+  auto write = [&](const char* kind, const char* scen, const char* poly, int res, std::size_t n, unsigned T, const std::string& method, int res_used,
+                   const char* path, std::size_t in_bbox, double s, const Acc& a, double can) {
+    csv << kind << ',' << scen << ',' << poly << ',' << res << ',' << n << ',' << T << ',' << method << ',' << res_used << ',' << path << ','
+        << in_bbox << ',' << s << ',' << a.missed << ',' << a.extra << ',' << can << '\n';
+    csv.flush();
+  };
+  struct Cfg {
+    const char* scenario;
+    const char* poly;
+    int res;
+    std::size_t n;
+  };
+  std::vector<Cfg> cfgs;
+  if (quick) {
+    cfgs = {{"urban", "LON_URBAN", 9, 200'000}, {"global", "ZAF", 6, 100'000}};
+  } else {
+    cfgs = {{"urban", "LON_URBAN", 9, 1'000'000}, {"urban", "LON_URBAN", 10, 1'000'000}};
+    for (const char* p : {"BRA", "ZAF"})
+      for (int r : std::string(p) == "BRA" ? std::vector<int>{5, 6} : std::vector<int>{6, 7})
+        for (std::size_t n : {std::size_t{100'000}, std::size_t{1'000'000}, std::size_t{5'000'000}}) cfgs.push_back({"global", p, r, n});
+  }
+  std::printf("juhasz_bench adaptive: %zu cấu hình, T = 1 và %u, ghi %s\n", cfgs.size(), hw, out_path.c_str());
+  std::size_t wins[3][2] = {};  // [fixed, auto, oneshot][T == 1 ? 0 : 1]: số cấu hình thắng GEOS
+  std::string cur_poly;
+  Polygon poly;
+  std::unique_ptr<AcceleratedPip> exact;
+  std::vector<std::unique_ptr<GeosBaseline>> geos;
+  for (const Cfg& c : cfgs) {
+    if (cur_poly != c.poly) {
+      cur_poly = c.poly;
+      poly = load(data, c.poly);
+      exact = std::make_unique<AcceleratedPip>(poly);
+      geos.clear();
+      for (unsigned k = 0; k < hw; ++k) {
+        geos.push_back(std::make_unique<GeosBaseline>(poly));
+        (void)geos.back()->contains({poly.rings[0][0].x, poly.rings[0][0].y});
+      }
+    }
+    const Points p = std::string(c.scenario) == "urban" ? urban(poly, *exact, c.n, 201) : fibonacci(c.n);
+    const auto truth = truth_of(*exact, p, hw);
+    const std::size_t n = p.size();
+    const double* x = p.lon.data();
+    const double* y = p.lat.data();
+    const BBox bb = poly.bbox();
+    std::size_t nb = 0;
+    for (std::size_t i = 0; i < n; ++i) nb += bb.contains({x[i], y[i]});
+    std::printf("\n=== %s %s res %d, %zu điểm (%zu trong hộp bao) ===\n", c.scenario, c.poly, c.res, n, nb);
+    std::fflush(stdout);
+    for (unsigned T : {1U, hw}) {
+      const double can0 = canary_ghz();
+      std::vector<std::uint8_t> o_geos(n), o_fix(n), o_auto(n), o_one(n);
+      int r_auto = -1;
+      OneshotStats one{};
+      const std::vector<double> t = measure_rr({
+          [&] { const GeosBaseline g(poly); (void)g.contains({poly.rings[0][0].x, poly.rings[0][0].y}); },
+          [&] {
+            parallel_chunks(n, kParallelChunk, T, [&](unsigned w, std::size_t a, std::size_t e) { geos[w]->contains_batch(x + a, y + a, e - a, o_geos.data() + a); });
+          },
+          [&] {
+            const TriStateIndex ix = TriStateIndex::build(poly, c.res, tri_options(T));
+            ix.contains_batch_mt(x, y, n, o_fix.data(), T);
+          },
+          [&] {  // cùng quy tắc luồng với contains_oneshot: đếm song song từ 2^17 điểm, dựng nhỏ một luồng
+            std::atomic<std::size_t> cnt{0};
+            parallel_chunks(n, kParallelChunk, n >= (std::size_t{1} << 17) ? T : 1U, [&](unsigned, std::size_t a, std::size_t e) {
+              std::size_t k = 0;
+              for (std::size_t i = a; i < e; ++i) k += bb.contains({x[i], y[i]});
+              cnt += k;
+            });
+            AdvisorOptions ao;
+            ao.expected_points = static_cast<double>(cnt.load());
+            ao.build_threads = T;
+            ao.query_threads = T;
+            const PolygonShape shape = measure_shape(poly);
+            r_auto = advise_resolution(shape, ao).res;
+            const TriStateIndex ix = TriStateIndex::build(poly, r_auto, tri_options(suggest_build_threads(shape, r_auto, T)));
+            ix.contains_batch_mt(x, y, n, o_auto.data(), T);
+          },
+          [&] { contains_oneshot(poly, x, y, n, o_one.data(), T, &one); },
+      });
+      const double can = 0.5 * (can0 + canary_ghz());
+      const double t_geos = t[0] + t[1];
+      const Acc a_geos = accuracy(o_geos, truth), a_fix = accuracy(o_fix, truth), a_auto = accuracy(o_auto, truth), a_one = accuracy(o_one, truth);
+      write("onthefly", c.scenario, c.poly, c.res, n, T, "geos", -1, "", nb, t_geos, a_geos, can);
+      write("onthefly", c.scenario, c.poly, c.res, n, T, "tri_fixed", c.res, "index", nb, t[2], a_fix, can);
+      write("onthefly", c.scenario, c.poly, c.res, n, T, "tri_auto_res", r_auto, "index", nb, t[3], a_auto, can);
+      write("onthefly", c.scenario, c.poly, c.res, n, T, "tri_oneshot", one.res, one.used_index ? "index" : "pip", nb, t[4], a_one, can);
+      const unsigned ti = T == 1 ? 0 : 1;
+      wins[0][ti] += t[2] < t_geos;
+      wins[1][ti] += t[3] < t_geos;
+      wins[2][ti] += t[4] < t_geos;
+      std::printf("  T=%-2u geos %8.2f ms | fixed r%-2d %8.2f ms (×%.2f) | auto r%-2d %8.2f ms (×%.2f) | oneshot %-5s r%-2d %8.2f ms (×%.2f)  "
+                  "sai: %zu/%zu/%zu/%zu\n",
+                  T, t_geos * 1e3, c.res, t[2] * 1e3, t_geos / t[2], r_auto, t[3] * 1e3, t_geos / t[3], one.used_index ? "index" : "pip", one.res,
+                  t[4] * 1e3, t_geos / t[4], a_geos.missed + a_geos.extra, a_fix.missed + a_fix.extra, a_auto.missed + a_auto.extra,
+                  a_one.missed + a_one.extra);
+      std::fflush(stdout);
+    }
+  }
+  std::printf("\nthắng GEOS (on-the-fly, %zu cấu hình): fixed %zu (T=1) / %zu (T=%u); auto_res %zu / %zu; oneshot %zu / %zu\n", cfgs.size(), wins[0][0],
+              wins[0][1], hw, wins[1][0], wins[1][1], wins[2][0], wins[2][1]);
+
+  // ---- l2: Level 2 và đường gộp, có / không bộ lọc hộp bao ở CẢ HAI phía (chỉ cấu hình 5M điểm toàn cầu và urban)
+  std::printf("\n--- Level 2 / đường gộp: bộ lọc hộp bao ở cả hai phía ---\n");
+  for (const Cfg& c : cfgs) {
+    if (std::string(c.scenario) == "global" && c.n != (quick ? 100'000 : 5'000'000)) continue;
+    if (std::string(c.scenario) == "urban" && c.res != 9) continue;
+    poly = load(data, c.poly);
+    cur_poly.clear();
+    exact = std::make_unique<AcceleratedPip>(poly);
+    const Points p = std::string(c.scenario) == "urban" ? urban(poly, *exact, c.n, 201) : fibonacci(c.n);
+    const auto truth = truth_of(*exact, p, hw);
+    const std::size_t n = p.size();
+    const double* x = p.lon.data();
+    const double* y = p.lat.data();
+    const BBox bb = poly.bbox();
+    TriStateIndex tri = TriStateIndex::build(poly, c.res, tri_options());
+    const JuhaszBaseline jt(c.res, JuhaszBaseline::h3_cover(poly, c.res), JuhaszTable::Tuned);
+    std::vector<CellId> cells(n);
+    tri.encoder().encode(x, y, n, cells.data());
+    for (unsigned T : {1U, hw}) {
+      const double can0 = canary_ghz();
+      std::vector<std::vector<std::uint8_t>> o(8, std::vector<std::uint8_t>(n));
+      auto par = [&, T](auto&& f) { parallel_chunks(n, kParallelChunk, T, f); };
+      const std::vector<double> t = measure_rr({
+          [&] { tri.set_bbox_filter(true); par([&](unsigned, std::size_t a, std::size_t e) { tri.contains_batch_cells(x + a, y + a, cells.data() + a, e - a, o[0].data() + a); }); },
+          [&] { tri.set_bbox_filter(false); par([&](unsigned, std::size_t a, std::size_t e) { tri.contains_batch_cells(x + a, y + a, cells.data() + a, e - a, o[1].data() + a); }); },
+          [&] { par([&](unsigned, std::size_t a, std::size_t e) { jt.contains_batch_cells(cells.data() + a, e - a, o[2].data() + a); }); },
+          [&] {
+            par([&](unsigned, std::size_t a, std::size_t e) {
+              bbox_prefiltered(bb, x + a, y + a, cells.data() + a, e - a, o[3].data() + a,
+                               [&](const double*, const double*, const CellId* gc, std::size_t k, std::uint8_t* go) { jt.contains_batch_cells(gc, k, go); });
+            });
+          },
+          [&] { tri.set_bbox_filter(true); par([&](unsigned, std::size_t a, std::size_t e) { tri.contains_batch(x + a, y + a, e - a, o[4].data() + a); }); },
+          [&] { tri.set_bbox_filter(false); par([&](unsigned, std::size_t a, std::size_t e) { tri.contains_batch(x + a, y + a, e - a, o[5].data() + a); }); },
+          [&] { par([&](unsigned, std::size_t a, std::size_t e) { jt.contains_batch(x + a, y + a, e - a, o[6].data() + a); }); },
+          [&] {
+            par([&](unsigned, std::size_t a, std::size_t e) {
+              bbox_prefiltered(bb, x + a, y + a, nullptr, e - a, o[7].data() + a,
+                               [&](const double* gx, const double* gy, const CellId*, std::size_t k, std::uint8_t* go) { jt.contains_batch(gx, gy, k, go); });
+            });
+          },
+      });
+      tri.set_bbox_filter(true);
+      const double can = 0.5 * (can0 + canary_ghz());
+      const char* names[8] = {"tri_join_bbox", "tri_join_nobbox", "juhasz_tuned_join", "juhasz_tuned_join_bbox",
+                              "tri_fused_bbox", "tri_fused_nobbox", "juhasz_tuned_fused", "juhasz_tuned_fused_bbox"};
+      for (int k = 0; k < 8; ++k) write("l2", c.scenario, c.poly, c.res, n, T, names[k], c.res, "", 0, t[k], accuracy(o[k], truth), can);
+      // Juhász (tâm ô) có thể cho «trong» với điểm ngoài hộp bao (ô có tâm trong đa giác chìa ra ngoài hộp): bộ lọc chỉ được BỚT các điểm
+      // extra đó, không được đổi điểm nào trong hộp bao.
+      for (int k : {2, 6}) {
+        std::size_t changed_inside = 0, removed_extra = 0;
+        for (std::size_t i = 0; i < n; ++i) {
+          if (o[k][i] == o[k + 1][i]) continue;
+          if (bb.contains({x[i], y[i]})) ++changed_inside;
+          else removed_extra += truth[i] == 0;
+        }
+        if (changed_inside != 0) std::printf("  !! bộ lọc hộp bao đổi %zu kết quả Juhász trong hộp bao\n", changed_inside);
+        else if (removed_extra != 0) std::printf("  (bộ lọc hộp bao bớt %zu điểm extra ngoài hộp bao của Juhász)\n", removed_extra);
+      }
+      std::printf("  %s %s r%d T=%-2u join: tri %.2f/%.2f ms (lọc/không)  juh_t %.2f/%.2f ms → tri÷juh_t ×%.2f (cùng lọc) ×%.2f (chỉ tri lọc) | "
+                  "fused: tri %.2f/%.2f  juh_t %.2f/%.2f → ×%.2f (cùng lọc)\n",
+                  c.scenario, c.poly, c.res, T, t[0] * 1e3, t[1] * 1e3, t[3] * 1e3, t[2] * 1e3, t[3] / t[0], t[2] / t[0], t[4] * 1e3, t[5] * 1e3,
+                  t[7] * 1e3, t[6] * 1e3, t[7] / t[4]);
+      std::fflush(stdout);
+    }
+  }
+  std::printf("\nXong: %s\n", out_path.c_str());
+  return 0;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
   std::string profile = "full", out = "results_juhasz.csv", dir = ".", env;
   std::string data = std::string(std::getenv("HOME") ? std::getenv("HOME") : ".") + "/pip_data";
   std::vector<std::string> pos;
+  bool out_set = false;
   for (int i = 1; i < argc; ++i) {
     const std::string a = argv[i];
     auto next = [&]() -> std::string {
@@ -511,13 +727,17 @@ int main(int argc, char** argv) {
       return argv[++i];
     };
     if (a == "--profile") profile = next();
-    else if (a == "--out") out = next();
+    else if (a == "--out") {
+      out = next();
+      out_set = true;
+    }
     else if (a == "--dir") dir = next();
     else if (a == "--data") data = next();
     else if (a == "--env") env = next();
     else if (a == "--no-coarse") g_coarse = false;
     else pos.push_back(a);
   }
+  if (!pos.empty() && pos[0] == "adaptive") return adaptive(data, out_set ? out : dir + "/adaptive.csv", profile == "quick");
   if (!pos.empty() && pos[0] == "probe") {
     if (pos.size() < 3) throw std::runtime_error("probe POLY res...");
     std::vector<int> res;

@@ -204,3 +204,29 @@ def test_join_precomputed_cells_validation(index, points):
         index.join(lon, lat, cells=pe.latlng_to_cell(lon, lat, index.res + 1))
     with pytest.raises(ValueError, match="cùng độ dài"):
         index.join(lon, lat, cells=pe.latlng_to_cell(lon, lat, index.res)[:10])
+
+
+def test_auto_resolution_and_oneshot_are_exact(shapes, points):
+    """§27 (2D): res=None chọn res bằng mô hình chi phí; contains_oneshot (cả đường pip lẫn index) trùng shapely."""
+    lon, lat = points
+    polys = pe.from_shapely(shapes)
+    idx = pe.PolygonIndex.build(polys, None, expected_points=len(lon))
+    assert 2 <= idx.res <= 12
+    assert idx.res == pe.suggest_resolution(polys, expected_points=len(lon))["res"]
+    exp = expected_pairs(shapes, lon, lat)
+    got = sorted_pairs(*idx.join(lon, lat))
+    np.testing.assert_array_equal(got[0], exp[0])
+    np.testing.assert_array_equal(got[1], exp[1])
+    small = pe.suggest_resolution(polys[:1], expected_points=100)
+    big = pe.suggest_resolution(polys[:1], expected_points=1e9)
+    assert small["res"] <= big["res"] and big["build_seconds"] > 0
+    paths = set()
+    for n in (200, len(lon)):  # ít điểm: kiểm exact trực tiếp; nhiều điểm: dựng lưới
+        for threads in (1, 4):
+            mask, info = pe.contains_oneshot(polys[0], lon[:n], lat[:n], threads=threads)
+            assert mask.dtype == np.bool_
+            np.testing.assert_array_equal(mask, shapely.contains_xy(shapes[0], lon[:n], lat[:n]))
+            paths.add(info["path"])
+    assert paths == {"pip", "index"}
+    with pytest.raises(ValueError):
+        pe.PolygonIndex.build(polys, 16)

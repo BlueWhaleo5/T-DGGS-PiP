@@ -493,6 +493,8 @@ def fig_b8(df: pd.DataFrame, st, out: Path) -> None:
                 s = q[q.method == k].sort_values("n_points")
                 ax.plot(s.n_points, s[col], color=st.color(k), lw=2.0, marker="o", ms=5.5, mfc=st.color(k), mec=st.t["surface"], zorder=3)
                 ends.append((float(s.iloc[-1][col]), float(s.iloc[-1].n_points)))
+                for _, rr in s.iterrows():
+                    rows_out.append(dict(polygon=p, res=fine[p], method=k, scenario=col, n_points=int(rr.n_points), seconds=float(rr[col])))
             ends.sort()
             offs = [0.0] * len(ends)
             for e in range(1, len(ends)):  # nhãn gần nhau (< ×1.35 trên trục log) thì đẩy lệch nhau 9 pt
@@ -502,8 +504,6 @@ def fig_b8(df: pd.DataFrame, st, out: Path) -> None:
             for (v, nx), dy in zip(ends, offs):
                 ax.annotate(sec(v), (nx, v), xytext=(6, dy), textcoords="offset points", va="center", fontsize=7.6, color=st.t["ink2"],
                             annotation_clip=False)
-                for _, rr in s.iterrows():
-                    rows_out.append(dict(polygon=p, res=fine[p], method=k, scenario=col, n_points=int(rr.n_points), seconds=float(rr[col])))
             ax.xaxis.set_major_locator(LogLocator(base=10))
             ax.xaxis.set_minor_locator(NullLocator())
             ax.xaxis.set_major_formatter(FuncFormatter(lambda v, _: f"{v / 1e6:g}M" if v >= 1e6 else f"{v / 1e3:g}k"))

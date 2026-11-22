@@ -12,6 +12,7 @@
 
 #include "pip/core/parallel.hpp"
 #include "pip/dggs/h3_encoder.hpp"
+#include "pip/dggs/resolution_advisor.hpp"
 
 namespace pip {
 namespace {
@@ -34,7 +35,7 @@ void validate(const Polygon& p, std::size_t i) {
 }  // namespace
 
 PolygonJoin::PolygonJoin(std::vector<Polygon> polygons, int res, const Options& opt) : res_(res), opt_(opt) {
-  if (res < 0 || res > 15) throw std::invalid_argument("res phải trong [0, 15]");
+  if (res < -1 || res > 15) throw std::invalid_argument("res phải là -1 (tự chọn) hoặc trong [0, 15]");
   if (!(opt_.grid_deg > 0.0)) throw std::invalid_argument("grid_deg phải > 0");
   if (opt_.chunk == 0) opt_.chunk = std::size_t{1} << 13;
   if (opt_.chunk > std::numeric_limits<std::uint32_t>::max()) opt_.chunk = std::numeric_limits<std::uint32_t>::max();
@@ -46,6 +47,17 @@ PolygonJoin::PolygonJoin(std::vector<Polygon> polygons, int res, const Options& 
     polys_.push_back(std::make_unique<Polygon>(std::move(polygons[i])));
     boxes_.push_back(polys_.back()->bbox());
   }
+  if (res_ == -1) {  // §27 (2D): một res chung cho mọi đa giác, theo mô hình chi phí
+    std::vector<PolygonShape> shapes;
+    shapes.reserve(polys_.size());
+    for (const auto& p : polys_) shapes.push_back(measure_shape(*p));
+    AdvisorOptions ao;
+    ao.expected_points = opt_.auto_expected_points;
+    ao.build_threads = opt_.build_threads;
+    ao.query_threads = opt_.query_threads;
+    ao.ram_budget_bytes = opt_.auto_ram_budget_bytes;
+    res_ = shapes.empty() ? 7 : advise_resolution(shapes, ao).res;
+  }
 
   TriStateOptions to;
   to.layout = opt_.layout;
@@ -55,6 +67,7 @@ PolygonJoin::PolygonJoin(std::vector<Polygon> polygons, int res, const Options& 
   to.store.stage1 = opt_.stage1 != Stage1Mode::Off;
   to.succinct.simd = opt_.simd;
   to.succinct.stage1 = opt_.stage1 != Stage1Mode::Off;
+  to.bbox_filter = false;  // join / contains đã lọc theo hộp bao từng đa giác trước khi gọi chỉ mục (§27)
 
   // Các đa giác độc lập: dựng song song bằng hàng đợi chỉ số nguyên tử (bộ dựng không có trạng thái toàn cục khả biến).
   idx_.resize(polys_.size());
@@ -91,11 +104,23 @@ PolygonJoin::PolygonJoin(std::vector<Polygon> polygons, int res, const Options& 
 }
 
 void PolygonJoin::build_grid() {
+  // §27 (2C): lưới chỉ phủ hộp bao hợp của mọi đa giác (trước đây phủ cả miền 360° × 180°: grid_deg = 0.02° tốn 648 MB cho riêng mảng offset dù
+  // dữ liệu chỉ rộng vài phần mười độ). Điểm ngoài hộp hợp bị loại trước khi tính ô lưới (join_chunk).
   const double g = opt_.grid_deg;
-  nx_ = static_cast<std::size_t>(std::ceil(360.0 / g));
-  ny_ = static_cast<std::size_t>(std::ceil(180.0 / g));
-  auto cx = [&](double x) { return std::min(nx_ - 1, static_cast<std::size_t>(std::max(0.0, std::floor((x + 180.0) / g)))); };
-  auto cy = [&](double y) { return std::min(ny_ - 1, static_cast<std::size_t>(std::max(0.0, std::floor((y + 90.0) / g)))); };
+  ubox_ = BBox{1e300, 1e300, -1e300, -1e300};
+  for (const BBox& b : boxes_) {
+    ubox_.xmin = std::min(ubox_.xmin, b.xmin);
+    ubox_.ymin = std::min(ubox_.ymin, b.ymin);
+    ubox_.xmax = std::max(ubox_.xmax, b.xmax);
+    ubox_.ymax = std::max(ubox_.ymax, b.ymax);
+  }
+  if (boxes_.empty()) ubox_ = BBox{0.0, 0.0, -1.0, -1.0};  // rỗng: contains() luôn false
+  const double w = std::max(0.0, ubox_.xmax - ubox_.xmin), h = std::max(0.0, ubox_.ymax - ubox_.ymin);
+  nx_ = std::max<std::size_t>(1, static_cast<std::size_t>(std::ceil(w / g)));
+  ny_ = std::max<std::size_t>(1, static_cast<std::size_t>(std::ceil(h / g)));
+  if (static_cast<double>(nx_) * static_cast<double>(ny_) > 1e9) throw std::invalid_argument("grid_deg quá nhỏ so với hộp bao hợp của các đa giác");
+  auto cx = [&](double x) { return std::min(nx_ - 1, static_cast<std::size_t>(std::max(0.0, std::floor((x - ubox_.xmin) / g)))); };
+  auto cy = [&](double y) { return std::min(ny_ - 1, static_cast<std::size_t>(std::max(0.0, std::floor((y - ubox_.ymin) / g)))); };
   std::vector<std::uint32_t> cnt(nx_ * ny_ + 1, 0);
   for (const BBox& b : boxes_)
     for (std::size_t iy = cy(b.ymin); iy <= cy(b.ymax); ++iy)
@@ -110,10 +135,11 @@ void PolygonJoin::build_grid() {
   }
 }
 
+// Yêu cầu (lon, lat) nằm trong ubox_.
 std::size_t PolygonJoin::bucket_of(double lon, double lat) const {
   const double g = opt_.grid_deg;
-  const std::size_t ix = std::min(nx_ - 1, static_cast<std::size_t>((lon + 180.0) / g));
-  const std::size_t iy = std::min(ny_ - 1, static_cast<std::size_t>((lat + 90.0) / g));
+  const std::size_t ix = std::min(nx_ - 1, static_cast<std::size_t>((lon - ubox_.xmin) / g));
+  const std::size_t iy = std::min(ny_ - 1, static_cast<std::size_t>((lat - ubox_.ymin) / g));
   return iy * nx_ + ix;
 }
 
@@ -189,6 +215,7 @@ void PolygonJoin::join_chunk(const double* lon, const double* lat, const CellId*
       ++m.points_invalid;
       continue;
     }
+    if (!ubox_.contains({x, y})) continue;
     const std::size_t k = bucket_of(x, y);
     bool any = false;
     for (std::uint32_t j = grid_start_[k]; j < grid_start_[k + 1]; ++j) {

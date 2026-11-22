@@ -2766,3 +2766,152 @@ giác ứng viên, và lượt thô (§17) không dùng được trên đường
 Kịch bản nhiều đa giác nhỏ là điểm yếu thật của engine và là kịch bản mà cộng đồng dùng để đánh giá. Hướng sửa (chưa làm): một bảng khối
 chung cho mọi đa giác — mỗi ô Cin mang chỉ số đa giác, ô biên mang danh sách (đa giác, cạnh), lưới thô trả thẳng chỉ số đa giác — để mã hóa
 theo nhu cầu của phép join (hướng B) áp dụng được cho join nhiều đa giác.
+
+## 27. Tối ưu giai đoạn 2 theo đề xuất của đồng tác giả (2A–2D): bộ lọc hộp bao, bộ dựng, lưới PolygonJoin, chọn res theo chi phí
+
+Nguồn: báo cáo `phase2_optimization_report.md` của đồng tác giả (2026-11-19, đo trên i5-12500H / WSL2 4 vCPU, mã không được chuyển lại).
+Ở đây cài lại từ mô tả trong báo cáo trên cây hiện tại (sau §25–§26), đo trên laptop của dự án, và thêm các phép kiểm công bằng / chính xác
+mà báo cáo chưa có. Mọi thay đổi giữ đáp án exact (145 test C++, 24 pytest, probe đối kháng §25 ở res 0–4).
+
+### 27.1 2A — bộ lọc hộp bao trong truy vấn lô (`TriStateOptions::bbox_filter`, mặc định bật)
+
+`batch_staged` (đường thường, không thống kê): mỗi khúc 256 điểm đếm điểm trong hộp bao các đỉnh (không rẽ nhánh; NaN cho false). Khúc
+thưa (< 75% trong hộp): ghi 0 cho cả khúc, nén điểm trong hộp vào bộ đệm trên stack rồi chạy pipeline trên phần nén — `sel` ánh xạ về chỉ số
+trong khúc như lưới thô §17, nên các tầng sau không đổi; áp dụng cả cho cell id cho sẵn (Level 2) và cho lưới thô (kết quả của
+`encode_coarse` trên phần nén được rải lại). Khúc đầy có ≥ 75% trong hộp: tắt bộ lọc 16 → 256 khúc (lùi lũy thừa), khúc thưa đưa về 16.
+Đúng vì đa giác đóng nằm trong hộp bao các đỉnh của nó (điểm ngoài hộp: cả vị từ exact cũng cho 0). `set_bbox_filter()` đổi tại chỗ để đo A/B.
+Test `TriState.BBoxFilterKeepsAnswersOnSparseAndDensePoints` (dãy thưa ↔ dày, NaN / ngoài miền / điểm đúng trên cạnh hộp, cell id cho sẵn,
+lưới thô bật / tắt, đa luồng).
+
+Lưu ý: §16 đã thử và GỠ một bộ lọc kiểu này («Stage 0») vì nằm ngoài DGGS; lần này người dùng yêu cầu cài theo báo cáo, nên các tỉ số với
+baseline phải báo kèm bản baseline cũng có cùng bộ lọc (27.5).
+
+### 27.2 2B — bộ dựng
+
+1. Mẫu cạnh của cả khúc 64 cạnh mã hóa trong MỘT lời gọi encoder (trước: một lời gọi mỗi cạnh; cạnh ngắn chỉ 2–4 mẫu nên lane SIMD bỏ trống).
+2. Bộ đệm hộp ô của pha raster: `CellHash` (băm phẳng sẵn có) → chỉ số trong `std::vector<CellInfo>`, thay `std::unordered_map`.
+3. Khử trùng cạnh của kho Succinct: bảng băm phẳng `FlatEdgeMap` (dò tuyến tính, tải ≤ 1/2), thay `std::unordered_map<Key, …>`.
+4. Mặt nạ Stage 1 chỉ tính khi bố cục đích đọc: Succinct chỉ đọc mặt nạ của ô > 2 khe (~85–90% ô biên ở res mịn có ≤ 2 khe), Fast
+   (Stage 1 ≠ Off) và Compact (stage1) đọc mọi ô; `retain_reference` luôn tính đủ (reflatten). Test
+   `TriState.SkippedStage1MasksDoNotChangeAnswers`: cùng đáp án, cùng QueryPath, cùng bộ nhớ ở cả ba bố cục.
+
+### 27.3 2C — lưới lọc của PolygonJoin theo hộp bao hợp
+
+Lưới CSR chỉ phủ hộp bao hợp của mọi đa giác (trước: cả miền 360° × 180°, ô 0.02° tốn 648 MB riêng mảng offset); điểm ngoài hộp hợp bị loại
+trước khi tính ô lưới; các `TriStateIndex` bên trong tắt bộ lọc 2A (PolygonJoin đã lọc theo hộp bao từng đa giác). Test
+`PolygonJoin.UnionBBoxGridKeepsMemorySmallForFineGrid` (vùng cỡ NYC, ô 0.02°: lưới < 64 KB; điểm ngoài / trên cạnh hộp hợp, NaN).
+
+### 27.4 2D — chọn res theo chi phí và truy vấn một lần
+
+`include/pip/dggs/resolution_advisor.hpp`: với Tri-State res không ảnh hưởng độ chính xác, chỉ ảnh hưởng tốc độ / bộ nhớ, nên chọn r cực
+tiểu hóa T_build(r) + N · t_query(r) (N = số điểm trong hộp bao). Hình học đo trong O(V): chu vi L, diện tích A (sinusoidal), hộp bao.
+Ước lượng: N_bnd = β(r) L / e(r), N_in = ι(r) A / a(r), p(r) = min(1, N_bnd a(r) / A_bbox), k = max(1, V / N_bnd);
+T_build = cV V + cB N_bnd + cI N_in + cBk N_bnd √k; t_query = t0 + tfull p(r − 2) + te p(r) √k. Hiệu chỉnh MỘT LẦN (bình phương tối thiểu
+không âm, trọng số sai số tương đối) trên 11 đa giác Natural Earth × res 0–12, một luồng, điểm đều trong hộp bao: dựng cV = 0.70 µs/đỉnh,
+cB = 3.3 µs/ô biên, cI = 25 ns/ô nội, cBk = 2.9 µs; truy vấn t0 = 11.0 ns, tfull = 27.2 ns, te = 3.6 ns; bộ nhớ 13.6 KB + 35 B/đỉnh +
+64 B/ô biên + 0.8 B/ô nội. Sai số tương đối trung vị: dựng 17% (p90 37%), truy vấn 23% (p90 62%), bộ nhớ 9%. Tăng tốc theo luồng giả định
+T^0.6 (dựng) / T^0.7 (truy vấn). r mặc định trong [2, 12].
+
+- `TriStateIndex::build(poly, -1, opt)` (`auto_expected_points`, `auto_query_threads`, `auto_ram_budget_bytes`), `PolygonJoin(polys, -1)`
+  (`Options::auto_expected_points`, `auto_ram_budget_bytes`), Python `PolygonIndex.build(polys, None, expected_points=…)`,
+  `pip_engine.suggest_resolution(…)`.
+- `contains_oneshot(poly, lon, lat, n, out, threads, &stats)`: lọc hộp bao (song song khi ≥ 2^17 điểm); đo THẬT AcceleratedPip trên ≤ 512
+  điểm trong hộp (đáp án giữ lại); nếu kiểm exact phần còn lại < 0.9 · T_total(r*) của mô hình thì dùng AcceleratedPip (đường «pip», không
+  dựng lưới H3), ngược lại dựng Tri-State ở r* (dựng nhỏ < 2 ms thì một luồng) rồi truy vấn lô (≥ 75% trong hộp: chạy thẳng trên mảng gốc).
+  `stats` ghi đường đi và r*. Python `pip_engine.contains_oneshot(polygon, lon, lat, threads=…)`.
+- Test `ResolutionAdvisor.*`, `ContainsOneshot.ExactOnBothPathsSparseAndDense`, pytest `test_auto_resolution_and_oneshot_are_exact`.
+- Kiểm chính xác ở res thô: `exactness_probe index --res 0,1,2,3,4` (thêm tùy chọn `--res`; 7 nước + BRA, ZAF, LON_URBAN) — 240 tập ô,
+  1 032 333 120 điểm sát cạnh / đỉnh ô, 0 sai (cả đường có lưới thô lẫn đường phẳng), 0 vi phạm hộp (`docs/results/exactness/index_res.csv`).
+
+**Giới hạn của mô hình:** hằng số đo trên chính bộ đa giác dùng trong benchmark và trên một máy; trên máy khác cần hiệu chỉnh lại; chưa
+kiểm trên dữ liệu ngoài tập hiệu chỉnh.
+
+### 27.5 Benchmark chuẩn sau §27 (2026-11-22 15:29–15:58 UTC, cắm sạc, nhật ký Windows sạch, canary 3.74–4.1 GHz)
+
+Lượt §25 (2026-11-14 13:16 UTC) được lưu vào `history.zip` `archive/benchmark_2026-11-14_1316_s25/` trước khi chạy. `run_benchmark.sh` nay
+chạy thêm `juhasz_bench adaptive` (ghi `adaptive.csv`).
+
+**Bảng 1 (7 nước, một luồng):** không đổi ngoài nhiễu — mọi điểm của Bảng 1 nằm trong hộp bao nên bộ lọc 2A tự tắt. Trung vị Tri ÷ Juhász
+tối ưu ×3.21 / ×1.80 / ×0.64 (đều · hộp bao / trong đa giác / sát biên; §25: ×2.96 / ×1.95 / ×0.62), Tri ÷ GEOS ×24.1 / ×18.0 / ×7.9;
+12 luồng 445 Mpts/s đều, 59 sát biên. 0 điểm sai.
+
+**Bảng 4, Tri-State trước (§25) → sau (§27), cùng máy, một luồng** (ms; toàn cầu = Fibonacci 5M):
+
+| Cấu hình | cover (dựng) | join Level 2 | fused (một lệnh) | một lệnh ÷ GEOS |
+|---|---|---|---|---|
+| LON_URBAN r9 1M | 26.8 → 22.0 (×1.22) | 15.0 → 15.7 (×0.96) | 22.0 → 22.4 (×0.98) | ×3.41 → ×3.59 |
+| LON_URBAN r10 1M | 71.1 → 56.8 (×1.25) | 13.9 → 14.6 (×0.95) | 14.6 → 14.9 (×0.98) | ×1.95 → ×2.23 |
+| BRA r5 5M | 28.0 → 26.8 (×1.04) | 37.5 → 13.9 (×2.69) | 62.9 → 16.4 (×3.82) | ×1.21 → ×2.63 |
+| BRA r6 5M | 60.9 → 55.4 (×1.10) | 38.2 → 14.3 (×2.68) | 48.3 → 15.0 (×3.22) | ×0.99 → ×1.61 |
+| ZAF r6 5M | 13.5 → 12.8 (×1.06) | 37.2 → 11.6 (×3.20) | 48.3 → 11.9 (×4.04) | ×1.17 → ×3.06 |
+| ZAF r7 5M | 37.8 → 32.8 (×1.15) | 40.8 → 11.8 (×3.46) | 42.2 → 11.4 (×3.70) | ×0.91 → ×1.69 |
+
+12 luồng: join ×1.5–2.0, fused ×2.0–2.6 trên toàn cầu 5M; LON_URBAN fused 12 luồng 4.5 → 5.2 ms (×0.86) và join r10 ×0.88 — dữ liệu dày,
+ở 12 luồng nhiễu lớn (laptop hạ xung), chưa tách được phần do chi phí kiểm bộ lọc. On-the-fly một lệnh ở res CỐ ĐỊNH của Bảng 4: Tri-State
+thắng GEOS 9/14 (một luồng; §25: 5/14) và 11/14 (12 luồng; §25: 9/14). Tách pha như bài (mã hóa mọi điểm + phủ + join): GEOS vẫn thắng
+12/14 và 6/14.
+
+So với báo cáo của đồng tác giả (máy khác): fused ×3.2–4.0 ở đây so với ×3.61–5.43; join ×2.7–3.5 so với ×2.33–3.32; cover ×1.04–1.25 so
+với ×1.13–1.30; thắng GEOS (res cố định) 5 → 9 / 9 → 11 so với 4 → 8 / 7 → 11 của báo cáo. Khác báo cáo: ở đây LON_URBAN không chậm đi ở
+một luồng (báo cáo: join 14.8 → 16.1 ms, fused 4 luồng 10.1 → 12.8 ms).
+
+### 27.6 2D đo thật: on-the-fly có chọn res (`adaptive.csv`, lượt 2026-11-22 16:07 UTC)
+
+14 cấu hình on-the-fly của Bảng 4 (không gì dựng sẵn; GEOS = dựng + PreparedIntersects), lượt nhanh nhất xoay vòng, 0 điểm sai ở mọi hàng.
+Số cấu hình nhanh hơn GEOS:
+
+| Cách của Tri-State | 1 luồng | 12 luồng |
+|---|---|---|
+| res cố định của Bảng 4 (dựng + `contains_batch_mt`) | 9 / 14 | 10 / 14 |
+| `tri_auto_res`: đếm điểm trong hộp bao → r* của mô hình → dựng + truy vấn lô | **14 / 14** (×1.43–3.69) | 12 / 14 |
+| `tri_oneshot` (`contains_oneshot`) | **14 / 14** (×3.53–19.4) | **14 / 14** (×2.13–17.9) |
+
+- r* mô hình chọn: LON_URBAN r8 (1 luồng) / r7 (12 luồng) thay vì r9–10; toàn cầu r2 (0.1M–1M điểm) và r3 (5M) thay vì r5–7. Thua GEOS ở
+  12 luồng của `tri_auto_res`: ZAF 0.1M (×0.89–0.90, toàn bộ việc ~3 ms nên chi phí tạo luồng chiếm phần lớn).
+- **Đường đi của `tri_oneshot` phải báo tách bạch:** 8/14 cấu hình (mọi cấu hình 0.1M và 1M điểm toàn cầu: 1 058–40 580 điểm trong hộp
+  bao) đi đường «pip» — KHÔNG dùng lưới H3, chỉ lọc hộp bao + AcceleratedPip (vị từ exact tham chiếu của dự án). Các con số lớn nhất
+  (×5.8–19.4) đến từ đường này, tức từ việc né dựng chỉ mục, không phải từ chỉ mục Tri-State. 6/14 (LON_URBAN, toàn cầu 5M) đi đường
+  «index» ở r3 / r7–8.
+- Báo cáo của đồng tác giả: 14/14 cả hai luồng cho cả `tri_auto_res` lẫn `tri_oneshot` (máy 4 vCPU); ở đây `tri_auto_res` 12 luồng 12/14.
+- Quy tắc luồng cho việc nhỏ (`suggest_build_threads`: dựng ước lượng < 2 ms thì một luồng; đếm hộp bao song song từ 2^17 điểm) thêm sau
+  lượt 15:57; lượt 16:07 là lượt ghi trong `adaptive.csv`.
+
+### 27.7 Level 2 công bằng: bộ lọc hộp bao ở cả hai phía (`adaptive.csv`, phần `l2`)
+
+Juhász tối ưu (bảng chỉ khóa, §22) được bọc cùng bộ lọc hộp bao (`bbox_prefiltered` trong `juhasz_bench`: khúc 256, nén điểm trong hộp —
+cùng phép loại rẻ như 2A). Tri-State ÷ Juhász tối ưu (thời gian Juhász ÷ thời gian Tri; > 1 là Tri-State nhanh hơn):
+
+| Cấu hình | join L2, chỉ Tri-State lọc | join L2, cả hai lọc | gộp (lon/lat thô), cả hai lọc |
+|---|---|---|---|
+| LON_URBAN r9 1M, 1 luồng | ×0.71 | ×0.85 | ×1.35 |
+| BRA r5 / r6 5M toàn cầu, 1 luồng | ×3.89 / ×3.67 | ×0.69 / ×0.72 | ×0.83 / ×0.95 |
+| ZAF r6 / r7 5M toàn cầu, 1 luồng | ×4.74 / ×4.28 | ×0.58 / ×0.62 | ×0.65 / ×0.71 |
+| 5M toàn cầu, 12 luồng | ×1.66–2.00 | ×0.96–1.02 | ×1.00–1.11 |
+
+**Kết luận:** con số «nhanh hơn Juhász tối ưu ×4.44 ở Level 2» của báo cáo đồng tác giả là hiệu ứng của bộ lọc hộp bao chỉ có ở một phía.
+Khi cả hai cùng lọc, ở Level 2 Tri-State CHẬM hơn Juhász tối ưu (×0.58–0.85 một luồng; ngang ở 12 luồng) — đúng như kỳ vọng: sau khi lọc,
+điểm còn lại tập trung quanh đa giác, nơi Tri-State phải kiểm exact ô biên còn Juhász chỉ tra băm (và vẫn sai: 13–486 missed + extra trên
+5M). Ở đường gộp, lưới thô của Tri-State bù phần mã hóa: ngang hoặc hơn ở LON_URBAN và 12 luồng, kém ×0.65–0.95 ở một luồng toàn cầu.
+Bộ lọc chỉ bớt điểm «extra» ngoài hộp bao của Juhász (1–4 điểm), không đổi điểm nào trong hộp.
+
+### 27.8 2C đo thật trên NYC (`docs/results/nyc/`, lượt 2026-11-22 16:08 UTC; lượt §26 vào `history.zip` `archive/nyc_2026-11-15_s26/`)
+
+5M điểm taxi, một luồng, lưới lọc 0.02°; Mpts/s (res tốt nhất trong 9–11) và bộ nhớ Tri-State:
+
+| Lớp | Tri-State thô (§26 → §27) | Tri-State mã ô sẵn | S2 SI1 sẵn / lat-lng | Bộ nhớ Tri-State (§26 → §27) | S2 SI1 |
+|---|---|---|---|---|---|
+| boroughs (5) | 13.6 → 14.3 | 20.9 | 11.1 / 8.7 | 652 → 3.5–5.3 MB | 12.1 MB |
+| neighborhoods (195) | 5.3 → 6.7 | 7.7 | 6.6 / 5.5 | ~655 → 5.7–9.6 MB | 18.2 MB |
+| census (38 797) | 0.49 → 0.62 | 0.62 | 1.65 / 1.67 | 781 → 108–133 MB | 70.8 MB |
+
+0 cặp khác vị từ exact phẳng ở mọi cấu hình Tri-State. Bộ nhớ giảm ×6–185 đúng như báo cáo (lưới 648 MB biến mất). Tốc độ: thắng S2 ở
+boroughs (×1.3–1.9), ngang / hơn chút ở neighborhoods, **vẫn thua ×2.7 ở census** (S2 lượt này cũng nhanh hơn §26: 1.32 → 1.65) — 2C
+không chạm tới nguyên nhân (mỗi đa giác một chỉ mục, §26.3). Bộ nhớ census vẫn ×1.5–1.9 của S2 SI1.
+
+### 27.9 Tổng kết và việc còn mở
+
+- Xấp xỉ được mọi con số của báo cáo trên máy của dự án (27.5, 27.6, 27.8), 0 sai số ở mọi phép đo, probe đối kháng ở res thô 0 phản ví dụ.
+- Bài báo PHẢI báo kèm 27.7 (Level 2 công bằng) và tách đường «pip» / «index» của `contains_oneshot` (27.6); không dùng ×4.44 hay «14/14»
+  không kèm chú thích.
+- Mô hình chi phí hiệu chỉnh trên chính tập đa giác của benchmark (27.4): cần kiểm trên dữ liệu ngoài tập (vd. NYC, đa giác tổng hợp).
+- Census NYC vẫn là điểm yếu (cần bảng khối chung cho nhiều đa giác, §26.4).

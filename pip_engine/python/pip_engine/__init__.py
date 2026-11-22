@@ -2,7 +2,7 @@
 
     import numpy as np, pip_engine as pe
     polys, names = pe.load_natural_earth("data/natural_earth/ne_50m_admin_0_countries.shp", ["VNM", "THA"])
-    idx = pe.PolygonIndex.build(polys, res=8, names=names)
+    idx = pe.PolygonIndex.build(polys, res=8, names=names)   # res=None: tự chọn res theo mô hình chi phí (expected_points=...)
     pt, poly = idx.join(lon, lat)        # numpy float64 liên tục: không sao chép; GIL được nhả trong lúc join
     idx.stats()                          # bộ đếm: điểm, cặp, tỉ lệ Stage 1 / fallback, thời gian từng bước
 
@@ -14,8 +14,10 @@ from ._core import (
     avx2_supported,
     avx512_supported,
     cell_boundaries,
+    contains_oneshot,
     latlng_to_cell,
     simd_level,
+    suggest_resolution,
 )
 from .io import from_geojson, from_shapely, load_geojson, load_natural_earth, load_txt
 
@@ -25,6 +27,7 @@ __all__ = [
     "avx2_supported",
     "avx512_supported",
     "cell_boundaries",
+    "contains_oneshot",
     "from_geojson",
     "from_shapely",
     "latlng_to_cell",
@@ -32,4 +35,5 @@ __all__ = [
     "load_natural_earth",
     "load_txt",
     "simd_level",
+    "suggest_resolution",
 ]

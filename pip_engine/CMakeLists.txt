@@ -102,6 +102,7 @@ add_library(pip_core STATIC
   src/interior_flood.cpp
   src/coarse_raster.cpp
   src/tri_state_grid.cpp
+  src/resolution_advisor.cpp
   src/juhasz_baseline.cpp
   src/h3_encoder.cpp
   src/h3_encoder_scalar.cpp
@@ -216,7 +217,8 @@ if(PIP_BUILD_TESTS)
     tests/test_coarse_index.cpp
     tests/test_parallel_build.cpp
     tests/test_input_domain.cpp
-    tests/test_succinct_store.cpp)
+    tests/test_succinct_store.cpp
+    tests/test_resolution_advisor.cpp)
   target_link_libraries(pip_tests PRIVATE pip_core pip_datagen pip_options GTest::gtest_main)
   include(GoogleTest)
   gtest_discover_tests(pip_tests DISCOVERY_TIMEOUT 120)

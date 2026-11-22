@@ -1,7 +1,7 @@
 // Kiểm phản chứng chuỗi lập luận về tính chính xác (§25): cố tìm điểm làm sai một trong ba mệnh đề, ở đúng chỗ dễ sai nhất — sát cạnh và
 // đỉnh của ô H3, lệch từng bước cỡ ulp.
 //
-//   exactness_probe [encoder] [index] [--data ~/pip_data] [--out DIR] [--cells-scale 1.0] [--threads 0] [--seed 25]
+//   exactness_probe [encoder] [index] [--data ~/pip_data] [--out DIR] [--cells-scale 1.0] [--threads 0] [--seed 25] [--res 2,3]
 //
 //   encoder  (H1) Encoder vector trả đúng ô của latLngToCell, và dải bảo vệ (eps = u·S·(Ka + Kb / sin r), khe hòa mặt 1e-12) được dùng tới
 //            đâu: với mỗi điểm lấy quyết định THÔ của kernel (mặt, I, J, bỏ qua cờ) rồi so với libh3. Điểm mà hai bên khác nhau phải nằm
@@ -15,6 +15,7 @@
 //   index    (H3) Chỉ mục thật của 7 quốc gia (res như benchmark chuẩn): contains_batch (có lưới thô) và đường phẳng có thống kê QueryPath
 //            đều bằng vị từ exact, trên điểm sát cạnh của ô biên, ô kề ô biên, ô ngẫu nhiên trong hộp bao, và ô ở chỗ lưới thô đổi trạng
 //            thái (khối đầy cạnh khối không đầy, khối kIn ở rìa, khối vắng cạnh khối có mặt). Đếm cả BoxViolation (mong đợi 0).
+//            --res 2,3 (§27): thay res của bảng bằng các res cho trước, cho 7 nước + BRA, ZAF, LON_URBAN; ghi index_res.csv.
 //
 // Điểm của một ô: trên mỗi cạnh (cung tròn lớn giữa hai đỉnh liên tiếp của cellToBoundary, nội suy bằng long double) lấy 6 vị trí, đỉnh
 // đầu cạnh là một trong số đó; từ mỗi vị trí lệch theo 8 hướng la bàn 34 bước k × 2^-46° (k Fibonacci 1 … 121 393 rồi cấp số nhân tới
@@ -32,6 +33,7 @@
 #include <cstdlib>
 #include <fstream>
 #include <random>
+#include <sstream>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -522,13 +524,19 @@ std::vector<CellSet> index_sets(const TriStateIndex& idx, const Polygon& poly, i
   return sets;
 }
 
-std::uint64_t run_index(const std::string& data, const std::string& out_dir, double scale, unsigned threads, std::uint64_t seed) {
+std::uint64_t run_index(const std::string& data, const std::string& out_dir, double scale, unsigned threads, std::uint64_t seed,
+                        const std::vector<int>& res_list) {
   struct Cfg {
     const char* name;
     int res;
   };
-  const Cfg cfgs[] = {{"VNM", 9}, {"NOR", 9}, {"IDN", 8}, {"CHL", 8}, {"USA", 6}, {"RUS", 6}, {"CAN", 8}};
-  std::ofstream f(out_dir + "/index.csv");
+  std::vector<Cfg> cfgs = {{"VNM", 9}, {"NOR", 9}, {"IDN", 8}, {"CHL", 8}, {"USA", 6}, {"RUS", 6}, {"CAN", 8}};
+  if (!res_list.empty()) {  // §27: res do người dùng chọn (vd. res thô mà mô hình chi phí hay chọn), thêm ba đa giác của juhasz_bench
+    cfgs.clear();
+    for (const char* name : {"VNM", "NOR", "IDN", "CHL", "USA", "RUS", "CAN", "BRA", "ZAF", "LON_URBAN"})
+      for (int r : res_list) cfgs.push_back({name, r});
+  }
+  std::ofstream f(out_dir + (res_list.empty() ? "/index.csv" : "/index_res.csv"));
   f << "polygon,res,set,cells,points,out_of_domain,inside,mismatch_coarse,mismatch_flat,path_miss,path_interior,path_stage1_in,"
        "path_stage1_out,path_stage2,path_fallback,path_box_violation\n";
   std::uint64_t bad = 0;
@@ -572,6 +580,7 @@ int main(int argc, char** argv) {
   unsigned threads = 0;
   std::uint64_t seed = 25;
   bool do_enc = false, do_idx = false;
+  std::vector<int> res_list;
   for (int i = 1; i < argc; ++i) {
     const std::string a = argv[i];
     if (a == "encoder") do_enc = true;
@@ -581,6 +590,10 @@ int main(int argc, char** argv) {
     else if (a == "--cells-scale" && i + 1 < argc) scale = std::stod(argv[++i]);
     else if (a == "--threads" && i + 1 < argc) threads = static_cast<unsigned>(std::stoul(argv[++i]));
     else if (a == "--seed" && i + 1 < argc) seed = std::stoull(argv[++i]);
+    else if (a == "--res" && i + 1 < argc) {  // danh sách res cách nhau bởi dấu phẩy, vd. 2,3,4
+      std::stringstream ss(argv[++i]);
+      for (std::string t; std::getline(ss, t, ',');) res_list.push_back(std::stoi(t));
+    }
     else {
       std::fprintf(stderr, "tham số lạ: %s\n", a.c_str());
       return 2;
@@ -599,7 +612,7 @@ int main(int argc, char** argv) {
   const double t0 = now_s();
   std::uint64_t bad = 0;
   if (do_enc) bad += run_encoder(out_dir, scale, threads, seed);
-  if (do_idx) bad += run_index(data, out_dir, scale, threads, seed);
+  if (do_idx) bad += run_index(data, out_dir, scale, threads, seed, res_list);
   std::printf("%s: %llu phản ví dụ (%.0f s)\n", bad == 0 ? "KHÔNG TÌM THẤY PHẢN VÍ DỤ" : "CÓ PHẢN VÍ DỤ", static_cast<unsigned long long>(bad),
               now_s() - t0);
   return bad == 0 ? 0 : 1;

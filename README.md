@@ -205,8 +205,8 @@ cùng dữ liệu.
 
 | Lệnh | Nội dung |
 |---|---|
-| `build/pip_tests` | 138 test C++. Kiểm `orient2d`, kiểm encoder cho ra giống libh3, kiểm Tri-State khớp đáp án chuẩn ở mọi cấu hình, kiểm chạy nhiều luồng ra giống một luồng |
-| `pytest -q tests/python` | 23 test cho module Python, pipeline và app |
+| `build/pip_tests` | 145 test C++. Kiểm `orient2d`, kiểm encoder cho ra giống libh3, kiểm Tri-State khớp đáp án chuẩn ở mọi cấu hình, kiểm chạy nhiều luồng ra giống một luồng |
+| `pytest -q tests/python` | 24 test cho module Python, pipeline và app (`test_app.py` tự bỏ qua nếu thiếu streamlit / plotly / shapely) |
 | `bash scripts/run_verification.sh <tag>` | Chạy toàn bộ test với g++-13, clang-17 và ASan/UBSan, ghi kết quả ra `docs/results/<tag>_verification.txt`. Cần cấu hình sẵn `build/`, `build-clang/`, `build-asan/` |
 | `bash scripts/run_sde_tests.sh` | Chạy test phần AVX-512 bằng Intel SDE trên máy không có AVX-512. Chỉ để kiểm đúng sai, không dùng để đo tốc độ |
 

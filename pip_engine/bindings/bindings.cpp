@@ -18,6 +18,7 @@
 #include <utility>
 #include <vector>
 
+#include "pip/dggs/resolution_advisor.hpp"
 #include "pip/engine/polygon_join.hpp"
 
 namespace py = pybind11;
@@ -92,10 +93,11 @@ py::dict metrics_dict(const JoinMetrics& m) {
 
 class PolygonIndex {
  public:
-  static std::unique_ptr<PolygonIndex> build(const std::vector<std::vector<F64>>& polygons, int res, const std::string& layout,
+  static std::unique_ptr<PolygonIndex> build(const std::vector<std::vector<F64>>& polygons, std::optional<int> res, const std::string& layout,
                                              const std::string& stage1, const std::string& simd, std::size_t chunk,
                                              unsigned stats_sample_every, double grid_deg, unsigned build_threads,
-                                             unsigned query_threads, std::vector<std::string> names) {
+                                             unsigned query_threads, std::vector<std::string> names, double expected_points,
+                                             std::size_t ram_budget_bytes) {
     if (polygons.empty()) throw py::value_error("cần ít nhất một đa giác");
     if (!names.empty() && names.size() != polygons.size()) throw py::value_error("names phải có cùng số phần tử với polygons");
     PolygonJoin::Options opt;
@@ -113,6 +115,9 @@ class PolygonIndex {
     opt.grid_deg = grid_deg;
     opt.build_threads = build_threads;
     opt.query_threads = query_threads;
+    opt.auto_expected_points = expected_points;
+    opt.auto_ram_budget_bytes = ram_budget_bytes;
+    if (res && (*res < 0 || *res > 15)) throw py::value_error("res phải là None (tự chọn) hoặc trong [0, 15]");
     std::vector<Polygon> polys;
     polys.reserve(polygons.size());
     for (std::size_t i = 0; i < polygons.size(); ++i) polys.push_back(to_polygon(polygons[i], i));
@@ -123,7 +128,7 @@ class PolygonIndex {
     {
       py::gil_scoped_release nogil;
       (void)s2::resolve(opt.simd);  // ném lỗi sớm nếu mức SIMD yêu cầu không có trên CPU này
-      out->j_ = std::make_unique<PolygonJoin>(std::move(polys), res, opt);
+      out->j_ = std::make_unique<PolygonJoin>(std::move(polys), res.value_or(-1), opt);
     }
     return out;
   }
@@ -245,9 +250,11 @@ PYBIND11_MODULE(_core, m) {
       .def_static("build", &PolygonIndex::build, py::arg("polygons"), py::arg("res"), py::kw_only(), py::arg("layout") = "succinct",
                   py::arg("stage1") = "auto", py::arg("simd") = "auto", py::arg("chunk") = std::size_t{1} << 13,
                   py::arg("stats_sample_every") = 32U, py::arg("grid_deg") = 1.0, py::arg("build_threads") = 0U,
-                  py::arg("query_threads") = 1U, py::arg("names") = std::vector<std::string>{},
+                  py::arg("query_threads") = 1U, py::arg("names") = std::vector<std::string>{}, py::arg("expected_points") = 1e6,
+                  py::arg("ram_budget_bytes") = std::size_t{0},
                   "Dựng chỉ mục cho danh sách đa giác; mỗi đa giác là danh sách vòng (k, 2) [lon, lat] độ (chẵn-lẻ: vòng sau là lỗ). "
-                  "query_threads: số luồng mặc định của join / contains (1 = một luồng; 0 = mọi luồng phần cứng).")
+                  "query_threads: số luồng mặc định của join / contains (1 = một luồng; 0 = mọi luồng phần cứng). res = None: tự chọn res "
+                  "bằng mô hình chi phí (§27) cho expected_points điểm và ngân sách bộ nhớ ram_budget_bytes (0 = không giới hạn); xem .res.")
       .def("join", &PolygonIndex::join, py::arg("lon"), py::arg("lat"), py::kw_only(), py::arg("threads") = py::none(),
            py::arg("cells") = py::none(),
            "Join mọi điểm với mọi đa giác -> (pt_idx int64, poly_id int32); điểm NaN / ngoài miền bị bỏ qua. threads: None = query_threads "
@@ -305,6 +312,60 @@ PYBIND11_MODULE(_core, m) {
         return out;
       },
       py::arg("cells"), "Đỉnh biên (lon, lat) độ của từng ô H3 (libh3 cellToBoundary).");
+
+  m.def(
+      "suggest_resolution",
+      [](const std::vector<std::vector<F64>>& polygons, double expected_points, unsigned build_threads, unsigned query_threads,
+         std::size_t ram_budget_bytes, int min_res, int max_res) {
+        if (polygons.empty()) throw py::value_error("cần ít nhất một đa giác");
+        std::vector<PolygonShape> shapes;
+        for (std::size_t i = 0; i < polygons.size(); ++i) shapes.push_back(measure_shape(to_polygon(polygons[i], i)));
+        AdvisorOptions o;
+        o.expected_points = expected_points;
+        o.build_threads = build_threads;
+        o.query_threads = query_threads;
+        o.ram_budget_bytes = ram_budget_bytes;
+        o.min_res = min_res;
+        o.max_res = max_res;
+        const ResolutionEstimate e = shapes.size() == 1 ? advise_resolution(shapes[0], o) : advise_resolution(shapes, o);
+        py::dict d;
+        d["res"] = e.res;
+        d["build_seconds"] = e.build_seconds;
+        d["query_seconds"] = e.query_seconds;
+        d["ram_bytes"] = e.ram_bytes;
+        d["n_boundary"] = e.n_boundary;
+        d["n_interior"] = e.n_interior;
+        return d;
+      },
+      py::arg("polygons"), py::kw_only(), py::arg("expected_points") = 1e6, py::arg("build_threads") = 0U, py::arg("query_threads") = 1U,
+      py::arg("ram_budget_bytes") = std::size_t{0}, py::arg("min_res") = 2, py::arg("max_res") = 12,
+      "res H3 cực tiểu hóa thời gian dựng + truy vấn ước lượng (§27) cho danh sách đa giác; expected_points: số điểm trong hộp bao. "
+      "Trả dict (res, build_seconds, query_seconds, ram_bytes, n_boundary, n_interior) — ước lượng của mô hình, không phải số đo.");
+
+  m.def(
+      "contains_oneshot",
+      [](const std::vector<F64>& polygon, const F64& lon, const F64& lat, unsigned threads) {
+        const auto [x, n] = vec1d(lon, "lon");
+        const auto [y, k] = vec1d(lat, "lat");
+        if (n != k) throw py::value_error("lon và lat phải cùng độ dài");
+        const Polygon poly = to_polygon(polygon, 0);
+        std::vector<std::uint8_t> out(n);
+        OneshotStats st;
+        {
+          py::gil_scoped_release nogil;
+          contains_oneshot(poly, x, y, n, out.data(), threads, &st);
+        }
+        py::dict d;
+        d["in_bbox"] = st.in_bbox;
+        d["path"] = st.used_index ? "index" : "pip";
+        d["res"] = st.res;
+        d["pip_ns_per_point"] = st.pip_ns_per_point;
+        d["model_total_seconds"] = st.model_total_seconds;
+        return py::make_tuple(to_numpy(std::move(out)).attr("view")("bool"), d);
+      },
+      py::arg("polygon"), py::arg("lon"), py::arg("lat"), py::kw_only(), py::arg("threads") = 1U,
+      "Truy vấn một lần chính xác cho một đa giác (không giữ chỉ mục): lọc hộp bao, rồi kiểm exact trực tiếp hoặc dựng Tri-State ở res của "
+      "mô hình chi phí, tùy cái nào rẻ hơn (§27). Trả (mask bool, dict: in_bbox, path = pip | index, res, ...).");
 
   m.def("simd_level", [] { return std::string(s2::name(s2::resolve(s2::SimdLevel::Auto))); },
         "Mức SIMD tự chọn trên CPU này: avx512 | avx2 | scalar.");

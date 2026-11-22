@@ -1,11 +1,12 @@
 #include "pip/index/succinct_boundary_store.hpp"
 
+#include <algorithm>
 #include <array>
 #include <bit>
 #include <cmath>
 #include <limits>
 #include <stdexcept>
-#include <unordered_map>
+#include <vector>
 
 namespace pip {
 namespace {
@@ -24,15 +25,53 @@ struct Key {
   std::array<std::uint64_t, 4> b;
   bool operator==(const Key& o) const { return b == o.b; }
 };
-struct KeyHash {
-  std::size_t operator()(const Key& k) const {
-    std::uint64_t h = 0x9E3779B97F4A7C15ULL;
-    for (std::uint64_t v : k.b) {
-      h ^= v + 0x9E3779B97F4A7C15ULL + (h << 6) + (h >> 2);
-      h *= 0xBF58476D1CE4E5B9ULL;
-    }
-    return static_cast<std::size_t>(h ^ (h >> 31));
+std::uint64_t hash_key(const Key& k) {
+  std::uint64_t h = 0x9E3779B97F4A7C15ULL;
+  for (std::uint64_t v : k.b) {
+    h ^= v + 0x9E3779B97F4A7C15ULL + (h << 6) + (h >> 2);
+    h *= 0xBF58476D1CE4E5B9ULL;
   }
+  return h ^ (h >> 31);
+}
+
+// §27 (2B): bảng băm phẳng (open addressing, dò tuyến tính, tải ≤ 1/2) Key → chỉ số trong bảng cạnh; thay std::unordered_map (một nút heap mỗi
+// phần tử). Khe lưu chỉ số + 1 (0 = trống); khóa của chỉ số i nằm ở keys[i].
+class FlatEdgeMap {
+ public:
+  explicit FlatEdgeMap(std::size_t expected) { grow(std::bit_ceil(std::max<std::size_t>(expected * 2, 64))); }
+  // Chỉ số của k; chưa có thì gán `fresh_id`, đặt fresh = true.
+  std::uint32_t find_or_insert(const Key& k, std::uint32_t fresh_id, bool& fresh) {
+    if ((keys_.size() + 1) * 2 > slots_.size()) grow(slots_.size() * 2);
+    for (std::size_t i = hash_key(k) & mask_;; i = (i + 1) & mask_) {
+      const std::uint32_t s = slots_[i];
+      if (s == 0) {
+        slots_[i] = static_cast<std::uint32_t>(keys_.size()) + 1;
+        keys_.push_back(k);
+        ids_.push_back(fresh_id);
+        fresh = true;
+        return fresh_id;
+      }
+      if (keys_[s - 1] == k) {
+        fresh = false;
+        return ids_[s - 1];
+      }
+    }
+  }
+
+ private:
+  void grow(std::size_t cap) {
+    slots_.assign(cap, 0);
+    mask_ = cap - 1;
+    for (std::size_t j = 0; j < keys_.size(); ++j) {
+      std::size_t i = hash_key(keys_[j]) & mask_;
+      while (slots_[i] != 0) i = (i + 1) & mask_;
+      slots_[i] = static_cast<std::uint32_t>(j) + 1;
+    }
+  }
+  std::vector<std::uint32_t> slots_;
+  std::vector<Key> keys_;
+  std::vector<std::uint32_t> ids_;
+  std::size_t mask_ = 0;
 };
 
 }  // namespace
@@ -56,18 +95,18 @@ SuccinctBoundaryStore SuccinctBoundaryStore::build(const std::vector<BoundaryCel
   // ---- bảng cạnh dùng chung: phần tử 0 = lính canh; mỗi cạnh / breakpoint khác nhau một phần tử
   constexpr double kInf = std::numeric_limits<double>::infinity();
   std::vector<EdgeRec> table{EdgeRec{{kInf, 0.0, -kInf, 0.0}}};
-  std::unordered_map<Key, std::uint32_t, KeyHash> ids;
-  ids.reserve(n * 2 + 16);
+  FlatEdgeMap ids(n * 2 + 16);
   auto id_of = [&](double x0, double y0, double x1, double y1, bool pseudo) -> std::uint32_t {
     const Key k{{std::bit_cast<std::uint64_t>(x0), std::bit_cast<std::uint64_t>(y0), std::bit_cast<std::uint64_t>(x1),
                  std::bit_cast<std::uint64_t>(y1)}};
-    const auto [it, fresh] = ids.try_emplace(k, static_cast<std::uint32_t>(table.size()));
+    bool fresh = false;
+    const std::uint32_t id = ids.find_or_insert(k, static_cast<std::uint32_t>(table.size()), fresh);
     if (fresh) {
       if (table.size() >= kIdx) throw std::length_error("SuccinctBoundaryStore: bảng cạnh vượt 2^31 phần tử");
       table.push_back(EdgeRec{{x0, y0, x1, y1}});
       ++(pseudo ? m.pseudo_entries : m.edge_entries);
     }
-    return it->second;
+    return id;
   };
   auto edge_id = [&](const Edge& e) { return id_of(e.x0, e.y0, e.x1, e.y1, false); };
   auto bp_id = [&](double b) { return id_of(b, kPseudoY, kPseudoY, kPseudoY, true); };

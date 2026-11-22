@@ -7,14 +7,15 @@
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
+#include <cstring>
 #include <stdexcept>
-#include <unordered_map>
 #include <vector>
 
 #include "pip/core/exact_predicates.hpp"
 #include "pip/core/stage_profile.hpp"
 #include "pip/dggs/delta_bound.hpp"
 #include "pip/dggs/interior_flood.hpp"
+#include "pip/dggs/resolution_advisor.hpp"
 
 namespace pip {
 namespace {
@@ -33,6 +34,9 @@ constexpr std::array<std::uint32_t, kStagedChunk> kIota = [] {
 // sát biên) rồi thử lại một khúc; mỗi lần thử lại vẫn thất bại thì khoảng bỏ gấp đôi (kCoarseSkipMin → kCoarseSkipMax khúc), thành công thì về
 // kCoarseSkipMin. Hết quãng bỏ qua, chi phí thăm dò dưới 0.1% với dữ liệu hoàn toàn sát biên.
 constexpr std::size_t kCoarseSkipMin = 16, kCoarseSkipMax = 256;
+// Bộ lọc hộp bao (§27, 2A): khúc đầy có ≥ 75% điểm trong hộp bao (dữ liệu dày: nén không lợi) thì bỏ bộ lọc kBoxSkipMin → kBoxSkipMax khúc
+// (gấp đôi mỗi lần thử lại vẫn dày), khúc thưa đưa khoảng bỏ về kBoxSkipMin.
+constexpr std::size_t kBoxSkipMin = 16, kBoxSkipMax = 256;
 
 // §19: miền tọa độ của đường ô. Ngoài miền (kinh độ ngoài [-180, 180], vĩ độ ngoài [-90, 90], NaN) H3 vẫn mã hóa được nhưng cho ô của
 // MỘT ĐIỂM KHÁC (kinh độ bị quấn: 196° thành -164°), trong khi vị từ exact, GEOS và PolygonJoin xét điểm phẳng (lon, lat) gốc. Vì vậy mọi
@@ -182,6 +186,15 @@ TriStateIndex TriStateIndex::build(const Polygon& poly, int res, const TriStateO
     acc = std::chrono::duration<double>(t - lap_t).count();
     lap_t = t;
   };
+  if (res == -1) {
+    AdvisorOptions ao;
+    ao.expected_points = opt.auto_expected_points;
+    ao.build_threads = opt.build_threads;
+    ao.query_threads = opt.auto_query_threads;
+    ao.ram_budget_bytes = opt.auto_ram_budget_bytes;
+    res = advise_resolution(measure_shape(poly), ao).res;
+  }
+  if (res < 0 || res > 15) throw std::invalid_argument("TriStateIndex::build: res phải là -1 (tự chọn) hoặc trong [0, 15]");
   TriStateIndex idx;
   idx.poly_ = &poly;
   idx.res_ = res;
@@ -190,6 +203,8 @@ TriStateIndex TriStateIndex::build(const Polygon& poly, int res, const TriStateO
   idx.opts_ = opt;
   idx.layout_ = opt.layout;
   idx.codec_ = CellBlockCodec(res);
+  idx.poly_box_ = poly.bbox();
+  idx.bbox_on_ = opt.bbox_filter;
   const CellBlockCodec& codec = idx.codec_;
   const AcceleratedPip& pip = *idx.pip_;
   BuildStats::Phases& ph = idx.stats_.phase;
@@ -210,12 +225,16 @@ TriStateIndex TriStateIndex::build(const Polygon& poly, int res, const TriStateO
   constexpr std::size_t kSeen = 64;
   constexpr std::size_t kEdgeChunk = 64;  // cạnh mỗi khúc: ~1 ms việc, đủ lớn để chi phí lấy khúc không đáng kể
   constexpr std::size_t kCellChunk = 32;  // ô biên mỗi khúc ở pha 2
+  // §27 (2B): bộ đệm hộp ô là bảng băm phẳng CellId → chỉ số trong `infos` (thay std::unordered_map: không cấp phát từng nút), và mẫu của cả
+  // khúc kEdgeChunk cạnh được mã hóa trong MỘT lời gọi encoder (cạnh ngắn chỉ có 2–4 mẫu, gọi riêng từng cạnh thì lane SIMD bỏ trống).
   struct RasterWorker {
     CellHash bset{1024}, fset{16};
     std::vector<std::pair<CellId, BBox>> boxes;  // (ô biên, hộp nới δ), theo thứ tự chèn vào bset
-    std::unordered_map<CellId, CellInfo> cache;
+    CellHash cache{1024};                        // ô → chỉ số trong infos
+    std::vector<CellInfo> infos;
     std::vector<double> sx, sy;
     std::vector<CellId> scell;
+    std::vector<std::size_t> off;  // mẫu của cạnh thứ t trong khúc: [off[t], off[t + 1])
     std::size_t samples = 0;
   };
   std::vector<Edge> edges;
@@ -224,10 +243,14 @@ TriStateIndex TriStateIndex::build(const Polygon& poly, int res, const TriStateO
   parallel_chunks(edges.size(), kEdgeChunk, opt.build_threads, [&](unsigned w, std::size_t e0, std::size_t e1) {
     RasterWorker& W = workers[w];
     auto info_of = [&](CellId c) -> const CellInfo& {
-      auto it = W.cache.find(c);
-      if (it == W.cache.end()) it = W.cache.emplace(c, make_info(c, delta)).first;
-      return it->second;
+      if (const std::uint32_t* k = W.cache.find(c)) return W.infos[*k];
+      W.cache.insert(c, static_cast<std::uint32_t>(W.infos.size()));
+      W.infos.push_back(make_info(c, delta));
+      return W.infos.back();
     };
+    W.sx.clear();
+    W.sy.clear();
+    W.off.assign(1, 0);
     for (std::size_t ei = e0; ei < e1; ++ei) {
       const Edge& e = edges[ei];
       const Point a{e.x0, e.y0}, b{e.x1, e.y1};
@@ -235,21 +258,24 @@ TriStateIndex TriStateIndex::build(const Polygon& poly, int res, const TriStateO
       const double dx_km = (b.x - a.x) * 111.32 * std::cos(mid_lat), dy_km = (b.y - a.y) * 111.32;
       const double len_km = std::hypot(dx_km, dy_km);
       const int n = std::max(1, static_cast<int>(std::ceil(len_km / std::max(step_km, 1e-9))));
-      W.sx.resize(static_cast<std::size_t>(n) + 1);
-      W.sy.resize(W.sx.size());
-      W.scell.resize(W.sx.size());
       for (int i = 0; i <= n; ++i) {
         const double t = static_cast<double>(i) / n;
-        W.sx[i] = a.x + t * (b.x - a.x);
-        W.sy[i] = a.y + t * (b.y - a.y);
+        W.sx.push_back(a.x + t * (b.x - a.x));
+        W.sy.push_back(a.y + t * (b.y - a.y));
       }
-      idx.enc_->encode(W.sx.data(), W.sy.data(), W.sx.size(), W.scell.data());
-      W.samples += W.sx.size();
+      W.off.push_back(W.sx.size());
+    }
+    W.scell.resize(W.sx.size());
+    idx.enc_->encode(W.sx.data(), W.sy.data(), W.sx.size(), W.scell.data());
+    W.samples += W.sx.size();
+    for (std::size_t ei = e0; ei < e1; ++ei) {
+      const Edge& e = edges[ei];
+      const Point a{e.x0, e.y0}, b{e.x1, e.y1};
       CellId seen[kSeen] = {};
       std::size_t n_seen = 0;
       CellId last = 0;
-      for (int i = 0; i <= n; ++i) {
-        const CellId c = W.scell[i];
+      for (std::size_t s = W.off[ei - e0]; s < W.off[ei - e0 + 1]; ++s) {
+        const CellId c = W.scell[s];
         if (c == 0 || c == last) continue;
         last = c;
         // Mọi ô mà cạnh chạm nằm trong vòng-1 quanh ô của mẫu gần nhất (khoảng cách mẫu ≪ bán kính trong ô).
@@ -287,7 +313,8 @@ TriStateIndex TriStateIndex::build(const Polygon& poly, int res, const TriStateO
       W.fset.for_each([&](CellId c, std::uint32_t v) { fallback_set.insert(c, v); });
       bboxes.insert(bboxes.end(), W.boxes.begin(), W.boxes.end());
     }
-    RasterWorker().cache.swap(W.cache);  // giải phóng bộ đệm hộp ô trước khi lan truyền vùng trong
+    W.cache = CellHash();  // giải phóng bộ đệm hộp ô trước khi lan truyền vùng trong
+    std::vector<CellInfo>().swap(W.infos);
   }
   std::sort(bboxes.begin(), bboxes.end(), [](const auto& l, const auto& r) { return l.first < r.first; });  // thứ tự id = thứ tự (khối, ô con): nền của chỉ số k
   bboxes.erase(std::unique(bboxes.begin(), bboxes.end(), [](const auto& l, const auto& r) { return l.first == r.first; }), bboxes.end());
@@ -300,6 +327,18 @@ TriStateIndex TriStateIndex::build(const Polygon& poly, int res, const TriStateO
   std::vector<CellId> bids(bboxes.size());
   for (std::size_t i = 0; i < bboxes.size(); ++i) bids[i] = bboxes[i].first;
   std::vector<BoundaryCell> bcells(bboxes.size());
+  // §27 (2B): mặt nạ Stage 1 chỉ tính khi bố cục đích đọc chúng (ô không dùng mặt nạ giữ 0 — không đường truy vấn nào đọc tới) hoặc khi giữ
+  // bản tham chiếu (reflatten sang bố cục khác cần mặt nạ đầy đủ). Succinct chỉ đọc mặt nạ của ô > 2 khe; Fast (Stage1 != Off) và Compact
+  // (stage1) đọc mặt nạ mọi ô.
+  auto needs_masks = [&](const BoundaryCell& bc) {
+    if (opt.retain_reference) return true;
+    switch (opt.layout) {
+      case StoreLayout::Succinct: return opt.succinct.stage1 && bc.set.edges.size() + bc.set.breakpoints.size() > 2;
+      case StoreLayout::Fast: return opt.fast.stage1 != Stage1Mode::Off;
+      case StoreLayout::Compact: return opt.store.stage1;
+    }
+    return true;
+  };
   parallel_chunks(bboxes.size(), kCellChunk, opt.build_threads, [&](unsigned, std::size_t a, std::size_t b) {
     for (std::size_t i = a; i < b; ++i) {
       BoundaryCell& bc = bcells[i];
@@ -308,7 +347,7 @@ TriStateIndex TriStateIndex::build(const Polygon& poly, int res, const TriStateO
       xi.query(bc.set.box.xmin, bc.set.box.xmax, [&](const Edge& e) { bc.set.add_edge(e); });
       bc.set.finalize();
       bc.center_in = bc.set.contains(cell_center(bc.id));  // §16.6: tập cạnh của hộp ô (tâm nằm trong hộp), không cần PiP toàn đa giác
-      compute_masks(bc);
+      if (needs_masks(bc)) compute_masks(bc);
     }
   });
   std::vector<std::pair<CellId, BBox>>().swap(bboxes);
@@ -614,20 +653,71 @@ void TriStateIndex::batch_staged(const double* lon, const double* lat, std::size
   const CoarseView coarse_view = coarse_.view();
   std::uint32_t sel_buf[kChunk];
   std::size_t coarse_skip = 0, coarse_backoff = kCoarseSkipMin;
+  // §27 (2A): bộ lọc hộp bao, chỉ ở đường thường. Khúc thưa: nén điểm trong hộp vào box_* rồi chạy pipeline trên phần nén (sel ánh xạ về
+  // chỉ số trong khúc, như lưới thô), điểm ngoài hộp cho 0 — đúng đáp án exact vì đa giác đóng nằm trong hộp bao các đỉnh của nó.
+  const bool box_path = !kProf && bbox_on_ && paths == nullptr && stats == nullptr;
+  const double bx0 = poly_box_.xmin, bx1 = poly_box_.xmax, by0 = poly_box_.ymin, by1 = poly_box_.ymax;
+  [[maybe_unused]] double box_lon[kChunk], box_lat[kChunk];
+  [[maybe_unused]] std::uint32_t box_idx[kChunk];
+  [[maybe_unused]] CellId box_pre[kChunk];
+  [[maybe_unused]] std::uint8_t box_res[kChunk];
+  std::size_t box_skip = 0, box_backoff = kBoxSkipMin;
   for (std::size_t base = 0; base < n; base += kChunk) {
     const std::size_t m = std::min(kChunk, n - base);
     if constexpr (kProf) stage_mark(prof, mark);
+    const double* L = lon + base;      // đầu vào của tầng mã hóa: cả khúc, hoặc phần đã nén trong hộp bao
+    const double* A = lat + base;
+    const std::uint32_t* bsel = nullptr;  // != nullptr: điểm nén thứ j là điểm bsel[j] của khúc
+    std::size_t mb = m;
+    if (box_path) {
+      if (box_skip != 0) {
+        --box_skip;
+      } else {
+        std::size_t nb = 0;
+        for (std::size_t i = 0; i < m; ++i) {  // không rẽ nhánh; NaN cho false ở mọi phép so sánh
+          const double x = lon[base + i], y = lat[base + i];
+          box_idx[nb] = static_cast<std::uint32_t>(i);
+          nb += static_cast<std::size_t>((x >= bx0) & (x <= bx1) & (y >= by0) & (y <= by1));
+        }
+        if (nb * 4 >= m * 3) {  // dày: chạy cả khúc như thường, khúc đầy thì tắt bộ lọc một quãng
+          if (m == kChunk) {
+            box_skip = box_backoff;
+            box_backoff = std::min(box_backoff * 2, kBoxSkipMax);
+          }
+        } else {
+          if (m == kChunk) box_backoff = kBoxSkipMin;
+          std::memset(out + base, 0, m);
+          if (nb == 0) continue;
+          for (std::size_t j = 0; j < nb; ++j) {
+            box_lon[j] = lon[base + box_idx[j]];
+            box_lat[j] = lat[base + box_idx[j]];
+          }
+          if (pre != nullptr)
+            for (std::size_t j = 0; j < nb; ++j) box_pre[j] = pre[base + box_idx[j]];
+          L = box_lon;
+          A = box_lat;
+          bsel = box_idx;
+          mb = nb;
+        }
+      }
+    }
     const CellId* cells = cells_buf;
-    const std::uint32_t* sel = kIota.data();  // chỉ số trong khúc của điểm thứ j còn phải xử lý (cells[j], probes[j])
-    std::size_t mu = m;                       // số điểm còn lại sau lưới thô
+    const std::uint32_t* sel = bsel != nullptr ? bsel : kIota.data();  // chỉ số trong khúc của điểm thứ j còn phải xử lý (cells[j], probes[j])
+    std::size_t mu = mb;                                                 // số điểm còn lại sau bộ lọc hộp bao và lưới thô
     if (pre != nullptr) {
-      cells = pre + base;
+      cells = bsel != nullptr ? box_pre : pre + base;
     } else if (use_vec_encoder) {
       if (coarse_path && coarse_skip == 0) {
-        mu = enc_->encode_coarse(lon + base, lat + base, m, coarse_view, out + base, sel_buf, cells_buf);  // điểm đã giải quyết ghi thẳng vào out
+        if (bsel == nullptr) {
+          mu = enc_->encode_coarse(L, A, mb, coarse_view, out + base, sel_buf, cells_buf);  // điểm đã giải quyết ghi thẳng vào out
+        } else {
+          mu = enc_->encode_coarse(L, A, mb, coarse_view, box_res, sel_buf, cells_buf);
+          for (std::size_t j = 0; j < mb; ++j) out[base + bsel[j]] = box_res[j];  // điểm chưa giải quyết được ghi đè ở tầng sau
+          for (std::size_t j = 0; j < mu; ++j) sel_buf[j] = bsel[sel_buf[j]];
+        }
         sel = sel_buf;
-        if (m == kChunk) {
-          if (mu * 5 > m * 4) {  // giải quyết dưới 20%: bỏ lưới thô một quãng, lần sau bỏ lâu hơn
+        if (mb * 4 >= kChunk) {  // đủ mẫu để đánh giá (khúc đầy, hoặc phần nén ≥ 1/4 khúc)
+          if (mu * 5 > mb * 4) {  // giải quyết dưới 20%: bỏ lưới thô một quãng, lần sau bỏ lâu hơn
             coarse_skip = coarse_backoff;
             coarse_backoff = std::min(coarse_backoff * 2, kCoarseSkipMax);
           } else {
@@ -635,14 +725,14 @@ void TriStateIndex::batch_staged(const double* lon, const double* lat, std::size
           }
         }
       } else {
-        enc_->encode(lon + base, lat + base, m, cells_buf, stats);
+        enc_->encode(L, A, mb, cells_buf, stats);
         if (coarse_skip != 0) --coarse_skip;
       }
     } else {
-      for (std::size_t i = 0; i < m; ++i) {
+      for (std::size_t j = 0; j < mb; ++j) {
         CellId c = 0;
-        if (!encode({lon[base + i], lat[base + i]}, res_, c)) c = 0;
-        cells_buf[i] = c;
+        if (!encode({L[j], A[j]}, res_, c)) c = 0;
+        cells_buf[j] = c;
       }
     }
     if constexpr (kProf) stage_lap(prof, mark, StageProfile::kEnc);
