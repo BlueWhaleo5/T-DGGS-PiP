@@ -1,15 +1,15 @@
-Point-in-polygon (PiP) joins dominate many spatial analytics pipelines. A recent line of work turns them into algebraic hash joins over
-the cell identifiers of a Discrete Global Grid System (DGGS): polygons are covered by cells, points are encoded to cells, and the
-join becomes an equi-join on 64-bit keys. The price is exactness: a cell that straddles the polygon boundary is labelled as a whole,
-so points near the boundary are misclassified. We present Tri-State, an exact PiP join on the H3 grid that keeps the constant-time
-cell lookup for cells entirely inside or outside a polygon and decides points in boundary cells with robust predicates on the
-original polygon edges. Tri-State combines a conservative cell classification that accounts for the geodesic shape of H3 cells, a
-rank-based block table that encodes interior and boundary cells in a few bits each, a vectorised H3 encoder that is bit-identical to
-the reference library and \R{enc.speedup.min}--\R{enc.speedup.max}$\times$ faster, a hierarchical coarse raster that answers most
-points far from the boundary before fine-grained encoding, and a compact boundary-cell layout probed by a branch-free batch pipeline.
-On \R{countries} national boundaries and \R{points_distinct_m}M points, Tri-State misclassifies no point and agrees with GEOS on
-every row. It is \R{tri_div_geos.boundary.med}--\R{tri_div_geos.bbox.med}$\times$ faster than GEOS prepared geometries and
-\R{tri_div_juh_t.bbox.med}$\times$ faster than a tuned DGGS hash join on uniformly distributed points, but reaches only
-\R{tri_div_juh_t.boundary.med}$\times$ of the hash join's throughput on points concentrated near the boundary, the very points on
-which the hash join errs in \R{juh_err.boundary.med}\% of cases. We quantify where exactness is free and where it costs, and report
-which design choices did not pay off.
+Point-in-polygon (PiP) joins over a Discrete Global Grid System such as H3 become hash joins on 64-bit cell identifiers, but they are
+exact only if every cell is classified correctly, and H3 makes this subtle in two ways. Cell edges are geodesic while polygons are planar
+in longitude/latitude, and the cell hierarchy is not nested: the ancestor of a point's stored fine cell, obtained with a bit mask,
+differs from the coarse cell that contains the point for \R{nest.moved.min}--\R{nest.moved.max}\% of points. We present an exact PiP
+join on H3 built on certified cell classification. Every cell receives a provable bounding box that covers its geodesic edges and the
+numerical error of the reference library, which an adversarial probe exposed near icosahedron face centres. We prove that all points
+whose finer cells descend from a cell lie within $\sqrt{3}/(\sqrt{7}-1)$ circumradii of its centre; classifying these prefix regions
+makes one index exact both for raw coordinates and for stored cell identifiers at any finer resolution. For many polygons, one shared
+cell table answers interior points with a single lookup. On \R{nest.points_m}M New York taxi pick-ups, an index of hexagonal core cells
+probed with stored resolution-15 cells returns \R{nest.census.r11.hex} wrong pairs on census blocks at resolution~11, while prefix
+classification returns none in any configuration. From raw coordinates our join is
+\R{nyc.best.div_s2si1.min}--\R{nyc.best.div_s2si1.max}$\times$ faster than S2ShapeIndex, up to \R{nyc.prefix.h3s2.max}$\times$ from
+stored cells, and agrees with the exact planar predicate on every pair. On national boundaries it is
+\R{tri_div_geos.boundary.med}--\R{tri_div_geos.bbox.med}$\times$ faster than GEOS, but reaches only \R{tri_div_juh_t.boundary.med}$\times$
+of an approximate hash join's throughput on points near the boundary, the very points that join misclassifies.

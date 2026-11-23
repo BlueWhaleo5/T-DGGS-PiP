@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Generate every measured number, table and plot of the paper from the canonical benchmark.
 
-    python latex/scripts/sync_results.py            # reads pip_engine/docs/results/benchmark/
+    python latex/scripts/sync_results.py            # reads pip_engine/docs/results/benchmark/, .../nyc/ and .../nesting/
     python latex/scripts/sync_results.py --check    # exit 1 if latex/generated/ is stale w.r.t. the data
 
 Outputs (latex/generated/, never edit by hand):
@@ -9,6 +9,9 @@ Outputs (latex/generated/, never edit by hand):
     tab_throughput.tex   single-thread throughput per country and workload
     tab_resolution.tex   resolution trade-off (VNM)
     tab_onthefly.tex     on-the-fly / pre-indexed latency (Juhász's metrics)
+    tab_nyc.tex          multi-polygon join on NYC taxi points vs S2ShapeIndex (tools/nyc_bench, spec §26 / §28 / §29); keys nyc.*
+    tab_nesting.tex      wrong pairs of the cellToParent shortcut on stored res-15 cells per cell classification (tools/nesting_probe,
+                         spec §29.5); keys nest.*
     fig_throughput.pdf   throughput of every method per workload (one dot per country)
     fig_threads.pdf      multi-thread scaling
 
@@ -25,6 +28,8 @@ HERE = Path(__file__).resolve().parent
 LATEX = HERE.parent
 ROOT = LATEX.parent / "pip_engine"
 BENCH = ROOT / "docs" / "results" / "benchmark"
+NYC = ROOT / "docs" / "results" / "nyc"
+NESTING = ROOT / "docs" / "results" / "nesting"
 GEN = LATEX / "generated"
 sys.path.insert(0, str(ROOT / "python"))
 import report_benchmark as rb  # noqa: E402
@@ -150,10 +155,226 @@ def macros(df, t, t2, t3, jz) -> list[tuple[str, str, str]]:
     return out
 
 
+# ------------------------------------------------------------------------------------------------------------ NYC (§26, §28)
+NYC_LAYERS = ["boroughs", "neighborhoods", "census"]
+NYC_NAME = {"boroughs": "Boroughs", "neighborhoods": "Neighborhoods", "census": "Census blocks"}
+
+
+def nyc_load() -> tuple[pd.DataFrame, dict]:
+    """results.csv of tools/nyc_bench plus (polygons, vertices) per layer parsed from log.txt."""
+    import re
+    if not (NYC / "results.csv").exists():
+        return pd.DataFrame(), {}
+    df = pd.read_csv(NYC / "results.csv")
+    meta = {}
+    for m in re.finditer(r"== (\w+): (\d+) \S+ \S+, (\d+) ", (NYC / "log.txt").read_text(encoding="utf-8")):
+        meta[m.group(1)] = (int(m.group(2)), int(m.group(3)))
+    return df, meta
+
+
+def nyc_get(df, layer, method, res=None) -> pd.Series:
+    q = df[(df.layer == layer) & (df.method == method)]
+    if res is not None:
+        q = q[q.res == res]
+    return q.iloc[0]
+
+
+def nyc_best_res(df, layer) -> int:
+    q = df[(df.layer == layer) & (df.method == "tristate_shared")]
+    return int(q.loc[q.throughput_mpts.idxmax()].res)
+
+
+def nyc_truth_m() -> str:
+    import re
+    m = re.search(r"truth_points=(\d+)", (NYC / "env.txt").read_text(encoding="utf-8")) if (NYC / "env.txt").exists() else None
+    return f"{int(m.group(1)) / 1e6:g}" if m else "?"
+
+
+def nyc_macros(df, meta) -> list[tuple[str, str, str]]:
+    out: list[tuple[str, str, str]] = []
+    if not len(df):
+        return out
+    m1 = lambda b: f"{b / 1e6:.0f}" if b >= 1e8 else f"{b / 1e6:.1f}"  # noqa: E731  (MB)
+    sp = lambda v: f"{v:.1f}"  # noqa: E731  (speed-up)
+    best_div = []
+    ratios: list[tuple[float, float, float, float, float]] = []  # §29, per (layer, res): raw, heap, build, stored-cell gain, ×S2
+    for layer in NYC_LAYERS:
+        if layer not in set(df.layer):
+            continue
+        n_poly, n_vert = meta.get(layer, (0, 0))
+        out += [(f"nyc.{layer}.polys", f"{n_poly:,}", f"NYC {layer}: polygons"), (f"nyc.{layer}.vertices", f"{n_vert:,}", "vertices")]
+        s1, s10 = nyc_get(df, layer, "s2_si1"), nyc_get(df, layer, "s2_si10")
+        s1l = nyc_get(df, layer, "s2_si1_latlng")
+        for name, r in (("s2si1", s1), ("s2si10", s10)):
+            out += [(f"nyc.{layer}.{name}", f"{r.throughput_mpts:.2f}", f"S2ShapeIndex {name.upper()} Mpts/s (S2Point precomputed)"),
+                    (f"nyc.{layer}.{name}.heap", m1(r.heap_bytes), "heap MB (incl. S2Polygons)"),
+                    (f"nyc.{layer}.{name}.build", f"{r.build_seconds:.2f}", "build seconds")]
+        out.append((f"nyc.{layer}.s2si1_ll", f"{s1l.throughput_mpts:.2f}", "S2 SI1 Mpts/s with lat/lng -> S2Point inside the timing"))
+        for res in sorted(df[(df.layer == layer) & (df.method == "tristate_shared")].res.unique()):
+            sh, shc = nyc_get(df, layer, "tristate_shared", res), nyc_get(df, layer, "tristate_shared_cells", res)
+            old = nyc_get(df, layer, "tristate", res)
+            k = f"nyc.{layer}.r{int(res)}"
+            out += [(f"{k}.shared", f"{sh.throughput_mpts:.2f}", f"Tri-State shared table Mpts/s, raw lon/lat, res {int(res)}"),
+                    (f"{k}.shared_cells", f"{shc.throughput_mpts:.2f}", "same, precomputed H3 cells"),
+                    (f"{k}.old", f"{old.throughput_mpts:.2f}", "per-polygon indexes + bbox grid (old path), raw lon/lat"),
+                    (f"{k}.heap", m1(sh.heap_bytes), "shared: heap MB"), (f"{k}.old_heap", m1(old.heap_bytes), "old path: heap MB"),
+                    (f"{k}.build", f"{sh.build_seconds:.2f}", "shared: build seconds (parallel per polygon + merge)"),
+                    (f"{k}.div_s2si1", sp(sh.throughput_mpts / s1.throughput_mpts), "shared raw / S2 SI1 (S2Point precomputed)"),
+                    (f"{k}.cells_div_s2si1", sp(shc.throughput_mpts / s1.throughput_mpts), "shared with cells / S2 SI1"),
+                    (f"{k}.div_s2si10", sp(sh.throughput_mpts / s10.throughput_mpts), "shared raw / S2 SI10"),
+                    (f"{k}.div_old", sp(sh.throughput_mpts / old.throughput_mpts), "shared / old path, same res"),
+                    (f"{k}.heap_div_s2si1", f"{sh.heap_bytes / s1.heap_bytes:.2f}", "heap shared / S2 SI1"),
+                    (f"{k}.build_div_s2si1", f"{sh.build_seconds / s1.build_seconds:.2f}", "build shared / S2 SI1")]
+            if "tristate_shared_prefix" in set(df.method):  # §29: prefix-region classification and the cellToParent shortcut
+                pr, ph = nyc_get(df, layer, "tristate_shared_prefix", res), nyc_get(df, layer, "tristate_shared_prefix_h3_15", res)
+                an = nyc_get(df, layer, "tristate_shared_anc15", res)
+                out += [(f"{k}.prefix", f"{pr.throughput_mpts:.2f}", "prefix-classified shared table, raw lon/lat"),
+                        (f"{k}.prefix_h3", f"{ph.throughput_mpts:.2f}", "prefix-classified, input = stored res-15 cells (ancestor by bit mask)"),
+                        (f"{k}.anc15", f"{an.throughput_mpts:.2f}", "geometric index probed with cellToParent(res-15 cell) (shortcut)"),
+                        (f"{k}.anc15_wrong", f"{int(an.diff_vs_planar):,}", "shortcut: pairs differing from the exact planar predicate"),
+                        (f"{k}.prefix_heap", m1(pr.heap_bytes), "prefix: heap MB"), (f"{k}.prefix_build", f"{pr.build_seconds:.2f}", "prefix: build s"),
+                        (f"{k}.prefix_div_shared", f"{pr.throughput_mpts / sh.throughput_mpts:.2f}", "prefix raw / shared raw (cost on raw lon/lat)"),
+                        (f"{k}.prefix_heap_div_shared", f"{pr.heap_bytes / sh.heap_bytes:.2f}", "heap prefix / shared"),
+                        (f"{k}.prefix_build_div_shared", f"{pr.build_seconds / sh.build_seconds:.2f}", "build prefix / shared"),
+                        (f"{k}.prefix_h3_div_shared", sp(ph.throughput_mpts / sh.throughput_mpts), "stored res-15 cells / re-encoding raw lon/lat"),
+                        (f"{k}.prefix_h3_div_cells", f"{ph.throughput_mpts / shc.throughput_mpts:.2f}", "stored res-15 / cells at the index res"),
+                        (f"{k}.prefix_h3_div_s2si1", sp(ph.throughput_mpts / s1.throughput_mpts), "stored res-15 / S2 SI1")]
+                ratios.append((pr.throughput_mpts / sh.throughput_mpts, pr.heap_bytes / sh.heap_bytes, pr.build_seconds / sh.build_seconds,
+                               ph.throughput_mpts / sh.throughput_mpts, ph.throughput_mpts / s1.throughput_mpts))
+        b = nyc_best_res(df, layer)
+        out.append((f"nyc.{layer}.best_res", str(b), "res with the highest shared raw throughput"))
+        best_div.append(nyc_get(df, layer, "tristate_shared", b).throughput_mpts / s1.throughput_mpts)
+    if best_div:
+        out += [("nyc.best.div_s2si1.min", sp(min(best_div)), "shared raw / S2 SI1 at each layer's best res: min over layers"),
+                ("nyc.best.div_s2si1.max", sp(max(best_div)), "max")]
+    for j, (name, fmt, desc) in enumerate((("raw", "{:.2f}", "prefix raw / shared raw"), ("heap", "{:.2f}", "heap prefix / shared"),
+                                           ("build", "{:.1f}", "build prefix / shared"), ("h3gain", "{:.1f}", "stored res-15 / re-encoding"),
+                                           ("h3s2", "{:.1f}", "stored res-15 / S2 SI1"))):
+        if ratios:
+            v = [r[j] for r in ratios]
+            out += [(f"nyc.prefix.{name}.min", fmt.format(min(v)), f"§29 over all layers and res: {desc}, min"),
+                    (f"nyc.prefix.{name}.max", fmt.format(max(v)), "max")]
+    tri = df[df.method.str.startswith("tristate") & ~df.method.str.contains("anc15")]  # the shortcut rows are wrong by design
+    out += [("nyc.points_m", f"{df.n_points.iloc[0] / 1e6:g}", "NYC taxi points (millions)"),
+            ("nyc.truth_m", nyc_truth_m(), "points checked against the exact planar predicate (millions, env.txt truth_points)"),
+            ("nyc.tri_diff", str(int(tri.diff_vs_planar.sum())), "Tri-State pairs differing from the exact planar predicate, all rows except the shortcut"),
+            ("nyc.s2_diff_census", str(int(nyc_get(df, "census", "s2_si1").diff_vs_planar)) if "census" in set(df.layer) else "?",
+             "S2 SI1 pairs differing from the planar predicate on census (geodesic vs planar edges)")]
+    return out
+
+
+def tab_nyc(df, meta) -> str:
+    L = ["% GENERATED by latex/scripts/sync_results.py -- do not edit.", "\\begin{table*}[t]", "\\centering",
+         f"\\caption{{Multi-polygon join on {df.n_points.iloc[0] / 1e6:g}M NYC taxi pick-ups (one thread, best of 3). Throughput in Mpts/s; "
+         "heap is the measured heap growth of the whole structure, geometry included, for every method alike. Tri-State reads raw "
+         "lon/lat (\\emph{cells}: precomputed H3 cells at the index resolution; \\emph{res-15}: stored res-15 cells probed through their "
+         "ancestor with the prefix-classified index); S2 reads precomputed \\texttt{S2Point}s. \\emph{Per-polygon}: one Tri-State index "
+         "per polygon behind a bounding-box grid. All Tri-State rows agree with the exact planar predicate on every pair.}",
+         "\\label{tab:nyc}", "\\footnotesize", "\\setlength{\\tabcolsep}{4pt}",
+         "\\begin{tabular}{@{}llrrrrrrr@{}}", "\\toprule",
+         "Layer (polygons, vertices) & Method & Mpts/s & cells & res-15 & per-polygon & $\\times$ S2 SI1 & heap MB & build s \\\\", "\\midrule"]
+    has_h3 = "tristate_shared_prefix_h3_15" in set(df.method)
+    m1 = lambda b: f"{b / 1e6:.0f}" if b >= 1e8 else f"{b / 1e6:.1f}"  # noqa: E731
+    for li, layer in enumerate([x for x in NYC_LAYERS if x in set(df.layer)]):
+        n_poly, n_vert = meta.get(layer, (0, 0))
+        s1 = nyc_get(df, layer, "s2_si1")
+        best = nyc_best_res(df, layer)
+        first = True
+        for res in sorted(df[(df.layer == layer) & (df.method == "tristate_shared")].res.unique()):
+            sh, shc, old = (nyc_get(df, layer, m, res) for m in ("tristate_shared", "tristate_shared_cells", "tristate"))
+            lab = f"{NYC_NAME[layer]} ({n_poly:,}, {n_vert:,})" if first else ""
+            first = False
+            v = f"\\textbf{{{sh.throughput_mpts:.1f}}}" if int(res) == best else f"{sh.throughput_mpts:.1f}"
+            h3 = f"{nyc_get(df, layer, 'tristate_shared_prefix_h3_15', res).throughput_mpts:.1f}" if has_h3 else "--"
+            L.append(f"{lab} & Tri-State r{int(res)} & {v} & {shc.throughput_mpts:.1f} & {h3} & {old.throughput_mpts:.1f} & "
+                     f"{sh.throughput_mpts / s1.throughput_mpts:.1f} & {m1(sh.heap_bytes)} & {sh.build_seconds:.2f} \\\\")
+        for name, mth in (("S2 SI1", "s2_si1"), ("S2 SI10", "s2_si10")):
+            r = nyc_get(df, layer, mth)
+            L.append(f" & {name} & {r.throughput_mpts:.2f} & -- & -- & -- & {r.throughput_mpts / s1.throughput_mpts:.2f} & {m1(r.heap_bytes)} & "
+                     f"{r.build_seconds:.2f} \\\\")
+        if li < 2:
+            L.append("\\midrule")
+    L += ["\\bottomrule", "\\end{tabular}", "\\end{table*}"]
+    return "\n".join(L) + "\n"
+
+
+# ------------------------------------------------------------------------------------------------------------ nesting (§29.5)
+NEST_METHODS = [("hex", "hexagon core cells"), ("box", "Tri-State cell boxes"), ("prefix", "prefix regions")]
+
+
+def nesting_load() -> pd.DataFrame:
+    """nesting.csv of tools/nesting_probe: wrong pairs per (layer, res, cell classification, query)."""
+    return pd.read_csv(NESTING / "nesting.csv") if (NESTING / "nesting.csv").exists() else pd.DataFrame()
+
+
+def pct(v: float) -> str:
+    """Percentage with two significant digits and no exponent."""
+    for lim, d in ((1.0, 1), (0.1, 2), (0.01, 3), (0.001, 4)):
+        if v >= lim:
+            return f"{v:.{d}f}"
+    return f"{v:.5f}"
+
+
+def nesting_macros(nd) -> list[tuple[str, str, str]]:
+    out: list[tuple[str, str, str]] = []
+    if not len(nd):
+        return out
+    moved = nd.n_moved / nd.n_points * 100
+    anc = nd[nd["query"] == "anc15"]
+    out += [("nest.points_m", f"{nd.n_points.iloc[0] / 1e6:g}", "NYC taxi points in the nesting probe (millions)"),
+            ("nest.truth_m", f"{nd.truth_pairs.iloc[0] / 1e6:.2f}", "true pairs per layer (millions)"),
+            ("nest.moved.min", f"{moved.min():.1f}", "% of points whose res-15 ancestor differs from their own cell: min over res"),
+            ("nest.moved.max", f"{moved.max():.1f}", "max"),
+            ("nest.res.min", str(int(nd.res.min())), "lowest probed res"), ("nest.res.max", str(int(nd.res.max())), "highest probed res"),
+            ("nest.cell.total", str(int(nd[nd["query"] == "cell"].wrong_pairs.sum())), "wrong pairs when probing with the point's own cell, all rows"),
+            ("nest.prefix.total", str(int(anc[anc.method == "prefix"].wrong_pairs.sum())), "prefix regions: wrong pairs via the ancestor, all rows"),
+            ("nest.prefix.rows", str(int((nd.method == "prefix").sum())), "prefix rows (layers x res x queries)")]
+    for _, r in anc.iterrows():
+        k = f"nest.{r.layer}.r{int(r.res)}.{r.method}"
+        out += [(k, f"{int(r.wrong_pairs):,}", f"{r.method}: wrong pairs via cellToParent(res-15)"),
+                (f"{k}.fp", f"{int(r.false_pos):,}", "false positives"), (f"{k}.fn", f"{int(r.false_neg):,}", "false negatives"),
+                (f"{k}.pct", pct(r.wrong_pairs / r.truth_pairs * 100), "% of true pairs")]
+        if r.method == "hex":
+            box = anc[(anc.layer == r.layer) & (anc.res == r.res) & (anc.method == "box")]
+            if len(box) and int(box.wrong_pairs.iloc[0]) > 0:
+                out.append((f"nest.{r.layer}.r{int(r.res)}.hex_div_box", f"{r.wrong_pairs / box.wrong_pairs.iloc[0]:.0f}", "hex / box wrong pairs"))
+    return out
+
+
+def tab_nesting(nd) -> str:
+    anc = nd[nd["query"] == "anc15"]
+    ress = sorted(int(x) for x in anc.res.unique())
+    L = ["% GENERATED by latex/scripts/sync_results.py -- do not edit.", "\\begin{table}[t]", "\\centering",
+         f"\\caption{{Wrong (point, polygon) pairs when each of the {nd.n_points.iloc[0] / 1e6:g}M NYC points is keyed by its stored res-15 H3 "
+         f"cell and the index is probed with the ancestor \\texttt{{cellToParent}} returns ({nd.truth_pairs.iloc[0] / 1e6:.2f}M true pairs per layer). "
+         "\\emph{hex}: cells classified by their exact hexagon, core cells joined without a test, boundary cells refined exactly; "
+         "\\emph{box}: Tri-State's certified cell boxes; \\emph{prefix}: prefix regions. Probing with the point's own cell gives "
+         f"{int(nd[nd['query'] == 'cell'].wrong_pairs.sum())} wrong pairs for every method.}}",
+         "\\label{tab:nesting}", "\\footnotesize", "\\setlength{\\tabcolsep}{4pt}",
+         "\\begin{tabular}{@{}ll" + "r" * len(ress) + "@{}}", "\\toprule",
+         "Layer & Cells & " + " & ".join(f"r{r}" for r in ress) + " \\\\", "\\midrule"]
+    layers = [x for x in NYC_LAYERS if x in set(anc.layer)]
+    for li, layer in enumerate(layers):
+        for mi, (m, _) in enumerate(NEST_METHODS):
+            vals = []
+            for r in ress:
+                q = anc[(anc.layer == layer) & (anc.res == r) & (anc.method == m)]
+                vals.append(f"{int(q.wrong_pairs.iloc[0]):,}" if len(q) else "--")
+            L.append(f"{NYC_NAME[layer] if mi == 0 else ''} & {m} & " + " & ".join(vals) + " \\\\")
+        if li < len(layers) - 1:
+            L.append("\\midrule")
+    L += ["\\bottomrule", "\\end{tabular}", "\\end{table}"]
+    return "\n".join(L) + "\n"
+
+
 def render_macros(rows) -> str:
     env = (BENCH / "phase5_env.txt").read_text(encoding="utf-8").splitlines()
+    nyc_env = (NYC / "env.txt").read_text(encoding="utf-8").splitlines() if (NYC / "env.txt").exists() else []
+    nest_env = (NESTING / "env.txt").read_text(encoding="utf-8").splitlines() if (NESTING / "env.txt").exists() else []
     L = ["% GENERATED by latex/scripts/sync_results.py -- do not edit.",
          f"% Source: pip_engine/docs/results/benchmark/ ({env[1].strip() if len(env) > 1 else ''})",
+         f"% NYC keys (nyc.*): pip_engine/docs/results/nyc/ ({nyc_env[1].strip() if len(nyc_env) > 1 else 'missing'})",
+         f"% Nesting keys (nest.*): pip_engine/docs/results/nesting/ ({nest_env[1].strip() if len(nest_env) > 1 else 'missing'})",
          "% Use \\R{key}. A missing key renders as a red ??key.", "\\makeatletter",
          "\\providecommand{\\R}[1]{\\ifcsname pipR@#1\\endcsname\\csname pipR@#1\\endcsname\\else\\textcolor{red}{\\textbf{??\\detokenize{#1}}}\\fi}"]
     L += [f"\\expandafter\\def\\csname pipR@{k}\\endcsname{{{v}}}% {d}" for k, v, d in rows]
@@ -304,8 +525,14 @@ def main() -> None:
     df = rb.load(BENCH)
     t, t2, t3 = rb.table1(df), rb.table2(df), rb.table3(df)
     jz = rj.load(BENCH)
-    texts = {"results.tex": render_macros(macros(df, t, t2, t3, jz)), "tab_throughput.tex": tab_throughput(t),
-             "tab_resolution.tex": tab_resolution(t2), "tab_onthefly.tex": tab_onthefly(jz)}
+    nyc, nyc_meta = nyc_load()
+    nest = nesting_load()
+    texts = {"results.tex": render_macros(macros(df, t, t2, t3, jz) + nyc_macros(nyc, nyc_meta) + nesting_macros(nest)),
+             "tab_throughput.tex": tab_throughput(t), "tab_resolution.tex": tab_resolution(t2), "tab_onthefly.tex": tab_onthefly(jz)}
+    if len(nyc):
+        texts["tab_nyc.tex"] = tab_nyc(nyc, nyc_meta)
+    if len(nest):
+        texts["tab_nesting.tex"] = tab_nesting(nest)
     paper_style()
     tmp = GEN / ".check" if a.check else GEN
     tmp.mkdir(parents=True, exist_ok=True)
