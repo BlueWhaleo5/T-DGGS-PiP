@@ -97,7 +97,7 @@ class PolygonIndex {
                                              const std::string& stage1, const std::string& simd, std::size_t chunk,
                                              unsigned stats_sample_every, double grid_deg, unsigned build_threads,
                                              unsigned query_threads, std::vector<std::string> names, double expected_points,
-                                             std::size_t ram_budget_bytes) {
+                                             std::size_t ram_budget_bytes, bool shared) {
     if (polygons.empty()) throw py::value_error("cần ít nhất một đa giác");
     if (!names.empty() && names.size() != polygons.size()) throw py::value_error("names phải có cùng số phần tử với polygons");
     PolygonJoin::Options opt;
@@ -117,6 +117,7 @@ class PolygonIndex {
     opt.query_threads = query_threads;
     opt.auto_expected_points = expected_points;
     opt.auto_ram_budget_bytes = ram_budget_bytes;
+    opt.shared = shared;
     if (res && (*res < 0 || *res > 15)) throw py::value_error("res phải là None (tự chọn) hoặc trong [0, 15]");
     std::vector<Polygon> polys;
     polys.reserve(polygons.size());
@@ -184,8 +185,7 @@ class PolygonIndex {
 
   py::dict info(std::size_t i) const {
     if (i >= j_->size()) throw py::index_error("chỉ số đa giác ngoài phạm vi");
-    const TriStateIndex& idx = j_->index(i);
-    const BuildStats& s = idx.stats();
+    const BuildStats& s = j_->stats(i);
     const BBox& b = j_->bbox(i);
     py::dict d;
     d["name"] = names_[i];
@@ -199,7 +199,7 @@ class PolygonIndex {
     d["n_fallback"] = s.n_fallback;
     d["n_blocks"] = s.n_blocks;
     d["build_seconds"] = s.build_seconds;
-    d["memory_bytes"] = idx.memory_report().total();
+    d["memory_bytes"] = j_->index_bytes(i);
     return d;
   }
 
@@ -210,14 +210,9 @@ class PolygonIndex {
     std::vector<std::uint8_t> st;
     {
       py::gil_scoped_release nogil;
-      const TriStateIndex& idx = j_->index(i);
-      idx.for_each_interior_cell([&](CellId x) {
+      j_->for_each_cell_of(i, [&](CellId x, std::uint8_t s) {
         c.push_back(x);
-        st.push_back(1);
-      });
-      idx.for_each_boundary_cell([&](CellId x, std::size_t) {
-        c.push_back(x);
-        st.push_back(2);
+        st.push_back(s);
       });
     }
     return py::make_tuple(to_numpy(std::move(c)), to_numpy(std::move(st)));
@@ -229,6 +224,7 @@ class PolygonIndex {
   double build_seconds() const { return j_->build_seconds(); }
   unsigned query_threads() const { return j_->options().query_threads; }
   std::size_t memory_bytes() const { return j_->memory_bytes(); }
+  bool shared() const { return j_->shared_enabled(); }
   std::string simd() const {
     const auto& o = j_->options();
     return s2::name(s2::resolve(o.simd));
@@ -251,10 +247,11 @@ PYBIND11_MODULE(_core, m) {
                   py::arg("stage1") = "auto", py::arg("simd") = "auto", py::arg("chunk") = std::size_t{1} << 13,
                   py::arg("stats_sample_every") = 32U, py::arg("grid_deg") = 1.0, py::arg("build_threads") = 0U,
                   py::arg("query_threads") = 1U, py::arg("names") = std::vector<std::string>{}, py::arg("expected_points") = 1e6,
-                  py::arg("ram_budget_bytes") = std::size_t{0},
+                  py::arg("ram_budget_bytes") = std::size_t{0}, py::arg("shared") = true,
                   "Dựng chỉ mục cho danh sách đa giác; mỗi đa giác là danh sách vòng (k, 2) [lon, lat] độ (chẵn-lẻ: vòng sau là lỗ). "
                   "query_threads: số luồng mặc định của join / contains (1 = một luồng; 0 = mọi luồng phần cứng). res = None: tự chọn res "
-                  "bằng mô hình chi phí (§27) cho expected_points điểm và ngân sách bộ nhớ ram_budget_bytes (0 = không giới hạn); xem .res.")
+                  "bằng mô hình chi phí (§27) cho expected_points điểm và ngân sách bộ nhớ ram_budget_bytes (0 = không giới hạn); xem .res. "
+                  "shared (§28, chỉ layout succinct): join qua bảng ô dùng chung cho mọi đa giác; False = chỉ mục riêng từng đa giác + lưới lọc.")
       .def("join", &PolygonIndex::join, py::arg("lon"), py::arg("lat"), py::kw_only(), py::arg("threads") = py::none(),
            py::arg("cells") = py::none(),
            "Join mọi điểm với mọi đa giác -> (pt_idx int64, poly_id int32); điểm NaN / ngoài miền bị bỏ qua. threads: None = query_threads "
@@ -274,6 +271,7 @@ PYBIND11_MODULE(_core, m) {
       .def_property_readonly("query_threads", &PolygonIndex::query_threads)
       .def_property_readonly("memory_bytes", &PolygonIndex::memory_bytes)
       .def_property_readonly("simd", &PolygonIndex::simd)
+      .def_property_readonly("shared", &PolygonIndex::shared)
       .def("__len__", &PolygonIndex::size);
 
   m.def(

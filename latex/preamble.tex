@@ -1,23 +1,10 @@
-% Packages and macros. The document class is set in main.tex.
-\usepackage[T5,T1]{fontenc}   % T5 only for the Vietnamese author block (\vn); body text is T1
-\usepackage[utf8]{inputenc}
-\usepackage{cite}
-\usepackage{amsmath,amssymb}
-\let\proof\relax\let\endproof\relax  % IEEEtran defines its own proof; use amsthm's
-\usepackage{amsthm}
-\usepackage{booktabs}
-\usepackage{graphicx}
-\usepackage{xcolor}
+% Packages and macros. The document class (acmart, sigconf) is set in main.tex; acmart already loads amsmath, natbib, booktabs, graphicx,
+% xcolor, hyperref and defines theorem / lemma / definition / proof (do not load amsthm, amssymb or cite).
+\usepackage[T5,T1]{fontenc}   % T5 only for Vietnamese author names (\vn); body text is T1
 \usepackage{tikz}
 \usetikzlibrary{arrows.meta,positioning,shapes.geometric,fit}
-\usepackage{url}
-\usepackage[hidelinks]{hyperref}
 
-\newtheorem{definition}{Definition}
-\newtheorem{lemma}{Lemma}
-\newtheorem{theorem}{Theorem}
-
-\newcommand{\vn}[1]{{\fontencoding{T5}\selectfont #1}}  % Vietnamese text under pdfLaTeX
+\newcommand{\vn}[1]{{\fontencoding{T5}\fontfamily{cmr}\selectfont #1}}  % Vietnamese text under pdfLaTeX (vntex T5, Computer Modern)
 \newcommand{\Cin}{\mathcal{C}_{\mathrm{in}}}
 \newcommand{\Cout}{\mathcal{C}_{\mathrm{out}}}
 \newcommand{\Cbnd}{\mathcal{C}_{\mathrm{bnd}}}

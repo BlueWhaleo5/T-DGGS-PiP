@@ -85,17 +85,32 @@ TEST(PolygonJoin, MatchesExactGroundTruthAcrossChunksAndLayouts) {
   const Pts p = sample_points(polys, static_cast<std::size_t>(scaled(200000)), static_cast<std::size_t>(scaled(20000)));
   const PairVec expect = ground_truth(polys, p);
   ASSERT_GT(expect.size(), 1000U);
-  for (StoreLayout layout : {StoreLayout::Fast, StoreLayout::Compact})
+  struct Cfg {
+    StoreLayout layout;
+    bool shared;  // §28: bảng ô dùng chung (chỉ Succinct)
+  };
+  for (const Cfg cfg : {Cfg{StoreLayout::Succinct, true}, Cfg{StoreLayout::Succinct, false}, Cfg{StoreLayout::Fast, false},
+                        Cfg{StoreLayout::Compact, false}})
     for (int res : {7, 9}) {
+      const StoreLayout layout = cfg.layout;
       PolygonJoin::Options opt;
       opt.layout = layout;
+      opt.shared = cfg.shared;
       opt.chunk = 4099;             // khúc nhỏ, không chia hết số điểm: kiểm tra ranh giới khúc
       opt.stats_sample_every = 1;   // thống kê mọi truy vấn: đường có QueryPath phải khớp đường nhanh ở mọi điểm
       const PolygonJoin j(polys, res, opt);
+      EXPECT_EQ(j.shared_enabled(), cfg.shared);
       PolygonJoin::Pairs got;
       JoinMetrics m;
       j.join(p.lon.data(), p.lat.data(), p.lon.size(), got, &m);
-      EXPECT_EQ(sorted_pairs(got), expect) << "layout=" << static_cast<int>(layout) << " res=" << res;
+      EXPECT_EQ(sorted_pairs(got), expect) << "layout=" << static_cast<int>(layout) << " shared=" << cfg.shared << " res=" << res;
+      if (cfg.shared) {  // cell id cho sẵn (pre-indexed Level 1) qua bảng chung cũng phải đúng
+        std::vector<CellId> cells(p.lon.size());
+        H3VecEncoder(res).encode(p.lon.data(), p.lat.data(), p.lon.size(), cells.data());
+        PolygonJoin::Pairs pre;
+        j.join(p.lon.data(), p.lat.data(), p.lon.size(), pre, nullptr, std::nullopt, cells.data());
+        EXPECT_EQ(sorted_pairs(pre), expect) << "res=" << res << " (cell id cho sẵn)";
+      }
       EXPECT_EQ(m.pairs, expect.size());
       EXPECT_EQ(m.points, p.lon.size());
       EXPECT_EQ(m.points_invalid, 7U);
@@ -115,8 +130,8 @@ TEST(PolygonJoin, ParallelBuildAndConcurrentJoinsAgree) {
   par.build_threads = 4;
   const PolygonJoin a(polys, 8, seq), b(polys, 8, par);
   for (std::size_t i = 0; i < polys.size(); ++i) {
-    EXPECT_EQ(a.index(i).stats().n_interior, b.index(i).stats().n_interior);
-    EXPECT_EQ(a.index(i).stats().n_boundary, b.index(i).stats().n_boundary);
+    EXPECT_EQ(a.stats(i).n_interior, b.stats(i).n_interior);
+    EXPECT_EQ(a.stats(i).n_boundary, b.stats(i).n_boundary);
   }
   PolygonJoin::Pairs ref;
   a.join(p.lon.data(), p.lat.data(), p.lon.size(), ref);
@@ -207,9 +222,10 @@ TEST(PolygonJoin, UnionBBoxGridKeepsMemorySmallForFineGrid) {
   polys.push_back(Polygon{{{{-74.25, 40.50}, {-74.05, 40.50}, {-74.05, 40.62}, {-74.25, 40.62}}}});
   PolygonJoin::Options o;
   o.grid_deg = 0.02;
+  o.shared = false;  // đo riêng lưới lọc (memory_bytes của đường §28 có thêm bảng ô chung)
   const PolygonJoin j(polys, 9, o);
   std::size_t idx_bytes = 0;
-  for (std::size_t k = 0; k < j.size(); ++k) idx_bytes += j.index(k).memory_report().total();
+  for (std::size_t k = 0; k < j.size(); ++k) idx_bytes += j.index_bytes(k);
   const std::size_t grid_bytes = j.memory_bytes() - idx_bytes;
   EXPECT_LT(grid_bytes, std::size_t{64} << 10) << "lưới lọc phải chỉ phủ hộp bao hợp";
   const BBox u = j.union_bbox();
@@ -230,6 +246,35 @@ TEST(PolygonJoin, UnionBBoxGridKeepsMemorySmallForFineGrid) {
   PolygonJoin::Pairs out;
   j.join(p.lon.data(), p.lat.data(), p.lon.size(), out);
   EXPECT_EQ(sorted_pairs(out), ground_truth(polys, p));
+}
+
+// §28: với bảng ô chung, chỉ mục riêng của từng đa giác đã gộp rồi hủy (index(i) ném lỗi; stats(i) / exact(i) còn); các ô của từng đa giác đọc
+// lại từ bảng chung phải đúng bằng các ô của chỉ mục riêng (đường cũ), và thống kê dựng giống hệt.
+TEST(PolygonJoin, SharedTableKeepsPerPolygonCellsAndFreesLookupTables) {
+  const std::vector<Polygon> polys = sample_polygons();
+  PolygonJoin::Options on, off;
+  off.shared = false;
+  const PolygonJoin js(polys, 8, on), jo(polys, 8, off);
+  ASSERT_TRUE(js.shared_enabled());
+  ASSERT_FALSE(jo.shared_enabled());
+  EXPECT_THROW((void)js.index(0), std::logic_error);
+  EXPECT_NO_THROW((void)jo.index(0));
+  for (std::size_t k = 0; k < polys.size(); ++k) {
+    std::vector<std::pair<CellId, std::uint8_t>> a, b;
+    js.for_each_cell_of(k, [&](CellId c, std::uint8_t st) { a.emplace_back(c, st); });
+    jo.for_each_cell_of(k, [&](CellId c, std::uint8_t st) { b.emplace_back(c, st); });
+    std::sort(a.begin(), a.end());
+    std::sort(b.begin(), b.end());
+    EXPECT_EQ(a, b) << "đa giác " << k;
+    EXPECT_EQ(std::count_if(b.begin(), b.end(), [](const auto& x) { return x.second == 2; }),
+              static_cast<std::ptrdiff_t>(jo.index(k).stats().n_boundary));
+    EXPECT_EQ(js.stats(k).n_boundary, jo.stats(k).n_boundary);
+    EXPECT_EQ(js.stats(k).n_interior, jo.stats(k).n_interior);
+    EXPECT_EQ(js.index_bytes(k), jo.index(k).succinct_store().memory().total());
+  }
+  // Vài đa giác lớn chồng nhau: bảng chung tốn hơn (từ ô 4 byte cho khối không đồng nhất, danh sách ở vùng chồng) — ở đây ~×2; với nhiều đa
+  // giác nhỏ thì nhỏ hơn đường cũ (NYC census ×0.5–0.7, §28.7). Chặn trên để phát hiện hồi quy bộ nhớ.
+  EXPECT_LT(js.memory_bytes(), 3 * jo.memory_bytes());
 }
 
 TEST(PolygonJoin, EmptyInputAndInvalidPolygons) {

@@ -152,11 +152,26 @@ class TriStateIndex {
     });
   }
 
+  // Duyệt mọi ô Fallback (f(CellId)): ô có hộp phẳng không hợp lệ (cắt antimeridian / gần cực), trả lời bằng exact toàn đa giác.
+  template <class F>
+  void for_each_fallback_cell(F&& f) const {
+    fallback_.for_each([&](CellId c, std::uint32_t) { f(c); });
+  }
+
   // Duyệt các khối chữ số (f(const CellBlockTable::Entry&)) và kích thước bảng khối: dùng cho đo đạc/đối chứng.
   template <class F>
   void for_each_block(F&& f) const {
     blocks_.for_each(f);
   }
+
+  // §28: phần còn cần sau khi các ô của chỉ mục đã được gộp vào bảng ô chung của PolygonJoin: kho ô biên Succinct (chỉ số k giữ nguyên),
+  // vị từ exact, thống kê dựng và bộ nhớ của kho. Chỉ mục bị tiêu thụ (dùng tiếp là lỗi). Yêu cầu layout Succinct.
+  struct Parts {
+    SuccinctBoundaryStore store;
+    std::unique_ptr<AcceleratedPip> exact;
+    BuildStats stats;
+  };
+  Parts into_parts() &&;
   std::size_t block_table_bytes() const { return blocks_.bytes(); }
   CellId block_key(CellId c) const { return codec_.key(c); }
 

@@ -1,0 +1,25 @@
+% Packages and macros. The document class is set in main.tex.
+\usepackage[T5,T1]{fontenc}   % T5 only for the Vietnamese author block (\vn); body text is T1
+\usepackage[utf8]{inputenc}
+\usepackage{cite}
+\usepackage{amsmath,amssymb}
+\let\proof\relax\let\endproof\relax  % IEEEtran defines its own proof; use amsthm's
+\usepackage{amsthm}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,shapes.geometric,fit}
+\usepackage{url}
+\usepackage[hidelinks]{hyperref}
+
+\newtheorem{definition}{Definition}
+\newtheorem{lemma}{Lemma}
+\newtheorem{theorem}{Theorem}
+
+\newcommand{\vn}[1]{{\fontencoding{T5}\selectfont #1}}  % Vietnamese text under pdfLaTeX
+\newcommand{\Cin}{\mathcal{C}_{\mathrm{in}}}
+\newcommand{\Cout}{\mathcal{C}_{\mathrm{out}}}
+\newcommand{\Cbnd}{\mathcal{C}_{\mathrm{bnd}}}
+\newcommand{\orient}{\operatorname{orient2d}}
+\newcommand{\x}{\ensuremath{\times}}

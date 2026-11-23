@@ -357,7 +357,18 @@ TriStateIndex TriStateIndex::build(const Polygon& poly, int res, const TriStateO
   CellBlockTable& T = idx.blocks_;
   T = CellBlockTable(1024);
   std::size_t n_in = 0;
-  if (opt.flood == FloodMode::Blocks && res >= 2) {  // §16.5: loang theo khối 49 ô (giống hệt loang từng ô)
+  // §28: loang theo khối có chi phí cố định ~0.25 ms mỗi lần dựng (bảng kề 49 ô, 12 khối tổ tiên ngũ giác luôn xử lý từng ô) — nhỏ với đa giác
+  // cỡ quốc gia nhưng chiếm phần lớn khi dựng hàng chục nghìn đa giác nhỏ (khối phố NYC). Hộp bao chứa < kSmallFloodCells ô thì loang từng ô:
+  // hai cách cho chỉ mục GIỐNG HỆT (§16.5, test InteriorFlood.BlocksEqualCells*), chỉ khác tốc độ.
+  constexpr double kSmallFloodCells = 1024.0;
+  const bool small_poly = [&] {
+    const BBox bb = poly.bbox();
+    double area = 0.0;
+    getHexagonAreaAvgKm2(res, &area);
+    const double box_km2 = (bb.xmax - bb.xmin) * 111.32 * (bb.ymax - bb.ymin) * 111.32 * std::cos(0.5 * (bb.ymin + bb.ymax) * kDeg2Rad);
+    return box_km2 < kSmallFloodCells * area;
+  }();
+  if (opt.flood == FloodMode::Blocks && res >= 2 && !small_poly) {  // §16.5: loang theo khối 49 ô (giống hệt loang từng ô)
     n_in = flood_interior_blocks({pip, codec, res, bids, boundary_set, fallback_set, opt.build_threads}, T);
   } else {
     CellHash outside_seen(1 << 12);  // ô ngoài đã kiểm tra tại biên (vắng mặt = Cout); không lan truyền vùng ngoài
@@ -443,6 +454,11 @@ TriStateIndex TriStateIndex::build(const Polygon& poly, int res, const TriStateO
   if (opt.retain_reference) idx.reference_ = std::move(bcells);
   idx.stats_.build_seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
   return idx;
+}
+
+TriStateIndex::Parts TriStateIndex::into_parts() && {
+  if (layout_ != StoreLayout::Succinct) throw std::logic_error("TriStateIndex::into_parts: cần layout Succinct");
+  return Parts{std::move(succ_), std::move(pip_), stats_};
 }
 
 void TriStateIndex::reflatten(const BoundaryStore::Options& opt) {

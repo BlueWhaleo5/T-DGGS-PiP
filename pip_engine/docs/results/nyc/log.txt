@@ -1,34 +1,52 @@
 5000000 điểm; kiểm đúng sai trên 1000000 điểm đầu
 == boroughs: 5 đa giác, 80945 đỉnh; 995149 cặp đúng trên 1000000 điểm
-  tristate           res  9:   14.06 Mpts/s,   4976466 cặp, khác exact phẳng 0, dựng 0.07 s, 3.5 MB
-  tristate_cells     res  9:   20.76 Mpts/s,   4976466 cặp, khác exact phẳng 0, dựng 0.07 s, 3.5 MB
-  tristate           res 10:   14.27 Mpts/s,   4976466 cặp, khác exact phẳng 0, dựng 0.09 s, 4.0 MB
-  tristate_cells     res 10:   20.82 Mpts/s,   4976466 cặp, khác exact phẳng 0, dựng 0.09 s, 4.0 MB
-  tristate           res 11:   14.11 Mpts/s,   4976466 cặp, khác exact phẳng 0, dựng 0.14 s, 5.3 MB
-  tristate_cells     res 11:   20.89 Mpts/s,   4976466 cặp, khác exact phẳng 0, dựng 0.14 s, 5.3 MB
-  s2_si10                  :    8.80 Mpts/s,   4976466 cặp, khác exact phẳng 0, dựng 0.09 s, 1.8 MB, 0 đa giác S2 không dựng được
-  s2_si10_latlng           :    7.07 Mpts/s,   4976466 cặp, khác exact phẳng 0, dựng 0.09 s, 1.8 MB, 0 đa giác S2 không dựng được
-  s2_si1                   :   11.08 Mpts/s,   4976466 cặp, khác exact phẳng 0, dựng 0.15 s, 12.1 MB, 0 đa giác S2 không dựng được
-  s2_si1_latlng            :    8.66 Mpts/s,   4976466 cặp, khác exact phẳng 0, dựng 0.15 s, 12.1 MB, 0 đa giác S2 không dựng được
+  tristate               res 10:   13.52 Mpts/s,   4976466 cặp, khác exact phẳng 0, dựng 0.09 s, 5.7 MB (heap 12.1 MB)
+  tristate_cells         res 10:   20.02 Mpts/s,   4976466 cặp, khác exact phẳng 0, dựng 0.09 s, 5.7 MB (heap 12.1 MB)
+  tristate_shared        res 10:   25.79 Mpts/s,   4976466 cặp, khác exact phẳng 0, dựng 0.09 s, 5.9 MB (heap 12.3 MB)
+  tristate_shared_cells  res 10:   59.77 Mpts/s,   4976466 cặp, khác exact phẳng 0, dựng 0.09 s, 5.9 MB (heap 12.3 MB)
+  tristate               res 11:   13.85 Mpts/s,   4976466 cặp, khác exact phẳng 0, dựng 0.12 s, 6.9 MB (heap 13.3 MB)
+  tristate_cells         res 11:   19.85 Mpts/s,   4976466 cặp, khác exact phẳng 0, dựng 0.12 s, 6.9 MB (heap 13.3 MB)
+  tristate_shared        res 11:   28.90 Mpts/s,   4976466 cặp, khác exact phẳng 0, dựng 0.15 s, 7.4 MB (heap 13.8 MB)
+  tristate_shared_cells  res 11:   79.69 Mpts/s,   4976466 cặp, khác exact phẳng 0, dựng 0.15 s, 7.4 MB (heap 13.8 MB)
+  tristate               res 12:   13.67 Mpts/s,   4976466 cặp, khác exact phẳng 0, dựng 0.26 s, 11.6 MB (heap 18.0 MB)
+  tristate_cells         res 12:   20.17 Mpts/s,   4976466 cặp, khác exact phẳng 0, dựng 0.26 s, 11.6 MB (heap 18.0 MB)
+  tristate_shared        res 12:   27.74 Mpts/s,   4976466 cặp, khác exact phẳng 0, dựng 0.47 s, 13.1 MB (heap 19.5 MB)
+  tristate_shared_cells  res 12:   75.92 Mpts/s,   4976466 cặp, khác exact phẳng 0, dựng 0.47 s, 13.1 MB (heap 19.5 MB)
+  s2_si10                      :    9.28 Mpts/s,   4976466 cặp, khác exact phẳng 0, dựng 0.10 s, 1.8 MB (heap 7.3 MB), 0 đa giác S2 không dựng được
+  s2_si10_latlng               :    7.49 Mpts/s,   4976466 cặp, khác exact phẳng 0, dựng 0.10 s, 1.8 MB (heap 7.3 MB), 0 đa giác S2 không dựng được
+  s2_si1                       :   11.95 Mpts/s,   4976466 cặp, khác exact phẳng 0, dựng 0.18 s, 12.1 MB (heap 24.5 MB), 0 đa giác S2 không dựng được
+  s2_si1_latlng                :    9.07 Mpts/s,   4976466 cặp, khác exact phẳng 0, dựng 0.18 s, 12.1 MB (heap 24.5 MB), 0 đa giác S2 không dựng được
 == neighborhoods: 195 đa giác, 111968 đỉnh; 995151 cặp đúng trên 1000000 điểm
-  tristate           res  9:    5.55 Mpts/s,   4976468 cặp, khác exact phẳng 0, dựng 0.04 s, 5.7 MB
-  tristate_cells     res  9:    6.27 Mpts/s,   4976468 cặp, khác exact phẳng 0, dựng 0.04 s, 5.7 MB
-  tristate           res 10:    6.09 Mpts/s,   4976468 cặp, khác exact phẳng 0, dựng 0.07 s, 7.2 MB
-  tristate_cells     res 10:    6.81 Mpts/s,   4976468 cặp, khác exact phẳng 0, dựng 0.07 s, 7.2 MB
-  tristate           res 11:    6.73 Mpts/s,   4976468 cặp, khác exact phẳng 0, dựng 0.12 s, 9.6 MB
-  tristate_cells     res 11:    7.69 Mpts/s,   4976468 cặp, khác exact phẳng 0, dựng 0.12 s, 9.6 MB
-  s2_si10                  :    4.24 Mpts/s,   4976468 cặp, khác exact phẳng 0, dựng 0.10 s, 2.7 MB, 0 đa giác S2 không dựng được
-  s2_si10_latlng           :    3.79 Mpts/s,   4976468 cặp, khác exact phẳng 0, dựng 0.10 s, 2.7 MB, 0 đa giác S2 không dựng được
-  s2_si1                   :    6.58 Mpts/s,   4976468 cặp, khác exact phẳng 0, dựng 0.18 s, 18.2 MB, 0 đa giác S2 không dựng được
-  s2_si1_latlng            :    5.53 Mpts/s,   4976468 cặp, khác exact phẳng 0, dựng 0.18 s, 18.2 MB, 0 đa giác S2 không dựng được
+  tristate               res 10:    7.01 Mpts/s,   4976468 cặp, khác exact phẳng 0, dựng 0.07 s, 9.5 MB (heap 17.4 MB)
+  tristate_cells         res 10:    8.16 Mpts/s,   4976468 cặp, khác exact phẳng 0, dựng 0.07 s, 9.5 MB (heap 17.4 MB)
+  tristate_shared        res 10:   17.46 Mpts/s,   4976468 cặp, khác exact phẳng 0, dựng 0.08 s, 9.6 MB (heap 17.2 MB)
+  tristate_shared_cells  res 10:   28.72 Mpts/s,   4976468 cặp, khác exact phẳng 0, dựng 0.08 s, 9.6 MB (heap 17.2 MB)
+  tristate               res 11:    7.26 Mpts/s,   4976468 cặp, khác exact phẳng 0, dựng 0.13 s, 11.9 MB (heap 19.8 MB)
+  tristate_cells         res 11:    8.87 Mpts/s,   4976468 cặp, khác exact phẳng 0, dựng 0.13 s, 11.9 MB (heap 19.8 MB)
+  tristate_shared        res 11:   18.60 Mpts/s,   4976468 cặp, khác exact phẳng 0, dựng 0.15 s, 12.9 MB (heap 20.5 MB)
+  tristate_shared_cells  res 11:   32.22 Mpts/s,   4976468 cặp, khác exact phẳng 0, dựng 0.15 s, 12.9 MB (heap 20.5 MB)
+  tristate               res 12:    7.28 Mpts/s,   4976468 cặp, khác exact phẳng 0, dựng 0.27 s, 19.8 MB (heap 27.7 MB)
+  tristate_cells         res 12:    8.90 Mpts/s,   4976468 cặp, khác exact phẳng 0, dựng 0.27 s, 19.8 MB (heap 27.7 MB)
+  tristate_shared        res 12:   19.85 Mpts/s,   4976468 cặp, khác exact phẳng 0, dựng 0.47 s, 23.5 MB (heap 31.1 MB)
+  tristate_shared_cells  res 12:   36.51 Mpts/s,   4976468 cặp, khác exact phẳng 0, dựng 0.47 s, 23.5 MB (heap 31.1 MB)
+  s2_si10                      :    4.11 Mpts/s,   4976468 cặp, khác exact phẳng 0, dựng 0.12 s, 2.7 MB (heap 7.9 MB), 0 đa giác S2 không dựng được
+  s2_si10_latlng               :    3.72 Mpts/s,   4976468 cặp, khác exact phẳng 0, dựng 0.12 s, 2.7 MB (heap 7.9 MB), 0 đa giác S2 không dựng được
+  s2_si1                       :    6.70 Mpts/s,   4976468 cặp, khác exact phẳng 0, dựng 0.23 s, 18.2 MB (heap 33.5 MB), 0 đa giác S2 không dựng được
+  s2_si1_latlng                :    5.69 Mpts/s,   4976468 cặp, khác exact phẳng 0, dựng 0.23 s, 18.2 MB (heap 33.5 MB), 0 đa giác S2 không dựng được
 == census: 38797 đa giác, 480310 đỉnh; 995149 cặp đúng trên 1000000 điểm
-  tristate           res  9:    0.61 Mpts/s,   4976466 cặp, khác exact phẳng 0, dựng 1.67 s, 108.3 MB
-  tristate_cells     res  9:    0.62 Mpts/s,   4976466 cặp, khác exact phẳng 0, dựng 1.67 s, 108.3 MB
-  tristate           res 10:    0.62 Mpts/s,   4976466 cặp, khác exact phẳng 0, dựng 1.67 s, 118.0 MB
-  tristate_cells     res 10:    0.62 Mpts/s,   4976466 cặp, khác exact phẳng 0, dựng 1.67 s, 118.0 MB
-  tristate           res 11:    0.61 Mpts/s,   4976466 cặp, khác exact phẳng 0, dựng 2.17 s, 133.2 MB
-  tristate_cells     res 11:    0.62 Mpts/s,   4976466 cặp, khác exact phẳng 0, dựng 2.17 s, 133.2 MB
-  s2_si10                  :    1.21 Mpts/s,   4976466 cặp, khác exact phẳng 14, dựng 0.62 s, 14.4 MB, 0 đa giác S2 không dựng được
-  s2_si10_latlng           :    1.18 Mpts/s,   4976466 cặp, khác exact phẳng 14, dựng 0.62 s, 14.4 MB, 0 đa giác S2 không dựng được
-  s2_si1                   :    1.65 Mpts/s,   4976466 cặp, khác exact phẳng 14, dựng 1.01 s, 70.8 MB, 0 đa giác S2 không dựng được
-  s2_si1_latlng            :    1.67 Mpts/s,   4976466 cặp, khác exact phẳng 14, dựng 1.01 s, 70.8 MB, 0 đa giác S2 không dựng được
+  tristate               res 10:    1.70 Mpts/s,   4976466 cặp, khác exact phẳng 0, dựng 0.47 s, 120.2 MB (heap 241.1 MB)
+  tristate_cells         res 10:    2.02 Mpts/s,   4976466 cặp, khác exact phẳng 0, dựng 0.47 s, 120.2 MB (heap 241.1 MB)
+  tristate_shared        res 10:    2.07 Mpts/s,   4976466 cặp, khác exact phẳng 0, dựng 0.48 s, 47.2 MB (heap 109.8 MB)
+  tristate_shared_cells  res 10:    2.07 Mpts/s,   4976466 cặp, khác exact phẳng 0, dựng 0.48 s, 47.2 MB (heap 109.8 MB)
+  tristate               res 11:    1.94 Mpts/s,   4976466 cặp, khác exact phẳng 0, dựng 0.81 s, 135.5 MB (heap 256.1 MB)
+  tristate_cells         res 11:    2.05 Mpts/s,   4976466 cặp, khác exact phẳng 0, dựng 0.81 s, 135.5 MB (heap 256.1 MB)
+  tristate_shared        res 11:    4.31 Mpts/s,   4976466 cặp, khác exact phẳng 0, dựng 0.87 s, 68.1 MB (heap 130.5 MB)
+  tristate_shared_cells  res 11:    4.88 Mpts/s,   4976466 cặp, khác exact phẳng 0, dựng 0.87 s, 68.1 MB (heap 130.5 MB)
+  tristate               res 12:    2.13 Mpts/s,   4976466 cặp, khác exact phẳng 0, dựng 1.96 s, 178.8 MB (heap 298.9 MB)
+  tristate_cells         res 12:    2.05 Mpts/s,   4976466 cặp, khác exact phẳng 0, dựng 1.96 s, 178.8 MB (heap 298.9 MB)
+  tristate_shared        res 12:    6.03 Mpts/s,   4976466 cặp, khác exact phẳng 0, dựng 2.27 s, 132.4 MB (heap 194.4 MB)
+  tristate_shared_cells  res 12:    7.30 Mpts/s,   4976466 cặp, khác exact phẳng 0, dựng 2.27 s, 132.4 MB (heap 194.4 MB)
+  s2_si10                      :    1.24 Mpts/s,   4976466 cặp, khác exact phẳng 14, dựng 0.67 s, 14.4 MB (heap 61.4 MB), 0 đa giác S2 không dựng được
+  s2_si10_latlng               :    1.21 Mpts/s,   4976466 cặp, khác exact phẳng 14, dựng 0.67 s, 14.4 MB (heap 61.4 MB), 0 đa giác S2 không dựng được
+  s2_si1                       :    1.75 Mpts/s,   4976466 cặp, khác exact phẳng 14, dựng 1.12 s, 70.8 MB (heap 150.1 MB), 0 đa giác S2 không dựng được
+  s2_si1_latlng                :    1.63 Mpts/s,   4976466 cặp, khác exact phẳng 14, dựng 1.12 s, 70.8 MB (heap 150.1 MB), 0 đa giác S2 không dựng được

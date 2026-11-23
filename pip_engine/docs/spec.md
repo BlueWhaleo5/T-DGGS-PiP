@@ -2915,3 +2915,121 @@ không chạm tới nguyên nhân (mỗi đa giác một chỉ mục, §26.3). B
   không kèm chú thích.
 - Mô hình chi phí hiệu chỉnh trên chính tập đa giác của benchmark (27.4): cần kiểm trên dữ liệu ngoài tập (vd. NYC, đa giác tổng hợp).
 - Census NYC vẫn là điểm yếu (cần bảng khối chung cho nhiều đa giác, §26.4).
+
+## 28. Bảng khối dùng chung cho join nhiều đa giác (THIẾT KẾ — chưa cài)
+
+Mục tiêu (quyết định 2026-11-22, hướng B): sửa điểm yếu §26 — join nhiều đa giác nhỏ (NYC census 38 797 đa giác) — để join của Tri-State
+vượt S2ShapeIndex rõ rệt trên đúng kịch bản cộng đồng dùng (ACT, EDBT'20). Mốc dừng: sau ~4 tuần, census ≥ ~×0.8 của S2 thì viết bài
+Regular; thấp hơn thì chuyển sang bài Short Research về tính chính xác (§25).
+
+### 28.1 Đo trước khi thiết kế (2026-11-22, 5M điểm taxi, một luồng)
+
+1. **Lưới lọc mới là nút thắt lớn nhất ở census.** Nhờ 2C (§27.3) lưới mịn mới dùng được (trước đó 0.005° cần ~10 GB). Quét `grid_deg`
+   (res tốt nhất trong 10–12, `nyc_bench`): census 0.62 (0.02°) → 1.14 (0.005°) → 1.55 (0.002°) → 1.56 (0.001°) → **1.62–1.75 (0.0005°)**
+   Mpts/s, so với S2 SI1 1.37–1.60 cùng lượt — tức **đã ngang S2 chỉ bằng chỉnh tham số**. Boroughs / neighborhoods hầu như không đổi (đã hơn
+   S2). Bộ nhớ census vẫn 120–184 MB (S2 SI1 71 MB, SI10 14 MB), dựng 1.8–3.5 s (S2 1.07 s).
+2. **Phân rã thời gian (`JoinMetrics`, census, lưới 0.002°):** lọc 169 ns/điểm, mã hóa 25 ns, **truy vấn 527 ns** — 2.14 đa giác ứng viên mỗi
+   điểm ⇒ ~245 ns mỗi cặp (điểm, đa giác), trong khi một truy vấn trên một đa giác lớn tốn 12–50 ns. Thời gian nằm ở việc gọi
+   `contains_batch_cells` của TỪNG đa giác với nhóm rất nhỏ (~4 điểm / đa giác / khúc 8 192 điểm): dựng khung pipeline, gom / rải, nhảy giữa
+   38 797 chỉ mục rời nhau trong bộ nhớ.
+3. **Cấu trúc ô khi gộp mọi đa giác vào một bảng** (`cell_stats.py`, 1M điểm):
+
+| Lớp · res | Ô (Cin / biên) | Điểm rơi vào ô Cin của đúng 1 đa giác | ô biên | Kiểm ô biên / điểm | Đa giác biên mỗi ô |
+|---|---|---|---|---|---|
+| boroughs r10 | 47 938 / 7 483 | 98.4% | 1.3% | 0.01 | 1: 95%, 2: 5% |
+| neighborhoods r11 | 326 147 / 46 951 | 79.9% | 19.7% | 0.40 | 1–2: 99% |
+| census r11 | 108 395 / 264 702 | 3.7% | 95.8% | 3.13 | 2: 57%, 3–6: 37% |
+| census r12 | 1 662 480 / 904 965 | 24.8% | 74.7% | 1.84 | 2: 81% |
+
+   Không ô nào là Cin của hơn một đa giác, không ô nào vừa Cin vừa biên (các lớp NYC là phân hoạch); thiết kế vẫn phải đúng với đa giác chồng nhau.
+
+### 28.2 Cấu trúc
+
+Một `SharedCellTable` cho MỌI đa giác, cùng một res, cùng `CellBlockCodec` (khối 49 ô con):
+
+- **Bảng khối chung** (cùng kiểu nhóm-16 thẻ u16 của `CellBlockTable`): khóa khối → `present_mask` (49 bit: ô có dữ liệu) + `rank_base`.
+  Ô có dữ liệu thứ k = rank_base + popcount có một **từ ô 32 bit**:
+  - bit 31 = 0: ô Cin của đúng một đa giác, 31 bit còn lại là chỉ số đa giác (trường hợp chung: 0 lần gián tiếp, trả cặp ngay);
+  - bit 31 = 1: chỉ số vào **danh sách ô** (CSR): các đa giác coi ô là Cin, rồi các cặp (đa giác, chỉ số ô biên trong kho của đa giác đó),
+    cờ Fallback. Ô vắng (không đa giác nào) = không có bit ⇒ không cặp.
+- **Kho ô biên:** giữ kho Succinct của từng đa giác (đã đúng, đã kiểm) nhưng ghép vào MỘT mảng liên tục (bảng cạnh, bản ghi, khe nối đuôi
+  nhau, chỉ số đổi gốc) để mọi ô biên của mọi đa giác nằm trong một vùng nhớ; truy vấn ô biên = `head` / `pair` / `scan` như hiện nay.
+- **Không còn chỉ mục riêng từng đa giác lúc truy vấn:** bỏ bảng khối, lưới thô, encoder của từng đa giác (ước lượng phần lớn 120–184 MB
+  của census là chi phí cố định × 38 797 — đo lại ở M3). Giữ `AcceleratedPip` từng đa giác cho đường hiếm (vi phạm hộp, Fallback, ô 0).
+- **Không cần lưới lọc hộp bao trên đường chính:** mã hóa trước, ô vắng là kết quả. Lưới hộp bao thô chỉ còn cho đường hiếm (ô 0 của điểm
+  hợp lệ, Fallback).
+- (M2) **Lưới thô chung:** ô thô res-2 mang trạng thái vắng / Cin-đầy của đúng một đa giác (kèm chỉ số) / hỗn hợp — trả cặp không cần mã
+  hóa mịn cho điểm sâu trong đa giác lớn (boroughs, quốc gia).
+
+### 28.3 Truy vấn (một khúc 256 điểm, cùng khung `batch_staged`)
+
+mã hóa (hoặc mã sẵn) → băm + prefetch bảng khối → tra: ô vắng bỏ; từ ô đơn → ghi cặp; từ ô danh sách → ghi cặp Cin, đẩy các (điểm, đa giác,
+k) biên vào hàng chờ + prefetch bản ghi → `head` → `pair` / `scan` → ghi cặp. Thứ tự đầu ra: theo điểm (trong khúc), rồi theo vị trí trong
+danh sách ô — tất định, không phụ thuộc số luồng.
+
+Ước lượng census r12: 25 (mã hóa) + ~30 (bảng) + 1.84 × ~40–60 (ô biên) ≈ 130–170 ns/điểm ⇒ **~6–8 Mpts/s, ~×4–5 S2 SI1**; neighborhoods
+r11 ≈ 25 + 30 + 0.4 × 50 ≈ 75 ns ⇒ ~13 Mpts/s (~×2 S2). Đây là ước lượng, chưa đo.
+
+### 28.4 Dựng
+
+Dựng từng đa giác như hiện nay (bộ dựng song song theo đa giác, §18), rồi GỘP: duyệt Cin / ô biên của mỗi chỉ mục, gom theo ô (sắp theo id
+ô), ghi từ ô / danh sách; nối kho Succinct; giải phóng phần riêng. Đúng vì mỗi chỉ mục con đã exact và gộp chỉ hợp trạng thái theo ô.
+Res chung chọn bằng mô hình §27.4 mở rộng cho nhiều đa giác (đã có `advise_resolution(vector<PolygonShape>)`, cần hiệu chỉnh lại cho chi
+phí mới).
+
+### 28.5 Kiểm
+
+Ground truth exact trên các tập của `test_polygon_join.cpp` (đa giác chồng nhau, lỗ, sát kinh tuyến 180°, NaN / ngoài miền, ranh giới khúc),
+so sánh với đường cũ, đa luồng giống hệt; `nyc_bench` thêm phương pháp `tristate_shared` (0 cặp khác exact phẳng); probe §25 cho chỉ mục chung.
+
+### 28.6 Các mốc
+
+| Mốc | Nội dung | Tiêu chí |
+|---|---|---|
+| M1 (~1–1.5 tuần) | bảng chung + truy vấn lô + test + `nyc_bench` | đúng 0 sai; census ≥ ×2 so với đường cũ ở lưới tốt nhất |
+| M2 | lưới thô chung có chỉ số đa giác | boroughs / quốc gia nhanh hơn M1 |
+| M3 | bộ nhớ (bỏ phần riêng, kho liền) + dựng song song phần gộp | bộ nhớ census cùng bậc S2 SI1 |
+| M4 | res tự chọn cho nhiều đa giác, Python API, đa luồng, benchmark chuẩn + spec | số cuối cho bài |
+
+Đường cũ (mỗi đa giác một chỉ mục) giữ làm tùy chọn để đo A/B đến khi bài xong.
+
+### 28.7 M1 đã cài (2026-11-23) và kết quả
+
+Cài trong `PolygonJoin` (`Options::shared`, mặc định bật, chỉ với layout Succinct; `false` = đường cũ để đo A/B):
+- `build_shared()`: gom (ô, đa giác, Cin / chỉ số ô biên / Fallback) của mọi chỉ mục con (song song theo đa giác), sắp theo id ô, ghi bảng
+  khối chung (`CellBlockTable`, `in_mask` = ô có mặt, `rank_base` = chỉ số từ ô đầu khối). Từ ô 32 bit: Cin của đúng một đa giác (chỉ số đa
+  giác) hoặc chỉ số danh sách CSR (đa giác, k). Danh sách không có ô biên (vùng chồng nhau) giống hệt nhau dùng chung một bản; khối mà mọi ô
+  có mặt cùng một từ ô («khối đồng nhất», `bnd_mask = kUniformBlock`) lưu từ ô ngay trong `rank_base`, không tốn từ ô nào.
+- Sau khi gộp, mỗi chỉ mục riêng bị tiêu thụ bằng `TriStateIndex::into_parts()`: chỉ giữ kho Succinct (chỉ số ô biên k giữ nguyên),
+  `AcceleratedPip` và thống kê dựng (`PolygonJoin::stores_`, `pips_`, `stats_`); bảng khối, tập Fallback, encoder và bản thân đối tượng
+  (~1.6 KB mỗi đa giác) bị hủy. `PolygonJoin::index(i)` khi đó ném `std::logic_error`; dùng `stats(i)`, `exact(i)`, `index_bytes(i)`. Lưới
+  thô riêng không còn được dựng (`coarse = false`).
+- `join_chunk_shared()`: khúc con 256 điểm: mã hóa → băm + prefetch → tra (ô vắng: xong; khối đồng nhất: từ ô có ngay) + prefetch từ ô →
+  cặp Cin / Fallback / hàng chờ ô biên → kiểm ô biên theo tầng như `batch_staged` (head → bản ghi phụ → cặp cạnh / quét). Mẫu thống kê
+  1/N tự kiểm với vị từ exact và với đường không theo tầng.
+- `contains(poly, Method::TriState)`, `for_each_cell_of`, Python `cells()` / `build(shared=…)` / `.shared` đi qua bảng chung.
+- Bộ dựng: đa giác có hộp bao < 1 024 ô loang vùng trong từng ô thay vì theo khối (chỉ mục GIỐNG HỆT, §16.5) — loang theo khối có chi phí
+  cố định ~0.25 ms mỗi đa giác: census r12 tổng CPU dựng 41.4 → 24.0 s, thời gian thực 3.9 → 2.2 s.
+
+Test: `PolygonJoin.MatchesExactGroundTruthAcrossChunksAndLayouts` (thêm Succinct có / không bảng chung, cell id cho sẵn),
+`SharedTableKeepsPerPolygonCellsAndFreesLookupTables`; pytest `test_layouts_agree` so bảng chung với đường cũ.
+
+**NYC, 5M điểm taxi, một luồng, lượt nhanh nhất của 3** (2026-11-23 01:04 giờ VN, cắm sạc, nhật ký sạch; đường cũ với lưới lọc 0.001° — tốt
+nhất của §28.1; `docs/results/nyc/`). Mpts/s; heap = RAM thật tăng thêm khi dựng (mallinfo2, gồm hình học và chỉ mục phụ), đo cho mọi phương
+pháp như nhau:
+
+| Lớp | res | Tri-State bảng chung (thô / mã sẵn) | Đường cũ (thô) | S2 SI1 (S2Point sẵn) | S2 SI10 | heap: bảng chung / đường cũ / S2 SI1 / SI10 | dựng: bảng chung / S2 SI1 |
+|---|---|---|---|---|---|---|---|
+| boroughs (5) | 11 | **28.9** / 79.7 | 13.9 | 12.0 | 9.3 | 13.8 / 13.3 / 24.5 / 7.3 MB | 0.15 / 0.18 s |
+| neighborhoods (195) | 12 | **19.9** / 36.5 | 7.3 | 6.7 | 4.1 | 31.1 / 27.7 / 33.5 / 7.9 MB | 0.47 / 0.23 s |
+| census (38 797) | 11 | **4.31** / 4.88 | 1.94 | 1.75 | 1.24 | **131** / 256 / 150 / 61 MB | **0.87** / 1.12 s |
+| census (38 797) | 12 | **6.03** / 7.30 | 2.13 | 1.75 | 1.24 | 194 / 299 / 150 / 61 MB | 2.27 / 1.12 s |
+
+- Bảng chung ÷ S2 SI1 (Tri-State nhận lon/lat thô, S2 nhận S2Point tính sẵn — bất lợi cho Tri-State): boroughs ×2.4, neighborhoods ×3.0,
+  census ×2.5 (r11) / ×3.4 (r12). Với mã ô sẵn (cách ACT đo): ×6.6 / ×5.4 / ×2.8 / ×4.2. 0 cặp khác vị từ exact phẳng ở mọi cấu hình
+  (S2: 14 cặp ở census — khác mô hình cạnh, §26).
+- Census r11: nhanh hơn S2 SI1 ×2.5, heap ×0.87, dựng ×0.78 — cả ba cùng lúc. So với S2 SI10 (bộ nhớ nhỏ nhất): ×3.5 tốc độ, ×2.1 heap.
+- Bảng chung ÷ đường cũ: census ×2.2–2.8, neighborhoods ×2.5–2.7, boroughs ×1.9–2.1; heap census ×0.51–0.65.
+- Heap census r11 còn lại (đo riêng từng phần, `heap_parts`): kho Succinct riêng của 38 797 đa giác (nhiều cấp phát nhỏ), AcceleratedPip
+  30 MB, bản sao đa giác 10.5 MB, bảng chung ~10 MB. Có thể giảm thêm bằng một kho ô biên liền cho mọi đa giác (chưa làm).
+- res 10 không có lợi cho census (ô ≈ cỡ khối phố: 6.5 kiểm ô biên mỗi điểm, §28.1): chọn res cho nhiều đa giác nhỏ phải theo cỡ đa giác.

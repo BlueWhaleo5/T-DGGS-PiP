@@ -6,17 +6,23 @@
 // Phương pháp (một luồng, lấy lượt nhanh nhất của --reps):
 //   tristate         PolygonJoin::join nhận lon/lat thô: lọc hộp bao + mã hóa H3 + truy vấn (chi phí mã hóa NẰM TRONG phép đo)
 //   tristate_cells   như trên nhưng mã ô H3 của điểm đã tính sẵn (kịch bản pre-indexed; cách ACT đo: mã ô tính trước khi đo)
+//   tristate_shared  §28: bảng ô dùng chung cho mọi đa giác (PolygonJoin::Options::shared); tristate / tristate_cells là đường cũ (shared =
+//                    false: chỉ mục riêng từng đa giác + lưới lọc hộp bao --grid). Hậu tố _cells: mã ô sẵn.
 //   s2_si10, s2_si1  MutableS2ShapeIndex (tối đa 10 / 1 cạnh mỗi ô, như SI10 / SI1 của ACT) + S2ContainsPointQuery, mô hình đỉnh CLOSED;
 //                    nhận S2Point tính sẵn. Hậu tố _latlng: đổi lat/lng → S2Point nằm trong phép đo.
 // Ngữ nghĩa KHÁC nhau: Tri-State dùng cạnh thẳng trong (kinh độ, vĩ độ) như GEOS; S2 dùng cạnh trắc địa trên cầu. Ở cỡ khối phố NYC hai
 // mô hình lệch nhau cỡ micromet tới milimet, nên một số điểm sát cạnh được phân khác nhau: cột diff_vs_planar đếm số cặp (điểm, đa giác)
 // khác với vị từ exact phẳng trên --truth điểm đầu (Tri-State phải = 0; S2 khác 0 không có nghĩa S2 sai).
+// Bộ nhớ: index_bytes = số tự báo (PolygonJoin::memory_bytes / MutableS2ShapeIndex::SpaceUsed — cả hai KHÔNG tính hình học), heap_bytes = heap
+// thật tăng thêm khi dựng (mallinfo2 sau malloc_trim; gồm bản sao đa giác, AcceleratedPip / S2Polygon) — dùng heap_bytes để so.
 // Ghi <DIR>/results.csv và <DIR>/env.txt.
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
+#include <malloc.h>
+
 #include <memory>
 #include <sstream>
 #include <string>
@@ -39,6 +45,14 @@ using namespace pip;
 namespace {
 
 double now_s() { return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
+
+// Heap đang dùng (glibc): đo RAM thật của cả cấu trúc — kể cả bản sao hình học và chỉ mục phụ — cho mọi phương pháp như nhau, vì
+// MutableS2ShapeIndex::SpaceUsed() không tính các S2Polygon (kèm chỉ mục riêng của chúng) và PolygonJoin::memory_bytes() không tính đa giác
+// và AcceleratedPip.
+std::size_t heap_in_use() {
+  const struct mallinfo2 m = mallinfo2();
+  return m.uordblks + m.hblkhd;
+}
 
 std::vector<Polygon> load_polys(const std::string& path) {
   std::ifstream in(path);
@@ -114,7 +128,7 @@ std::size_t sym_diff(const Keys& a, const Keys& b) {
 struct Row {
   std::string layer, method;
   int res = 0;
-  std::size_t n_points = 0, pairs = 0, mem = 0, diff = 0, failed = 0;
+  std::size_t n_points = 0, pairs = 0, mem = 0, diff = 0, failed = 0, heap = 0;
   double build_s = 0, mpts = 0;
 };
 
@@ -170,17 +184,25 @@ int main(int argc, char** argv) {
     const Keys truth = planar_truth(polys, lon.data(), lat.data(), n_truth);
     std::printf("== %s: %zu đa giác, %zu đỉnh; %zu cặp đúng trên %zu điểm\n", layer, polys.size(), nv, truth.size(), n_truth);
 
-    for (int res : ress) {
+    for (int res : ress)
+      for (int shared = 0; shared < 2; ++shared) {  // §28: đường cũ (chỉ mục riêng từng đa giác + lưới lọc) và bảng ô dùng chung
       PolygonJoin::Options opt;
       opt.grid_deg = grid;
       opt.stats_sample_every = 0;
       opt.query_threads = 1;
+      opt.shared = shared != 0;
+      malloc_trim(0);
+      const std::size_t h0 = heap_in_use();
       const PolygonJoin join(polys, res, opt);
+      malloc_trim(0);
+      const std::size_t heap = heap_in_use() - std::min(heap_in_use(), h0);
       const H3VecEncoder enc(res);
       std::vector<CellId> cells(n);
       enc.encode(lon.data(), lat.data(), n, cells.data());
       for (int pre = 0; pre < 2; ++pre) {
-        Row r{layer, pre ? "tristate_cells" : "tristate", res, n, 0, join.memory_bytes(), 0, 0, join.build_seconds(), 0};
+        const std::string method = std::string(shared ? "tristate_shared" : "tristate") + (pre ? "_cells" : "");
+        Row r{layer, method, res, n, 0, join.memory_bytes(), 0, 0, 0, join.build_seconds(), 0};
+        r.heap = heap;
         double best = 1e300;
         PolygonJoin::Pairs pr;
         for (int rep = 0; rep < reps; ++rep) {
@@ -192,15 +214,17 @@ int main(int argc, char** argv) {
         r.pairs = pr.point.size(), r.mpts = n / best / 1e6, r.diff = sym_diff(keys_of(pr, n_truth), truth);
         tri_bad += r.diff;
         rows.push_back(r);
-        std::printf("  %-18s res %2d: %7.2f Mpts/s, %9zu cặp, khác exact phẳng %zu, dựng %.2f s, %.1f MB\n", r.method.c_str(), res, r.mpts, r.pairs,
-                    r.diff, r.build_s, r.mem / 1e6);
+        std::printf("  %-22s res %2d: %7.2f Mpts/s, %9zu cặp, khác exact phẳng %zu, dựng %.2f s, %.1f MB (heap %.1f MB)\n", r.method.c_str(), res,
+                    r.mpts, r.pairs, r.diff, r.build_s, r.mem / 1e6, r.heap / 1e6);
         std::fflush(stdout);
       }
-    }
+      }
 
     for (int max_edges : {10, 1}) {
       MutableS2ShapeIndex::Options io;
       io.set_max_edges_per_cell(max_edges);
+      malloc_trim(0);
+      const std::size_t h0 = heap_in_use();
       MutableS2ShapeIndex index(io);
       std::size_t failed = 0;
       const double tb = now_s();
@@ -224,8 +248,11 @@ int main(int argc, char** argv) {
       }
       index.ForceBuild();
       const double build_s = now_s() - tb;
+      malloc_trim(0);
+      const std::size_t heap = heap_in_use() - std::min(heap_in_use(), h0);
       for (int from_latlng = 0; from_latlng < 2; ++from_latlng) {
-        Row r{layer, std::string("s2_si") + std::to_string(max_edges) + (from_latlng ? "_latlng" : ""), 0, n, 0, index.SpaceUsed(), 0, failed, build_s, 0};
+        Row r{layer, std::string("s2_si") + std::to_string(max_edges) + (from_latlng ? "_latlng" : ""), 0, n, 0, index.SpaceUsed(), 0, failed, 0, build_s, 0};
+        r.heap = heap;
         double best = 1e300;
         Keys got;
         for (int rep = 0; rep < reps; ++rep) {
@@ -247,19 +274,19 @@ int main(int argc, char** argv) {
         std::sort(got.begin(), got.end());
         r.mpts = n / best / 1e6, r.diff = sym_diff(got, truth);
         rows.push_back(r);
-        std::printf("  %-18s       : %7.2f Mpts/s, %9zu cặp, khác exact phẳng %zu, dựng %.2f s, %.1f MB, %zu đa giác S2 không dựng được\n",
-                    r.method.c_str(), r.mpts, r.pairs, r.diff, r.build_s, r.mem / 1e6, failed);
+        std::printf("  %-22s       : %7.2f Mpts/s, %9zu cặp, khác exact phẳng %zu, dựng %.2f s, %.1f MB (heap %.1f MB), %zu đa giác S2 không dựng được\n",
+                    r.method.c_str(), r.mpts, r.pairs, r.diff, r.build_s, r.mem / 1e6, r.heap / 1e6, failed);
         std::fflush(stdout);
       }
     }
   }
   std::ofstream f(out_dir + "/results.csv");
-  f << "layer,method,res,n_points,pairs,throughput_mpts,build_seconds,index_bytes,diff_vs_planar,s2_build_failures\n";
+  f << "layer,method,res,n_points,pairs,throughput_mpts,build_seconds,index_bytes,heap_bytes,diff_vs_planar,s2_build_failures\n";
   for (const Row& r : rows)
     f << r.layer << ',' << r.method << ',' << r.res << ',' << r.n_points << ',' << r.pairs << ',' << r.mpts << ',' << r.build_s << ',' << r.mem << ','
-      << r.diff << ',' << r.failed << '\n';
+      << r.heap << ',' << r.diff << ',' << r.failed << '\n';
   std::ofstream env(out_dir + "/env.txt");
-  env << "nyc_bench (spec §26)\npoints=" << n << " truth_points=" << n_truth << " reps=" << reps << " grid_deg=" << grid
+  env << "nyc_bench (spec §26, §28)\npoints=" << n << " truth_points=" << n_truth << " reps=" << reps << " grid_deg=" << grid
       << "\nmột luồng; S2: MutableS2ShapeIndex + S2ContainsPointQuery (CLOSED), S2Builder UNDIRECTED, IdentitySnap\n";
   return tri_bad == 0 ? 0 : 1;
 }
