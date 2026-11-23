@@ -14,6 +14,7 @@
 #include "pip/core/exact_predicates.hpp"
 #include "pip/core/stage_profile.hpp"
 #include "pip/dggs/delta_bound.hpp"
+#include "pip/dggs/edge_sampling.hpp"
 #include "pip/dggs/interior_flood.hpp"
 #include "pip/dggs/resolution_advisor.hpp"
 
@@ -217,10 +218,13 @@ TriStateIndex TriStateIndex::build(const Polygon& poly, int res, const TriStateO
 
   double edge_km = 0.0;
   getHexagonEdgeLengthAvgKm(res, &edge_km);
-  // Mọi ô có hộp chạm cạnh phải nằm trong vòng 1 quanh ô của một mẫu. Ô q có hộp chạm cạnh tại x: tâm q cách x ≤ nửa đường chéo hộp (≈ 1.32 R
-  // với vùng ô, ≤ 1.091·√2 ≈ 1.54 R với vùng tiền tố §29 — đa giác 12 cạnh bán kính đỉnh 1.091 R); mẫu gần x nhất cách x ≤ nửa bước; tâm ô
-  // của mẫu cách mẫu ≤ R. Tâm ô ngoài vòng 1 cách ≥ 3 R (vòng 2 gần nhất), nên cần 1.54 R + nửa bước + R < 3 R. Bước 0.25 cạnh trung bình
-  // (≤ 0.18 R cục bộ, ô H3 to nhỏ lệch nhau tới ~1.4 lần) đủ cho vùng ô (≤ 2.5 R); vùng tiền tố dùng bước 0.125 (≤ 2.63 R).
+  // Tính đúng (§30) chỉ đòi tìm ĐỦ mọi ô mà cạnh đi qua VÙNG của ô — lục giác (cộng độ nới số học rất nhỏ), hoặc đa giác 12 cạnh bán kính
+  // đỉnh ρR / cos 15° ≈ 1.09 R của vùng tiền tố §29. Ô không được thăm thì pha 3 gán In / Out bằng PiP exact tại tâm ô rồi lan qua ô kề không
+  // phải ô biên: đúng khi vùng của nó không chạm cạnh. Ô chỉ có HỘP lon/lat chạm cạnh (góc hộp; hộp rất rộng ở vĩ độ cao) mà bị bỏ sót vẫn cho
+  // đáp án đúng. Cạnh đi vào vùng của ô q tại x; mẫu gần x nhất cách x ≤ nửa bước (edge_sample_segments: khoảng cách mẫu ≤ bước trên mặt
+  // cầu); tâm ô của mẫu cách mẫu ≤ R. Tâm ô ngoài vòng 1 cách ≥ 3 R (vòng 2 gần nhất), nên đủ khi 1.09 R + nửa bước + R < 3 R, tức bước
+  // < 1.8 R: bước 0.25 / 0.125 cạnh trung bình dư ≥ 5 lần kể cả ở ô H3 nhỏ hơn trung bình ~1.4 lần. Test BuilderCompleteness (cạnh dài ở vĩ
+  // độ 60–88.8°): bước 2 cạnh trung bình vẫn 0 ô sót; 4 cạnh thì sót ô và sai đáp án. Vùng tiền tố giữ bước 0.125 (chỉ thêm chi phí dựng).
   const double step_km = (prefix ? 0.125 : 0.25) * edge_km;
 
   // ---- 1. Rasterization bảo toàn: mọi ô mà cạnh đa giác chạm tới (hộp ô nới δ) ----------
@@ -260,10 +264,7 @@ TriStateIndex TriStateIndex::build(const Polygon& poly, int res, const TriStateO
     for (std::size_t ei = e0; ei < e1; ++ei) {
       const Edge& e = edges[ei];
       const Point a{e.x0, e.y0}, b{e.x1, e.y1};
-      const double mid_lat = 0.5 * (a.y + b.y) * kDeg2Rad;
-      const double dx_km = (b.x - a.x) * 111.32 * std::cos(mid_lat), dy_km = (b.y - a.y) * 111.32;
-      const double len_km = std::hypot(dx_km, dy_km);
-      const int n = std::max(1, static_cast<int>(std::ceil(len_km / std::max(step_km, 1e-9))));
+      const int n = edge_sample_segments(a, b, step_km);
       for (int i = 0; i <= n; ++i) {
         const double t = static_cast<double>(i) / n;
         W.sx.push_back(a.x + t * (b.x - a.x));

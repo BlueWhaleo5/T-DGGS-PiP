@@ -36,6 +36,7 @@ grafana_data/
 
 # --- Data (regenerate with tools/export_ne.py and `pipeline.py make-sample`) ---
 data/
+!latex/data/
 *.parquet
 joined.parquet
 

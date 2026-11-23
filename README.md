@@ -1,39 +1,46 @@
 # Join điểm-trong-đa-giác chính xác trên lưới H3 ba trạng thái
 
-Đây là bản cài đặt bằng C++20 của bài báo *Exact Algebraic Point-in-Polygon Joins via Tri-State Discrete Global Grids and
-Succinct Bitwise Boundary Encoding*.
+Đây là bản cài đặt bằng C++20 của bài báo *Exact Point-in-Polygon Joins on H3: Certified Classification for Coordinates and Stored
+Cell IDs* (bản thảo ở [`latex/`](latex/), SSTD 2027). Bản thảo đầu tiên mang tên *Exact Algebraic Point-in-Polygon Joins via Tri-State
+Discrete Global Grids and Succinct Bitwise Boundary Encoding* (`latex/archive/`).
 
-Bài toán: có hàng triệu điểm (lon, lat) và một hoặc nhiều đa giác, cần biết điểm nào nằm trong đa giác nào. Kết quả phải đúng với
-mọi điểm, kể cả điểm nằm ngay trên cạnh hay trên đỉnh, và phải chạy nhanh hơn các thư viện hình học hay dùng.
+Bài toán: có hàng triệu điểm (lon, lat) — hoặc mã ô H3 đã lưu sẵn — và một hoặc nhiều đa giác, cần biết điểm nào nằm trong đa giác nào.
+Kết quả phải đúng với mọi điểm, kể cả điểm nằm ngay trên cạnh hay trên đỉnh, và phải chạy nhanh hơn các thư viện hình học hay dùng.
 
 Ngoài phần lõi C++, repo còn có module Python, một pipeline ETL gắn Prometheus/Grafana, một dashboard Streamlit (bản đồ + so sánh theo kiểu demo của Juhász), và một bộ
-benchmark chạy bằng một lệnh để so với cách làm của Juhász, GEOS và slab SIMD.
+benchmark chạy bằng một lệnh để so với cách làm của Juhász, GEOS và Google S2.
 
 ## Kết quả
 
-Đo trên laptop AMD Ryzen 5 PRO 7530U (AVX2, WSL2, cắm sạc ~4 GHz) với 7 quốc gia lấy từ Natural Earth; benchmark chuẩn phiên bản 2,
-lượt 14/11/2026 (sau §25). Số liệu chi tiết xem ở [`docs/results/benchmark/README.md`](docs/results/benchmark/README.md); cách đo và các lần kiểm tra
-công bằng ở spec §22. Benchmark có ba loại điểm: rải đều trong hộp bao của đa giác (phần lớn nằm ngoài, trung vị 20% nằm trong), rải đều
-trong đa giác, và sát biên (lệch 1e-3…1e-9°, trường hợp xấu nhất). Các số dưới đây là trung vị 7 nước, một luồng, theo đúng thứ tự đó.
+Đo trên laptop AMD Ryzen 5 PRO 7530U (AVX2, WSL2, cắm sạc ~4 GHz). Mọi số là TRUNG VỊ của 7 lượt (độ phân tán IQR / trung vị: 1.8%
+ở benchmark chuẩn, 2.6% ở NYC); lượt 23/11/2026 (spec §30). Chi tiết: [`pip_engine/docs/results/benchmark/README.md`](pip_engine/docs/results/benchmark/README.md),
+spec §26–§30.
 
-- **Đúng tuyệt đối:** 0 điểm sai trên 149 triệu điểm khác nhau (617 triệu lần đánh giá), 0 điểm khác GEOS. Cách của Juhász sai 0.008–0.2%,
-  0.12–0.57% và 46–50% số điểm.
-- **Kiểm phản chứng tính chính xác (§25):** ngoài benchmark, `exactness_probe` thử 1.03 tỉ điểm lệch cỡ ulp quanh cạnh và đỉnh ô H3
-  (res 0–15) và 722 triệu điểm trên chỉ mục 7 nước: 0 phản ví dụ. Lần chạy đầu đã tìm ra một lỗi thật — sát 20 tâm mặt icosahedron,
-  `latLngToCell` của libh3 đặt điểm lệch tới u / sin r (do `acos`), đủ để ở res ≥ 12 một điểm rơi ra ngoài hộp của ô nó được gán vào;
-  hộp ô nay có thêm số hạng nới cho đúng sai số đó, kèm hai test hồi quy.
-- **So với phương pháp exact:** nhanh hơn GEOS PreparedGeometry ×24.8 / ×18.1 / ×8.2 và slab SIMD (cài đặt của dự án) ×10.9 / ×11.3 / ×4.1.
-- **So với Juhász:** dự án đo hai bản cùng tập ô và cùng encoder: bảng băm như mô tả của bài, và bảng tối ưu (chỉ lưu khóa, tra theo lô có
-  prefetch; nhanh hơn ×1.3–1.8, nhỏ hơn ×1.5). Tri-State ÷ Juhász như bài = ×5.46 / ×2.76 / ×1.05; **÷ Juhász tối ưu = ×2.96 / ×1.95 / ×0.62**.
-  Tức là trên điểm sát biên Tri-State chậm hơn Juhász tối ưu ở cả 7 nước (×0.42–0.76), đổi lại Juhász sai gần nửa số điểm đó.
-- **Phần lớn lợi thế trên điểm rải đều đến từ lưới thô** (§17): tắt nó đi thì Tri-State chậm đi ×3.3 / ×2.0 trên hai loại điểm rải đều
-  (điểm sát biên không đổi) và chỉ còn ngang Juhász tối ưu (×1.12 / ×0.95), dù vẫn đúng tuyệt đối.
-- **Bộ nhớ:** Tri-State 3.0–26.5 MB; Juhász 6.3–403 MB (bảng tối ưu 4.2–268 MB); GEOS và slab nhỏ nhất (0.15–3.4 MB) vì chỉ lưu cạnh.
-  Ở Việt Nam, Tri-State res 7 đã đúng tuyệt đối với 582 KB, còn Juhász cần res 10 (268–403 MB) mà vẫn sai 0.023%.
-- **12 luồng:** 449 triệu điểm/giây trên điểm rải đều trong hộp bao (×5.7 so với một luồng), 67 trên điểm sát biên.
-- **Theo cách đo của bài Juhász** (Bảng 4): khi chỉ mục đã dựng sẵn, Tri-State nhanh hơn GEOS ở 14/14 cấu hình. Khi mỗi truy vấn phải dựng
-  lại từ đầu, GEOS nhanh hơn ở 12/14 cấu hình nếu tính tách pha như bài, 9/14 nếu tính theo cách gọi engine thật (dựng + một lệnh
-  `contains_batch`), 5/14 khi chạy 12 luồng với bộ dựng song song. Chỗ còn thua là khi có quá ít điểm để bù thời gian dựng chỉ mục.
+**Join nhiều đa giác (taxi NYC, 12 triệu điểm × boroughs / neighborhoods / census blocks, spec §28–§30):**
+- 0 cặp (điểm, đa giác) khác vị từ exact phẳng trên cả 12 triệu điểm. Từ tọa độ thô, bảng ô dùng chung nhanh hơn Google S2ShapeIndex
+  ×2.4–3.4 ở res tốt nhất mỗi lớp (S2 được cho S2Point tính sẵn); từ mã ô res 15 lưu sẵn tới ×6.7.
+- Phân cấp H3 không lồng nhau: tổ tiên `cellToParent` của mã res 15 khác ô chứa điểm ở 6.5–6.7% điểm. Chỉ mục phân loại ô theo đúng lục
+  giác (ngữ nghĩa các chế độ chứa của H3 4.2) tra bằng tổ tiên đó sai tới 66 675 cặp trên census (7 585 ở res 11); phân loại theo vùng tiền
+  tố (Bổ đề §29.2, ρ = √3/(√7−1)) cho 0 cặp sai ở mọi cấu hình, với giá ×0.88–1.00 thông lượng trên tọa độ thô.
+
+**Một đa giác lớn (7 quốc gia Natural Earth; điểm đều trong hộp bao / đều trong đa giác / sát biên 1e-3…1e-9°; một luồng):**
+- **Đúng tuyệt đối:** 0 điểm sai trên 149 triệu điểm khác nhau, 0 điểm khác GEOS. Cách của Juhász sai 0.008–0.2%, 0.12–0.57% và 46–50% số
+  điểm; S2 (cạnh trắc địa) khác vị từ phẳng ở 14–24% điểm sát biên.
+- **So với phương pháp exact:** nhanh hơn GEOS PreparedGeometry ×25.0 / ×17.7 / ×8.08 và S2ShapeIndex SI1 ×6.42 / ×5.85 / ×4.55 (trung vị),
+  ở mọi nước.
+- **So với Juhász** (cùng tập ô, cùng encoder; bảng như bài và bảng tối ưu chỉ lưu khóa, nhanh hơn ×1.27–1.83): Tri-State ÷ Juhász tối ưu =
+  **×3.09 / ×1.99 / ×0.65** — trên điểm sát biên chậm hơn ở cả 7 nước (×0.42–0.79), đổi lại Juhász sai gần nửa số điểm đó. Với điểm đã
+  có mã ô và cùng bộ lọc hộp bao ở hai phía: ×0.58–0.84; chỉ có mã ô (không bên nào lọc được): ×0.71–1.47.
+- **Phần lớn lợi thế trên điểm rải đều đến từ lưới thô** (§17): tắt nó đi thì Tri-State chậm đi ×3.2 / ×2.1 và chỉ còn ngang Juhász tối ưu
+  (×1.13 / ×0.93), dù vẫn đúng tuyệt đối.
+- **Bộ nhớ:** Tri-State 3.0–26.5 MB; Juhász 6.3–403 MB (bảng tối ưu 4.2–268 MB); GEOS 0.3–3.4 MB và S2 1.1–18 MB nhỏ nhất vì chủ yếu lưu cạnh.
+- **12 luồng:** 373 triệu điểm/giây trên điểm rải đều trong hộp bao (×4.9 so với một luồng), 68 trên điểm sát biên.
+- **Kiểm phản chứng tính chính xác (§25):** `exactness_probe` thử 1.03 tỉ điểm lệch cỡ ulp quanh cạnh và đỉnh ô H3 (res 0–15) và 722 triệu
+  điểm trên chỉ mục 7 nước: 0 phản ví dụ. Lần chạy đầu đã tìm ra một lỗi thật — sát 20 tâm mặt icosahedron, `latLngToCell` của libh3 đặt
+  điểm lệch tới u / sin r (do `acos`; ở res 15, 30.2% điểm đối kháng sát tâm mặt bị libh3 gán khác bản tính 80-bit); hộp ô nay có số hạng
+  nới cho đúng sai số đó.
+- **On-the-fly** (kịch bản của bài Juhász, không gì dựng sẵn): GEOS vẫn nhanh hơn ở 6/14 cấu hình một luồng (12/14 nếu tính tách pha như
+  bài) — khi có quá ít điểm để bù thời gian dựng chỉ mục.
 
 Các thay đổi lớn sau bài báo, mỗi thay đổi có số đo trước/sau trong spec: lưới thô phân cấp (§17), dựng chỉ mục song song ×3.2–4.8 với
 12 luồng (§18), hộp ô chứng minh được thay cho δ(res) ước lượng (§19), bố cục Succinct mặc định — mỗi cạnh lưu một lần, bộ nhớ nhỏ hơn

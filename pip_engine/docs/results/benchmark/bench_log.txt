@@ -1,941 +1,649 @@
-bench start 2026-11-22 15:29:48 UTC
-phase5_bench: profile=full, TSC=1.965 GHz, xung nhịp lõi ước lượng=3.88 GHz, avx2=1 avx512=0, ghi /mnt/d/Code/T-DGGS-PiP/pip_engine/docs/results/benchmark/results.csv
+bench start 2026-11-23 12:35:45 UTC
+phase5_bench: profile=full, TSC=1.996 GHz, xung nhịp lõi ước lượng=4.05 GHz, avx2=1 avx512=0, ghi /mnt/d/Code/T-DGGS-PiP/pip_engine/docs/results/benchmark/results.csv
 
-=== BENCH: benchmark chuẩn — Tri-State vs Juhász vs GEOS vs slab (avx2), dữ liệu thật ===
+=== BENCH: benchmark chuẩn — Tri-State vs Juhász vs GEOS vs S2 (avx2), dữ liệu thật ===
 -- VNM (4141 đỉnh), res 9
-  tristate                   vec        avx2   uniform  res=9    114.571 Mpts/s     17.2 tick/pt  FPR=0 FNR=0  ram=4.57 MB
-  tristate_flat              vec        avx2   uniform  res=9     23.423 Mpts/s     84.0 tick/pt  FPR=0 FNR=0  ram=4.50 MB
-  juhasz                     vec        none   uniform  res=9      8.283 Mpts/s    237.5 tick/pt  FPR=0.000393 FNR=0.00117  ram=50.33 MB  (khác GEOS: Juhász không exact)
-  juhasz_tuned               vec        none   uniform  res=9     20.395 Mpts/s     96.5 tick/pt  FPR=0.000393 FNR=0.00117  ram=33.55 MB  (khác GEOS: Juhász không exact)
-  geos                       none       none   uniform  res=0      5.495 Mpts/s    357.9 tick/pt  FPR=0 FNR=0  ram=0.30 MB
-  slab                       none       avx2   uniform  res=0     10.186 Mpts/s    193.1 tick/pt  FPR=0 FNR=0  ram=0.15 MB
-  tristate                   vec        avx2   inside   res=9     97.278 Mpts/s     20.2 tick/pt  FPR=0 FNR=0  ram=4.57 MB
-  tristate_flat              vec        avx2   inside   res=9     27.380 Mpts/s     71.8 tick/pt  FPR=0 FNR=0  ram=4.50 MB
-  juhasz                     vec        none   inside   res=9     18.361 Mpts/s    107.1 tick/pt  FPR=0 FNR=0.0012  ram=50.33 MB  (khác GEOS: Juhász không exact)
-  juhasz_tuned               vec        none   inside   res=9     25.113 Mpts/s     78.3 tick/pt  FPR=0 FNR=0.0012  ram=33.55 MB  (khác GEOS: Juhász không exact)
-  geos                       none       none   inside   res=0      5.608 Mpts/s    350.7 tick/pt  FPR=0 FNR=0  ram=0.30 MB
-  slab                       none       avx2   inside   res=0     10.074 Mpts/s    195.2 tick/pt  FPR=0 FNR=0  ram=0.15 MB
-  tristate                   vec        avx2   boundary res=9     19.963 Mpts/s     98.6 tick/pt  FPR=0 FNR=0  ram=4.57 MB
-  tristate_flat              vec        avx2   boundary res=9     20.289 Mpts/s     97.0 tick/pt  FPR=0 FNR=0  ram=4.50 MB
-  juhasz                     vec        none   boundary res=9     13.270 Mpts/s    148.3 tick/pt  FPR=0.449 FNR=0.466  ram=50.33 MB  (khác GEOS: Juhász không exact)
-  juhasz_tuned               vec        none   boundary res=9     26.081 Mpts/s     75.4 tick/pt  FPR=0.449 FNR=0.466  ram=33.55 MB  (khác GEOS: Juhász không exact)
-  geos                       none       none   boundary res=0      3.806 Mpts/s    517.0 tick/pt  FPR=0 FNR=0  ram=0.30 MB
-  slab                       none       avx2   boundary res=0      7.477 Mpts/s    263.2 tick/pt  FPR=0 FNR=0  ram=0.15 MB
+  tristate                   vec        avx2   uniform  res=9    125.004 Mpts/s     16.0 tick/pt  FPR=0 FNR=0  ram=4.57 MB
+  tristate_flat              vec        avx2   uniform  res=9     29.206 Mpts/s     68.4 tick/pt  FPR=0 FNR=0  ram=4.50 MB
+  juhasz                     vec        none   uniform  res=9      9.864 Mpts/s    202.4 tick/pt  FPR=0.000393 FNR=0.00117  ram=50.33 MB  (khác GEOS: Juhász không exact)
+  juhasz_tuned               vec        none   uniform  res=9     22.978 Mpts/s     86.9 tick/pt  FPR=0.000393 FNR=0.00117  ram=33.55 MB  (khác GEOS: Juhász không exact)
+  geos                       none       none   uniform  res=0      5.743 Mpts/s    347.6 tick/pt  FPR=0 FNR=0  ram=0.30 MB
+  s2_si1                     none       none   uniform  res=0     12.226 Mpts/s    163.3 tick/pt  FPR=1.08e-06 FNR=2.73e-06  ram=1.13 MB  (khác GEOS: Juhász không exact)
+  tristate                   vec        avx2   inside   res=9    101.279 Mpts/s     19.7 tick/pt  FPR=0 FNR=0  ram=4.57 MB
+  tristate_flat              vec        avx2   inside   res=9     29.530 Mpts/s     67.6 tick/pt  FPR=0 FNR=0  ram=4.50 MB
+  juhasz                     vec        none   inside   res=9     19.329 Mpts/s    103.3 tick/pt  FPR=0 FNR=0.0012  ram=50.33 MB  (khác GEOS: Juhász không exact)
+  juhasz_tuned               vec        none   inside   res=9     26.675 Mpts/s     74.8 tick/pt  FPR=0 FNR=0.0012  ram=33.55 MB  (khác GEOS: Juhász không exact)
+  geos                       none       none   inside   res=0      5.748 Mpts/s    347.3 tick/pt  FPR=0 FNR=0  ram=0.30 MB
+  s2_si1                     none       none   inside   res=0     10.396 Mpts/s    192.0 tick/pt  FPR=0 FNR=2.5e-06  ram=1.13 MB  (khác GEOS: Juhász không exact)
+  tristate                   vec        avx2   boundary res=9     20.801 Mpts/s     96.0 tick/pt  FPR=0 FNR=0  ram=4.57 MB
+  tristate_flat              vec        avx2   boundary res=9     20.715 Mpts/s     96.4 tick/pt  FPR=0 FNR=0  ram=4.50 MB
+  juhasz                     vec        none   boundary res=9     13.894 Mpts/s    143.7 tick/pt  FPR=0.449 FNR=0.466  ram=50.33 MB  (khác GEOS: Juhász không exact)
+  juhasz_tuned               vec        none   boundary res=9     26.407 Mpts/s     75.6 tick/pt  FPR=0.449 FNR=0.466  ram=33.55 MB  (khác GEOS: Juhász không exact)
+  geos                       none       none   boundary res=0      3.829 Mpts/s    521.4 tick/pt  FPR=0 FNR=0  ram=0.30 MB
+  s2_si1                     none       none   boundary res=0      4.263 Mpts/s    468.3 tick/pt  FPR=0.197 FNR=0.163  ram=1.13 MB  (khác GEOS: Juhász không exact)
 -- NOR (15697 đỉnh), res 9
-  tristate                   vec        avx2   uniform  res=9    104.924 Mpts/s     18.8 tick/pt  FPR=0 FNR=0  ram=11.66 MB
-  tristate_flat              vec        avx2   uniform  res=9     24.609 Mpts/s     79.9 tick/pt  FPR=0 FNR=0  ram=11.54 MB
-  juhasz                     vec        none   uniform  res=9      8.784 Mpts/s    224.0 tick/pt  FPR=4.46e-05 FNR=0.00267  ram=100.66 MB  (khác GEOS: Juhász không exact)
-  juhasz_tuned               vec        none   uniform  res=9     18.390 Mpts/s    107.0 tick/pt  FPR=4.46e-05 FNR=0.00267  ram=67.11 MB  (khác GEOS: Juhász không exact)
-  geos                       none       none   uniform  res=0     10.022 Mpts/s    196.2 tick/pt  FPR=0 FNR=0  ram=0.89 MB
-  slab                       none       avx2   uniform  res=0      6.282 Mpts/s    313.1 tick/pt  FPR=0 FNR=0  ram=0.55 MB
-  tristate                   vec        avx2   inside   res=9     39.704 Mpts/s     49.5 tick/pt  FPR=0 FNR=0  ram=11.66 MB
-  tristate_flat              vec        avx2   inside   res=9     15.010 Mpts/s    131.0 tick/pt  FPR=0 FNR=0  ram=11.54 MB
-  juhasz                     vec        none   inside   res=9     14.031 Mpts/s    140.2 tick/pt  FPR=0 FNR=0.00293  ram=100.66 MB  (khác GEOS: Juhász không exact)
-  juhasz_tuned               vec        none   inside   res=9     17.596 Mpts/s    111.8 tick/pt  FPR=0 FNR=0.00293  ram=67.11 MB  (khác GEOS: Juhász không exact)
-  geos                       none       none   inside   res=0      2.895 Mpts/s    679.0 tick/pt  FPR=0 FNR=0  ram=0.89 MB
-  slab                       none       avx2   inside   res=0      3.793 Mpts/s    518.2 tick/pt  FPR=0 FNR=0  ram=0.55 MB
-  tristate                   vec        avx2   boundary res=9     12.364 Mpts/s    159.1 tick/pt  FPR=0 FNR=0  ram=11.66 MB
-  tristate_flat              vec        avx2   boundary res=9     12.336 Mpts/s    159.5 tick/pt  FPR=0 FNR=0  ram=11.54 MB
-  juhasz                     vec        none   boundary res=9      8.047 Mpts/s    244.4 tick/pt  FPR=0.459 FNR=0.47  ram=100.66 MB  (khác GEOS: Juhász không exact)
-  juhasz_tuned               vec        none   boundary res=9     17.262 Mpts/s    113.9 tick/pt  FPR=0.459 FNR=0.47  ram=67.11 MB  (khác GEOS: Juhász không exact)
-  geos                       none       none   boundary res=0      2.079 Mpts/s    946.0 tick/pt  FPR=0 FNR=0  ram=0.89 MB
-  slab                       none       avx2   boundary res=0      3.383 Mpts/s    581.5 tick/pt  FPR=0 FNR=0  ram=0.55 MB
+  tristate                   vec        avx2   uniform  res=9    110.196 Mpts/s     18.1 tick/pt  FPR=0 FNR=0  ram=11.66 MB
+  tristate_flat              vec        avx2   uniform  res=9     26.144 Mpts/s     76.4 tick/pt  FPR=0 FNR=0  ram=11.54 MB
+  juhasz                     vec        none   uniform  res=9      9.281 Mpts/s    215.1 tick/pt  FPR=4.46e-05 FNR=0.00267  ram=100.66 MB  (khác GEOS: Juhász không exact)
+  juhasz_tuned               vec        none   uniform  res=9     19.778 Mpts/s    100.9 tick/pt  FPR=4.46e-05 FNR=0.00267  ram=67.11 MB  (khác GEOS: Juhász không exact)
+  geos                       none       none   uniform  res=0      9.861 Mpts/s    202.4 tick/pt  FPR=0 FNR=0  ram=0.86 MB
+  s2_si1                     none       none   uniform  res=0     20.371 Mpts/s     98.0 tick/pt  FPR=8.12e-07 FNR=8.81e-05  ram=4.00 MB  (khác GEOS: Juhász không exact)
+  tristate                   vec        avx2   inside   res=9     43.704 Mpts/s     45.8 tick/pt  FPR=0 FNR=0  ram=11.66 MB
+  tristate_flat              vec        avx2   inside   res=9     18.879 Mpts/s    106.0 tick/pt  FPR=0 FNR=0  ram=11.54 MB
+  juhasz                     vec        none   inside   res=9     14.740 Mpts/s    135.7 tick/pt  FPR=0 FNR=0.00293  ram=100.66 MB  (khác GEOS: Juhász không exact)
+  juhasz_tuned               vec        none   inside   res=9     18.697 Mpts/s    107.0 tick/pt  FPR=0 FNR=0.00293  ram=67.11 MB  (khác GEOS: Juhász không exact)
+  geos                       none       none   inside   res=0      3.035 Mpts/s    658.3 tick/pt  FPR=0 FNR=0  ram=0.86 MB
+  s2_si1                     none       none   inside   res=0      7.988 Mpts/s    250.5 tick/pt  FPR=0 FNR=5.5e-05  ram=4.00 MB  (khác GEOS: Juhász không exact)
+  tristate                   vec        avx2   boundary res=9     13.893 Mpts/s    143.7 tick/pt  FPR=0 FNR=0  ram=11.66 MB
+  tristate_flat              vec        avx2   boundary res=9     14.210 Mpts/s    140.5 tick/pt  FPR=0 FNR=0  ram=11.54 MB
+  juhasz                     vec        none   boundary res=9      9.497 Mpts/s    210.3 tick/pt  FPR=0.459 FNR=0.47  ram=100.66 MB  (khác GEOS: Juhász không exact)
+  juhasz_tuned               vec        none   boundary res=9     18.619 Mpts/s    107.1 tick/pt  FPR=0.459 FNR=0.47  ram=67.11 MB  (khác GEOS: Juhász không exact)
+  geos                       none       none   boundary res=0      2.157 Mpts/s    924.4 tick/pt  FPR=0 FNR=0  ram=0.86 MB
+  s2_si1                     none       none   boundary res=0      4.042 Mpts/s    494.0 tick/pt  FPR=0.261 FNR=0.206  ram=4.00 MB  (khác GEOS: Juhász không exact)
 -- IDN (19301 đỉnh), res 8
-  tristate                   vec        avx2   uniform  res=8     71.320 Mpts/s     27.6 tick/pt  FPR=0 FNR=0  ram=7.01 MB
-  tristate_flat              vec        avx2   uniform  res=8     25.281 Mpts/s     77.8 tick/pt  FPR=0 FNR=0  ram=6.90 MB
-  juhasz                     vec        none   uniform  res=8     10.212 Mpts/s    192.5 tick/pt  FPR=0.000776 FNR=0.00303  ram=50.33 MB  (khác GEOS: Juhász không exact)
-  juhasz_tuned               vec        none   uniform  res=8     22.247 Mpts/s     88.4 tick/pt  FPR=0.000776 FNR=0.00303  ram=33.55 MB  (khác GEOS: Juhász không exact)
-  geos                       none       none   uniform  res=0      1.728 Mpts/s   1137.8 tick/pt  FPR=0 FNR=0  ram=1.06 MB
-  slab                       none       avx2   uniform  res=0      7.496 Mpts/s    262.2 tick/pt  FPR=0 FNR=0  ram=0.65 MB
-  tristate                   vec        avx2   inside   res=8     52.819 Mpts/s     37.1 tick/pt  FPR=0 FNR=0  ram=7.01 MB
-  tristate_flat              vec        avx2   inside   res=8     25.866 Mpts/s     75.7 tick/pt  FPR=0 FNR=0  ram=6.90 MB
-  juhasz                     vec        none   inside   res=8     18.910 Mpts/s    104.1 tick/pt  FPR=0 FNR=0.00308  ram=50.33 MB  (khác GEOS: Juhász không exact)
-  juhasz_tuned               vec        none   inside   res=8     25.595 Mpts/s     76.9 tick/pt  FPR=0 FNR=0.00308  ram=33.55 MB  (khác GEOS: Juhász không exact)
-  geos                       none       none   inside   res=0      1.382 Mpts/s   1421.8 tick/pt  FPR=0 FNR=0  ram=1.06 MB
-  slab                       none       avx2   inside   res=0      7.893 Mpts/s    249.6 tick/pt  FPR=0 FNR=0  ram=0.65 MB
-  tristate                   vec        avx2   boundary res=8     17.376 Mpts/s    112.7 tick/pt  FPR=0 FNR=0  ram=7.01 MB
-  tristate_flat              vec        avx2   boundary res=8     17.771 Mpts/s    110.2 tick/pt  FPR=0 FNR=0  ram=6.90 MB
-  juhasz                     vec        none   boundary res=8     12.238 Mpts/s    160.8 tick/pt  FPR=0.477 FNR=0.489  ram=50.33 MB  (khác GEOS: Juhász không exact)
-  juhasz_tuned               vec        none   boundary res=8     26.423 Mpts/s     74.5 tick/pt  FPR=0.477 FNR=0.489  ram=33.55 MB  (khác GEOS: Juhász không exact)
-  geos                       none       none   boundary res=0      1.274 Mpts/s   1544.2 tick/pt  FPR=0 FNR=0  ram=1.06 MB
-  slab                       none       avx2   boundary res=0      5.718 Mpts/s    344.1 tick/pt  FPR=0 FNR=0  ram=0.65 MB
+  tristate                   vec        avx2   uniform  res=8     73.759 Mpts/s     27.1 tick/pt  FPR=0 FNR=0  ram=7.01 MB
+  tristate_flat              vec        avx2   uniform  res=8     28.183 Mpts/s     70.8 tick/pt  FPR=0 FNR=0  ram=6.90 MB
+  juhasz                     vec        none   uniform  res=8     10.985 Mpts/s    181.7 tick/pt  FPR=0.000776 FNR=0.00303  ram=50.33 MB  (khác GEOS: Juhász không exact)
+  juhasz_tuned               vec        none   uniform  res=8     23.844 Mpts/s     83.7 tick/pt  FPR=0.000776 FNR=0.00303  ram=33.55 MB  (khác GEOS: Juhász không exact)
+  geos                       none       none   uniform  res=0      1.783 Mpts/s   1119.8 tick/pt  FPR=0 FNR=0  ram=1.06 MB
+  s2_si1                     none       none   uniform  res=0     10.644 Mpts/s    187.6 tick/pt  FPR=2.49e-07 FNR=1.01e-06  ram=5.10 MB  (khác GEOS: Juhász không exact)
+  tristate                   vec        avx2   inside   res=8     55.183 Mpts/s     36.5 tick/pt  FPR=0 FNR=0  ram=7.01 MB
+  tristate_flat              vec        avx2   inside   res=8     26.681 Mpts/s     75.0 tick/pt  FPR=0 FNR=0  ram=6.90 MB
+  juhasz                     vec        none   inside   res=8     19.834 Mpts/s     99.5 tick/pt  FPR=0 FNR=0.00308  ram=50.33 MB  (khác GEOS: Juhász không exact)
+  juhasz_tuned               vec        none   inside   res=8     26.509 Mpts/s     75.3 tick/pt  FPR=0 FNR=0.00308  ram=33.55 MB  (khác GEOS: Juhász không exact)
+  geos                       none       none   inside   res=0      1.406 Mpts/s   1416.4 tick/pt  FPR=0 FNR=0  ram=1.06 MB
+  s2_si1                     none       none   inside   res=0      8.516 Mpts/s    235.0 tick/pt  FPR=0 FNR=6e-07  ram=5.10 MB  (khác GEOS: Juhász không exact)
+  tristate                   vec        avx2   boundary res=8     18.523 Mpts/s    107.8 tick/pt  FPR=0 FNR=0  ram=7.01 MB
+  tristate_flat              vec        avx2   boundary res=8     18.886 Mpts/s    105.7 tick/pt  FPR=0 FNR=0  ram=6.90 MB
+  juhasz                     vec        none   boundary res=8     13.948 Mpts/s    144.1 tick/pt  FPR=0.477 FNR=0.489  ram=50.33 MB  (khác GEOS: Juhász không exact)
+  juhasz_tuned               vec        none   boundary res=8     26.967 Mpts/s     74.5 tick/pt  FPR=0.477 FNR=0.489  ram=33.55 MB  (khác GEOS: Juhász không exact)
+  geos                       none       none   boundary res=0      1.289 Mpts/s   1548.8 tick/pt  FPR=0 FNR=0  ram=1.06 MB
+  s2_si1                     none       none   boundary res=0      3.821 Mpts/s    526.2 tick/pt  FPR=0.169 FNR=0.124  ram=5.10 MB  (khác GEOS: Juhász không exact)
 -- CHL (17034 đỉnh), res 8
-  tristate                   vec        avx2   uniform  res=8     94.785 Mpts/s     20.7 tick/pt  FPR=0 FNR=0  ram=4.77 MB
-  tristate_flat              vec        avx2   uniform  res=8     28.258 Mpts/s     69.5 tick/pt  FPR=0 FNR=0  ram=4.64 MB
-  juhasz                     vec        none   uniform  res=8     16.677 Mpts/s    118.0 tick/pt  FPR=0.000279 FNR=0.00562  ram=25.17 MB  (khác GEOS: Juhász không exact)
-  juhasz_tuned               vec        none   uniform  res=8     25.033 Mpts/s     78.6 tick/pt  FPR=0.000279 FNR=0.00562  ram=16.78 MB  (khác GEOS: Juhász không exact)
-  geos                       none       none   uniform  res=0      3.931 Mpts/s    500.4 tick/pt  FPR=0 FNR=0  ram=0.90 MB
-  slab                       none       avx2   uniform  res=0      9.008 Mpts/s    218.1 tick/pt  FPR=0 FNR=0  ram=0.57 MB
-  tristate                   vec        avx2   inside   res=8     43.698 Mpts/s     45.1 tick/pt  FPR=0 FNR=0  ram=4.77 MB
-  tristate_flat              vec        avx2   inside   res=8     27.055 Mpts/s     72.8 tick/pt  FPR=0 FNR=0  ram=4.64 MB
-  juhasz                     vec        none   inside   res=8     22.341 Mpts/s     88.1 tick/pt  FPR=0 FNR=0.00573  ram=25.17 MB  (khác GEOS: Juhász không exact)
-  juhasz_tuned               vec        none   inside   res=8     29.038 Mpts/s     67.0 tick/pt  FPR=0 FNR=0.00573  ram=16.78 MB  (khác GEOS: Juhász không exact)
-  geos                       none       none   inside   res=0      4.043 Mpts/s    489.7 tick/pt  FPR=0 FNR=0  ram=0.90 MB
-  slab                       none       avx2   inside   res=0      1.888 Mpts/s   1044.5 tick/pt  FPR=0 FNR=0  ram=0.57 MB
-  tristate                   vec        avx2   boundary res=8     16.675 Mpts/s    119.0 tick/pt  FPR=0 FNR=0  ram=4.77 MB
-  tristate_flat              vec        avx2   boundary res=8     17.179 Mpts/s    115.0 tick/pt  FPR=0 FNR=0  ram=4.64 MB
-  juhasz                     vec        none   boundary res=8     15.088 Mpts/s    131.5 tick/pt  FPR=0.485 FNR=0.486  ram=25.17 MB  (khác GEOS: Juhász không exact)
-  juhasz_tuned               vec        none   boundary res=8     26.250 Mpts/s     75.6 tick/pt  FPR=0.485 FNR=0.486  ram=16.78 MB  (khác GEOS: Juhász không exact)
-  geos                       none       none   boundary res=0      2.120 Mpts/s    935.9 tick/pt  FPR=0 FNR=0  ram=0.90 MB
-  slab                       none       avx2   boundary res=0      1.432 Mpts/s   1385.6 tick/pt  FPR=0 FNR=0  ram=0.57 MB
+  tristate                   vec        avx2   uniform  res=8     97.388 Mpts/s     20.5 tick/pt  FPR=0 FNR=0  ram=4.77 MB
+  tristate_flat              vec        avx2   uniform  res=8     29.681 Mpts/s     67.3 tick/pt  FPR=0 FNR=0  ram=4.64 MB
+  juhasz                     vec        none   uniform  res=8     19.227 Mpts/s    103.8 tick/pt  FPR=0.000279 FNR=0.00562  ram=25.17 MB  (khác GEOS: Juhász không exact)
+  juhasz_tuned               vec        none   uniform  res=8     26.351 Mpts/s     75.8 tick/pt  FPR=0.000279 FNR=0.00562  ram=16.78 MB  (khác GEOS: Juhász không exact)
+  geos                       none       none   uniform  res=0      3.897 Mpts/s    512.3 tick/pt  FPR=0 FNR=0  ram=0.90 MB
+  s2_si1                     none       none   uniform  res=0     15.163 Mpts/s    131.7 tick/pt  FPR=3.15e-07 FNR=1.72e-05  ram=4.55 MB  (khác GEOS: Juhász không exact)
+  tristate                   vec        avx2   inside   res=8     46.037 Mpts/s     42.9 tick/pt  FPR=0 FNR=0  ram=4.77 MB
+  tristate_flat              vec        avx2   inside   res=8     28.564 Mpts/s     71.1 tick/pt  FPR=0 FNR=0  ram=4.64 MB
+  juhasz                     vec        none   inside   res=8     24.250 Mpts/s     82.3 tick/pt  FPR=0 FNR=0.00573  ram=25.17 MB  (khác GEOS: Juhász không exact)
+  juhasz_tuned               vec        none   inside   res=8     30.842 Mpts/s     64.7 tick/pt  FPR=0 FNR=0.00573  ram=16.78 MB  (khác GEOS: Juhász không exact)
+  geos                       none       none   inside   res=0      4.202 Mpts/s    475.6 tick/pt  FPR=0 FNR=0  ram=0.90 MB
+  s2_si1                     none       none   inside   res=0      8.416 Mpts/s    237.3 tick/pt  FPR=0 FNR=1.11e-05  ram=4.55 MB  (khác GEOS: Juhász không exact)
+  tristate                   vec        avx2   boundary res=8     18.148 Mpts/s    109.7 tick/pt  FPR=0 FNR=0  ram=4.77 MB
+  tristate_flat              vec        avx2   boundary res=8     18.471 Mpts/s    107.6 tick/pt  FPR=0 FNR=0  ram=4.64 MB
+  juhasz                     vec        none   boundary res=8     19.649 Mpts/s    101.1 tick/pt  FPR=0.485 FNR=0.486  ram=25.17 MB  (khác GEOS: Juhász không exact)
+  juhasz_tuned               vec        none   boundary res=8     27.851 Mpts/s     71.4 tick/pt  FPR=0.485 FNR=0.486  ram=16.78 MB  (khác GEOS: Juhász không exact)
+  geos                       none       none   boundary res=0      2.175 Mpts/s    913.7 tick/pt  FPR=0 FNR=0  ram=0.90 MB
+  s2_si1                     none       none   boundary res=0      3.992 Mpts/s    506.3 tick/pt  FPR=0.239 FNR=0.195  ram=4.55 MB  (khác GEOS: Juhász không exact)
 -- USA (35637 đỉnh), res 6
-  tristate                   vec        avx2   uniform  res=6     80.262 Mpts/s     24.7 tick/pt  FPR=0 FNR=0  ram=3.04 MB
-  tristate_flat              vec        avx2   uniform  res=6     28.056 Mpts/s     70.7 tick/pt  FPR=0 FNR=0  ram=3.03 MB
-  juhasz                     vec        none   uniform  res=6     24.141 Mpts/s     82.2 tick/pt  FPR=0.000365 FNR=0.00572  ram=6.29 MB  (khác GEOS: Juhász không exact)
-  juhasz_tuned               vec        none   uniform  res=6     27.637 Mpts/s     71.8 tick/pt  FPR=0.000365 FNR=0.00572  ram=4.19 MB  (khác GEOS: Juhász không exact)
-  geos                       none       none   uniform  res=0      3.621 Mpts/s    542.6 tick/pt  FPR=0 FNR=0  ram=1.87 MB
-  slab                       none       avx2   uniform  res=0     10.728 Mpts/s    184.0 tick/pt  FPR=0 FNR=0  ram=1.15 MB
-  tristate                   vec        avx2   inside   res=6     52.531 Mpts/s     37.4 tick/pt  FPR=0 FNR=0  ram=3.04 MB
-  tristate_flat              vec        avx2   inside   res=6     27.834 Mpts/s     70.6 tick/pt  FPR=0 FNR=0  ram=3.03 MB
-  juhasz                     vec        none   inside   res=6     29.013 Mpts/s     67.7 tick/pt  FPR=0 FNR=0.00554  ram=6.29 MB  (khác GEOS: Juhász không exact)
-  juhasz_tuned               vec        none   inside   res=6     31.757 Mpts/s     61.1 tick/pt  FPR=0 FNR=0.00554  ram=4.19 MB  (khác GEOS: Juhász không exact)
-  geos                       none       none   inside   res=0      2.925 Mpts/s    671.3 tick/pt  FPR=0 FNR=0  ram=1.87 MB
-  slab                       none       avx2   inside   res=0      4.222 Mpts/s    465.6 tick/pt  FPR=0 FNR=0  ram=1.15 MB
-  tristate                   vec        avx2   boundary res=6     11.897 Mpts/s    165.0 tick/pt  FPR=0 FNR=0  ram=3.04 MB
-  tristate_flat              vec        avx2   boundary res=6     12.245 Mpts/s    160.4 tick/pt  FPR=0 FNR=0  ram=3.03 MB
-  juhasz                     vec        none   boundary res=6     22.529 Mpts/s     87.2 tick/pt  FPR=0.488 FNR=0.509  ram=6.29 MB  (khác GEOS: Juhász không exact)
-  juhasz_tuned               vec        none   boundary res=6     29.248 Mpts/s     67.1 tick/pt  FPR=0.488 FNR=0.509  ram=4.19 MB  (khác GEOS: Juhász không exact)
-  geos                       none       none   boundary res=0      1.622 Mpts/s   1210.4 tick/pt  FPR=0 FNR=0  ram=1.87 MB
-  slab                       none       avx2   boundary res=0      2.236 Mpts/s    878.2 tick/pt  FPR=0 FNR=0  ram=1.15 MB
+  tristate                   vec        avx2   uniform  res=6     84.138 Mpts/s     23.5 tick/pt  FPR=0 FNR=0  ram=3.04 MB
+  tristate_flat              vec        avx2   uniform  res=6     29.230 Mpts/s     68.3 tick/pt  FPR=0 FNR=0  ram=3.03 MB
+  juhasz                     vec        none   uniform  res=6     25.392 Mpts/s     78.6 tick/pt  FPR=0.000365 FNR=0.00572  ram=6.29 MB  (khác GEOS: Juhász không exact)
+  juhasz_tuned               vec        none   uniform  res=6     28.975 Mpts/s     69.0 tick/pt  FPR=0.000365 FNR=0.00572  ram=4.19 MB  (khác GEOS: Juhász không exact)
+  geos                       none       none   uniform  res=0      3.734 Mpts/s    533.2 tick/pt  FPR=0 FNR=0  ram=1.87 MB
+  s2_si1                     none       none   uniform  res=0     15.326 Mpts/s    130.4 tick/pt  FPR=4.25e-07 FNR=1.69e-06  ram=9.47 MB  (khác GEOS: Juhász không exact)
+  tristate                   vec        avx2   inside   res=6     54.518 Mpts/s     36.7 tick/pt  FPR=0 FNR=0  ram=3.04 MB
+  tristate_flat              vec        avx2   inside   res=6     30.058 Mpts/s     66.5 tick/pt  FPR=0 FNR=0  ram=3.03 MB
+  juhasz                     vec        none   inside   res=6     31.545 Mpts/s     63.8 tick/pt  FPR=0 FNR=0.00554  ram=6.29 MB  (khác GEOS: Juhász không exact)
+  juhasz_tuned               vec        none   inside   res=6     32.343 Mpts/s     62.1 tick/pt  FPR=0 FNR=0.00554  ram=4.19 MB  (khác GEOS: Juhász không exact)
+  geos                       none       none   inside   res=0      3.080 Mpts/s    649.0 tick/pt  FPR=0 FNR=0  ram=1.87 MB
+  s2_si1                     none       none   inside   res=0     10.733 Mpts/s    186.1 tick/pt  FPR=0 FNR=2.6e-06  ram=9.47 MB  (khác GEOS: Juhász không exact)
+  tristate                   vec        avx2   boundary res=6     12.849 Mpts/s    154.2 tick/pt  FPR=0 FNR=0  ram=3.04 MB
+  tristate_flat              vec        avx2   boundary res=6     12.891 Mpts/s    153.8 tick/pt  FPR=0 FNR=0  ram=3.03 MB
+  juhasz                     vec        none   boundary res=6     24.084 Mpts/s     82.3 tick/pt  FPR=0.488 FNR=0.509  ram=6.29 MB  (khác GEOS: Juhász không exact)
+  juhasz_tuned               vec        none   boundary res=6     30.545 Mpts/s     64.9 tick/pt  FPR=0.488 FNR=0.509  ram=4.19 MB  (khác GEOS: Juhász không exact)
+  geos                       none       none   boundary res=0      1.702 Mpts/s   1165.1 tick/pt  FPR=0 FNR=0  ram=1.87 MB
+  s2_si1                     none       none   boundary res=0      3.394 Mpts/s    588.4 tick/pt  FPR=0.22 FNR=0.207  ram=9.47 MB  (khác GEOS: Juhász không exact)
 -- RUS (36542 đỉnh), res 6
-  tristate                   vec        avx2   uniform  res=6     63.947 Mpts/s     30.7 tick/pt  FPR=0 FNR=0  ram=3.61 MB
-  tristate_flat              vec        avx2   uniform  res=6     26.440 Mpts/s     74.3 tick/pt  FPR=0 FNR=0  ram=3.59 MB
-  juhasz                     vec        none   uniform  res=6     20.522 Mpts/s     95.8 tick/pt  FPR=0.00117 FNR=0.00507  ram=12.58 MB  (khác GEOS: Juhász không exact)
-  juhasz_tuned               vec        none   uniform  res=6     26.674 Mpts/s     73.7 tick/pt  FPR=0.00117 FNR=0.00507  ram=8.39 MB  (khác GEOS: Juhász không exact)
-  geos                       none       none   uniform  res=0      1.986 Mpts/s    989.6 tick/pt  FPR=0 FNR=0  ram=1.86 MB
-  slab                       none       avx2   uniform  res=0      8.455 Mpts/s    232.4 tick/pt  FPR=0 FNR=0  ram=1.19 MB
-  tristate                   vec        avx2   inside   res=6     54.182 Mpts/s     36.3 tick/pt  FPR=0 FNR=0  ram=3.61 MB
-  tristate_flat              vec        avx2   inside   res=6     28.215 Mpts/s     69.7 tick/pt  FPR=0 FNR=0  ram=3.59 MB
-  juhasz                     vec        none   inside   res=6     26.400 Mpts/s     74.4 tick/pt  FPR=0 FNR=0.00504  ram=12.58 MB  (khác GEOS: Juhász không exact)
-  juhasz_tuned               vec        none   inside   res=6     31.566 Mpts/s     62.3 tick/pt  FPR=0 FNR=0.00504  ram=8.39 MB  (khác GEOS: Juhász không exact)
-  geos                       none       none   inside   res=0      2.092 Mpts/s    939.6 tick/pt  FPR=0 FNR=0  ram=1.86 MB
-  slab                       none       avx2   inside   res=0      3.949 Mpts/s    497.7 tick/pt  FPR=0 FNR=0  ram=1.19 MB
-  tristate                   vec        avx2   boundary res=6     12.014 Mpts/s    163.5 tick/pt  FPR=0 FNR=0  ram=3.61 MB
-  tristate_flat              vec        avx2   boundary res=6     12.201 Mpts/s    161.0 tick/pt  FPR=0 FNR=0  ram=3.59 MB
-  juhasz                     vec        none   boundary res=6     20.413 Mpts/s     96.3 tick/pt  FPR=0.5 FNR=0.496  ram=12.58 MB  (khác GEOS: Juhász không exact)
-  juhasz_tuned               vec        none   boundary res=6     28.296 Mpts/s     69.4 tick/pt  FPR=0.5 FNR=0.496  ram=8.39 MB  (khác GEOS: Juhász không exact)
-  geos                       none       none   boundary res=0      1.513 Mpts/s   1298.6 tick/pt  FPR=0 FNR=0  ram=1.86 MB
-  slab                       none       avx2   boundary res=0      3.202 Mpts/s    613.6 tick/pt  FPR=0 FNR=0  ram=1.19 MB
+  tristate                   vec        avx2   uniform  res=6     66.943 Mpts/s     29.7 tick/pt  FPR=0 FNR=0  ram=3.61 MB
+  tristate_flat              vec        avx2   uniform  res=6     27.869 Mpts/s     71.4 tick/pt  FPR=0 FNR=0  ram=3.59 MB
+  juhasz                     vec        none   uniform  res=6     24.060 Mpts/s     82.3 tick/pt  FPR=0.00117 FNR=0.00507  ram=12.58 MB  (khác GEOS: Juhász không exact)
+  juhasz_tuned               vec        none   uniform  res=6     28.737 Mpts/s     68.9 tick/pt  FPR=0.00117 FNR=0.00507  ram=8.39 MB  (khác GEOS: Juhász không exact)
+  geos                       none       none   uniform  res=0      2.034 Mpts/s    975.8 tick/pt  FPR=0 FNR=0  ram=1.86 MB
+  s2_si1                     none       none   uniform  res=0     11.661 Mpts/s    171.0 tick/pt  FPR=1.63e-06 FNR=4.5e-06  ram=9.91 MB  (khác GEOS: Juhász không exact)
+  tristate                   vec        avx2   inside   res=6     57.006 Mpts/s     34.6 tick/pt  FPR=0 FNR=0  ram=3.61 MB
+  tristate_flat              vec        avx2   inside   res=6     29.546 Mpts/s     67.8 tick/pt  FPR=0 FNR=0  ram=3.59 MB
+  juhasz                     vec        none   inside   res=6     30.956 Mpts/s     64.1 tick/pt  FPR=0 FNR=0.00504  ram=12.58 MB  (khác GEOS: Juhász không exact)
+  juhasz_tuned               vec        none   inside   res=6     34.291 Mpts/s     57.8 tick/pt  FPR=0 FNR=0.00504  ram=8.39 MB  (khác GEOS: Juhász không exact)
+  geos                       none       none   inside   res=0      2.190 Mpts/s    910.2 tick/pt  FPR=0 FNR=0  ram=1.86 MB
+  s2_si1                     none       none   inside   res=0      9.752 Mpts/s    206.9 tick/pt  FPR=0 FNR=5.1e-06  ram=9.91 MB  (khác GEOS: Juhász không exact)
+  tristate                   vec        avx2   boundary res=6     12.919 Mpts/s    154.2 tick/pt  FPR=0 FNR=0  ram=3.61 MB
+  tristate_flat              vec        avx2   boundary res=6     13.067 Mpts/s    152.9 tick/pt  FPR=0 FNR=0  ram=3.59 MB
+  juhasz                     vec        none   boundary res=6     23.935 Mpts/s     83.4 tick/pt  FPR=0.5 FNR=0.496  ram=12.58 MB  (khác GEOS: Juhász không exact)
+  juhasz_tuned               vec        none   boundary res=6     30.041 Mpts/s     66.5 tick/pt  FPR=0.5 FNR=0.496  ram=8.39 MB  (khác GEOS: Juhász không exact)
+  geos                       none       none   boundary res=0      1.599 Mpts/s   1246.8 tick/pt  FPR=0 FNR=0  ram=1.86 MB
+  s2_si1                     none       none   boundary res=0      3.414 Mpts/s    583.4 tick/pt  FPR=0.252 FNR=0.233  ram=9.91 MB  (khác GEOS: Juhász không exact)
 -- CAN (67781 đỉnh), res 8
-  tristate                   vec        avx2   uniform  res=8     50.710 Mpts/s     38.8 tick/pt  FPR=0 FNR=0  ram=26.47 MB
-  tristate_flat              vec        avx2   uniform  res=8     14.347 Mpts/s    137.0 tick/pt  FPR=0 FNR=0  ram=26.23 MB
-  juhasz                     vec        none   uniform  res=8     14.744 Mpts/s    133.2 tick/pt  FPR=0.00168 FNR=0.00198  ram=402.65 MB  (khác GEOS: Juhász không exact)
-  juhasz_tuned               vec        none   uniform  res=8     23.041 Mpts/s     85.3 tick/pt  FPR=0.00168 FNR=0.00198  ram=268.44 MB  (khác GEOS: Juhász không exact)
-  geos                       none       none   uniform  res=0      1.445 Mpts/s   1360.4 tick/pt  FPR=0 FNR=0  ram=3.42 MB
-  slab                       none       avx2   uniform  res=0      2.785 Mpts/s    705.1 tick/pt  FPR=0 FNR=0  ram=2.38 MB
-  tristate                   vec        avx2   inside   res=8     52.400 Mpts/s     37.4 tick/pt  FPR=0 FNR=0  ram=26.47 MB
-  tristate_flat              vec        avx2   inside   res=8     14.278 Mpts/s    134.9 tick/pt  FPR=0 FNR=0  ram=26.23 MB
-  juhasz                     vec        none   inside   res=8     20.431 Mpts/s     96.0 tick/pt  FPR=0 FNR=0.00196  ram=402.65 MB  (khác GEOS: Juhász không exact)
-  juhasz_tuned               vec        none   inside   res=8     29.039 Mpts/s     69.4 tick/pt  FPR=0 FNR=0.00196  ram=268.44 MB  (khác GEOS: Juhász không exact)
-  geos                       none       none   inside   res=0      1.326 Mpts/s   1481.9 tick/pt  FPR=0 FNR=0  ram=3.42 MB
-  slab                       none       avx2   inside   res=0      2.682 Mpts/s    745.3 tick/pt  FPR=0 FNR=0  ram=2.38 MB
-  tristate                   vec        avx2   boundary res=8      9.989 Mpts/s    196.5 tick/pt  FPR=0 FNR=0  ram=26.47 MB
-  tristate_flat              vec        avx2   boundary res=8     10.631 Mpts/s    184.6 tick/pt  FPR=0 FNR=0  ram=26.23 MB
-  juhasz                     vec        none   boundary res=8     12.899 Mpts/s    152.3 tick/pt  FPR=0.486 FNR=0.489  ram=402.65 MB  (khác GEOS: Juhász không exact)
-  juhasz_tuned               vec        none   boundary res=8     25.098 Mpts/s     78.3 tick/pt  FPR=0.486 FNR=0.489  ram=268.44 MB  (khác GEOS: Juhász không exact)
-  geos                       none       none   boundary res=0      1.090 Mpts/s   1802.4 tick/pt  FPR=0 FNR=0  ram=3.42 MB
-  slab                       none       avx2   boundary res=0      2.227 Mpts/s    882.4 tick/pt  FPR=0 FNR=0  ram=2.38 MB
+  tristate                   vec        avx2   uniform  res=8     61.713 Mpts/s     32.4 tick/pt  FPR=0 FNR=0  ram=26.47 MB
+  tristate_flat              vec        avx2   uniform  res=8     19.531 Mpts/s    102.2 tick/pt  FPR=0 FNR=0  ram=26.23 MB
+  juhasz                     vec        none   uniform  res=8     15.438 Mpts/s    129.4 tick/pt  FPR=0.00168 FNR=0.00198  ram=402.65 MB  (khác GEOS: Juhász không exact)
+  juhasz_tuned               vec        none   uniform  res=8     24.384 Mpts/s     81.9 tick/pt  FPR=0.00168 FNR=0.00198  ram=268.44 MB  (khác GEOS: Juhász không exact)
+  geos                       none       none   uniform  res=0      1.559 Mpts/s   1280.5 tick/pt  FPR=0 FNR=0  ram=3.42 MB
+  s2_si1                     none       none   uniform  res=0      8.583 Mpts/s    232.8 tick/pt  FPR=9.66e-06 FNR=1.23e-05  ram=18.11 MB  (khác GEOS: Juhász không exact)
+  tristate                   vec        avx2   inside   res=8     60.248 Mpts/s     33.3 tick/pt  FPR=0 FNR=0  ram=26.47 MB
+  tristate_flat              vec        avx2   inside   res=8     20.183 Mpts/s     99.2 tick/pt  FPR=0 FNR=0  ram=26.23 MB
+  juhasz                     vec        none   inside   res=8     21.315 Mpts/s     94.0 tick/pt  FPR=0 FNR=0.00196  ram=402.65 MB  (khác GEOS: Juhász không exact)
+  juhasz_tuned               vec        none   inside   res=8     30.319 Mpts/s     65.8 tick/pt  FPR=0 FNR=0.00196  ram=268.44 MB  (khác GEOS: Juhász không exact)
+  geos                       none       none   inside   res=0      1.432 Mpts/s   1393.8 tick/pt  FPR=0 FNR=0  ram=3.42 MB
+  s2_si1                     none       none   inside   res=0      8.297 Mpts/s    241.7 tick/pt  FPR=0 FNR=1.06e-05  ram=18.11 MB  (khác GEOS: Juhász không exact)
+  tristate                   vec        avx2   boundary res=8     14.013 Mpts/s    140.0 tick/pt  FPR=0 FNR=0  ram=26.47 MB
+  tristate_flat              vec        avx2   boundary res=8     14.906 Mpts/s    134.0 tick/pt  FPR=0 FNR=0  ram=26.23 MB
+  juhasz                     vec        none   boundary res=8     14.472 Mpts/s    138.0 tick/pt  FPR=0.486 FNR=0.489  ram=402.65 MB  (khác GEOS: Juhász không exact)
+  juhasz_tuned               vec        none   boundary res=8     26.476 Mpts/s     75.4 tick/pt  FPR=0.486 FNR=0.489  ram=268.44 MB  (khác GEOS: Juhász không exact)
+  geos                       none       none   boundary res=0      1.157 Mpts/s   1725.2 tick/pt  FPR=0 FNR=0  ram=3.42 MB
+  s2_si1                     none       none   boundary res=0      2.628 Mpts/s    753.8 tick/pt  FPR=0.257 FNR=0.212  ram=18.11 MB  (khác GEOS: Juhász không exact)
 
-=== BENCH_RES: đánh đổi theo res (VNM) — Tri-State vs Juhász, GEOS / slab làm mốc ===
-  geos                       none       none   uniform  res=0      5.696 Mpts/s    344.6 tick/pt  FPR=0 FNR=0  ram=0.21 MB
-  slab                       none       avx2   uniform  res=0     10.533 Mpts/s    186.3 tick/pt  FPR=0 FNR=0  ram=0.15 MB
-  geos                       none       none   boundary res=0      3.801 Mpts/s    516.3 tick/pt  FPR=0 FNR=0  ram=0.21 MB
-  slab                       none       avx2   boundary res=0      7.359 Mpts/s    266.7 tick/pt  FPR=0 FNR=0  ram=0.15 MB
+=== BENCH_RES: đánh đổi theo res (VNM) — Tri-State vs Juhász, GEOS làm mốc ===
+  geos                       none       none   uniform  res=0      5.624 Mpts/s    355.0 tick/pt  FPR=0 FNR=0  ram=0.21 MB
+  geos                       none       none   boundary res=0      3.784 Mpts/s    530.6 tick/pt  FPR=0 FNR=0  ram=0.21 MB
   [res 7] dựng 0.05s: 54467 ô Cin, 5427 ô biên
-  tristate                   vec        avx2   uniform  res=7     63.398 Mpts/s     31.0 tick/pt  FPR=0 FNR=0  ram=0.58 MB
-  juhasz                     vec        none   uniform  res=7     26.281 Mpts/s     74.7 tick/pt  FPR=0.00265 FNR=0.00786  ram=1.57 MB  (khác GEOS: Juhász không exact)
-  juhasz_tuned               vec        none   uniform  res=7     31.532 Mpts/s     62.2 tick/pt  FPR=0.00265 FNR=0.00786  ram=1.05 MB  (khác GEOS: Juhász không exact)
-  tristate                   vec        avx2   boundary res=7     16.471 Mpts/s    119.1 tick/pt  FPR=0 FNR=0  ram=0.58 MB
-  juhasz                     vec        none   boundary res=7     26.132 Mpts/s     75.1 tick/pt  FPR=0.491 FNR=0.501  ram=1.57 MB  (khác GEOS: Juhász không exact)
-  juhasz_tuned               vec        none   boundary res=7     30.342 Mpts/s     64.7 tick/pt  FPR=0.491 FNR=0.501  ram=1.05 MB  (khác GEOS: Juhász không exact)
-  [res 8] dựng 0.12s: 392706 ô Cin, 15518 ô biên
-  tristate                   vec        avx2   uniform  res=8     91.311 Mpts/s     21.5 tick/pt  FPR=0 FNR=0  ram=1.25 MB
-  juhasz                     vec        none   uniform  res=8     22.262 Mpts/s     88.2 tick/pt  FPR=0.00105 FNR=0.00298  ram=12.58 MB  (khác GEOS: Juhász không exact)
-  juhasz_tuned               vec        none   uniform  res=8     29.262 Mpts/s     67.1 tick/pt  FPR=0.00105 FNR=0.00298  ram=8.39 MB  (khác GEOS: Juhász không exact)
-  tristate                   vec        avx2   boundary res=8     18.892 Mpts/s    103.9 tick/pt  FPR=0 FNR=0  ram=1.25 MB
-  juhasz                     vec        none   boundary res=8     24.256 Mpts/s     80.9 tick/pt  FPR=0.484 FNR=0.485  ram=12.58 MB  (khác GEOS: Juhász không exact)
-  juhasz_tuned               vec        none   boundary res=8     29.828 Mpts/s     65.8 tick/pt  FPR=0.484 FNR=0.485  ram=8.39 MB  (khác GEOS: Juhász không exact)
-  [res 9] dựng 0.40s: 2782145 ô Cin, 42404 ô biên
-  tristate                   vec        avx2   uniform  res=9    108.243 Mpts/s     18.1 tick/pt  FPR=0 FNR=0  ram=4.57 MB
-  juhasz                     vec        none   uniform  res=9      7.693 Mpts/s    254.9 tick/pt  FPR=0.000428 FNR=0.00114  ram=50.33 MB  (khác GEOS: Juhász không exact)
-  juhasz_tuned               vec        none   uniform  res=9     19.170 Mpts/s    102.3 tick/pt  FPR=0.000428 FNR=0.00114  ram=33.55 MB  (khác GEOS: Juhász không exact)
-  tristate                   vec        avx2   boundary res=9     18.924 Mpts/s    103.6 tick/pt  FPR=0 FNR=0  ram=4.57 MB
-  juhasz                     vec        none   boundary res=9     10.285 Mpts/s    190.7 tick/pt  FPR=0.448 FNR=0.465  ram=50.33 MB  (khác GEOS: Juhász không exact)
-  juhasz_tuned               vec        none   boundary res=9     23.764 Mpts/s     82.5 tick/pt  FPR=0.448 FNR=0.465  ram=33.55 MB  (khác GEOS: Juhász không exact)
-  [res 10] dựng 1.40s: 19567891 ô Cin, 111130 ô biên
-  tristate                   vec        avx2   uniform  res=10   100.575 Mpts/s     19.5 tick/pt  FPR=0 FNR=0  ram=24.00 MB
-  juhasz                     vec        none   uniform  res=10     7.214 Mpts/s    271.7 tick/pt  FPR=0.000148 FNR=0.000456  ram=402.65 MB  (khác GEOS: Juhász không exact)
-  juhasz_tuned               vec        none   uniform  res=10    20.321 Mpts/s     96.5 tick/pt  FPR=0.000148 FNR=0.000456  ram=268.44 MB  (khác GEOS: Juhász không exact)
-  tristate                   vec        avx2   boundary res=10    15.297 Mpts/s    128.2 tick/pt  FPR=0 FNR=0  ram=24.00 MB
-  juhasz                     vec        none   boundary res=10     8.544 Mpts/s    229.5 tick/pt  FPR=0.424 FNR=0.439  ram=402.65 MB  (khác GEOS: Juhász không exact)
-  juhasz_tuned               vec        none   boundary res=10    23.312 Mpts/s     84.1 tick/pt  FPR=0.424 FNR=0.439  ram=268.44 MB  (khác GEOS: Juhász không exact)
+  tristate                   vec        avx2   uniform  res=7     66.972 Mpts/s     30.0 tick/pt  FPR=0 FNR=0  ram=0.58 MB
+  juhasz                     vec        none   uniform  res=7     28.465 Mpts/s     70.5 tick/pt  FPR=0.00265 FNR=0.00786  ram=1.57 MB  (khác GEOS: Juhász không exact)
+  juhasz_tuned               vec        none   uniform  res=7     33.033 Mpts/s     60.8 tick/pt  FPR=0.00265 FNR=0.00786  ram=1.05 MB  (khác GEOS: Juhász không exact)
+  tristate                   vec        avx2   boundary res=7     17.579 Mpts/s    114.2 tick/pt  FPR=0 FNR=0  ram=0.58 MB
+  juhasz                     vec        none   boundary res=7     28.184 Mpts/s     71.2 tick/pt  FPR=0.491 FNR=0.501  ram=1.57 MB  (khác GEOS: Juhász không exact)
+  juhasz_tuned               vec        none   boundary res=7     31.941 Mpts/s     62.9 tick/pt  FPR=0.491 FNR=0.501  ram=1.05 MB  (khác GEOS: Juhász không exact)
+  [res 8] dựng 0.11s: 392706 ô Cin, 15518 ô biên
+  tristate                   vec        avx2   uniform  res=8     95.452 Mpts/s     21.0 tick/pt  FPR=0 FNR=0  ram=1.25 MB
+  juhasz                     vec        none   uniform  res=8     26.242 Mpts/s     76.5 tick/pt  FPR=0.00105 FNR=0.00298  ram=12.58 MB  (khác GEOS: Juhász không exact)
+  juhasz_tuned               vec        none   uniform  res=8     31.005 Mpts/s     64.8 tick/pt  FPR=0.00105 FNR=0.00298  ram=8.39 MB  (khác GEOS: Juhász không exact)
+  tristate                   vec        avx2   boundary res=8     19.690 Mpts/s    101.6 tick/pt  FPR=0 FNR=0  ram=1.25 MB
+  juhasz                     vec        none   boundary res=8     26.446 Mpts/s     75.5 tick/pt  FPR=0.484 FNR=0.485  ram=12.58 MB  (khác GEOS: Juhász không exact)
+  juhasz_tuned               vec        none   boundary res=8     31.437 Mpts/s     63.5 tick/pt  FPR=0.484 FNR=0.485  ram=8.39 MB  (khác GEOS: Juhász không exact)
+  [res 9] dựng 0.37s: 2782145 ô Cin, 42404 ô biên
+  tristate                   vec        avx2   uniform  res=9    113.956 Mpts/s     17.5 tick/pt  FPR=0 FNR=0  ram=4.57 MB
+  juhasz                     vec        none   uniform  res=9      9.582 Mpts/s    208.3 tick/pt  FPR=0.000428 FNR=0.00114  ram=50.33 MB  (khác GEOS: Juhász không exact)
+  juhasz_tuned               vec        none   uniform  res=9     22.882 Mpts/s     87.2 tick/pt  FPR=0.000428 FNR=0.00114  ram=33.55 MB  (khác GEOS: Juhász không exact)
+  tristate                   vec        avx2   boundary res=9     20.670 Mpts/s     96.6 tick/pt  FPR=0 FNR=0  ram=4.57 MB
+  juhasz                     vec        none   boundary res=9     14.771 Mpts/s    135.2 tick/pt  FPR=0.448 FNR=0.465  ram=50.33 MB  (khác GEOS: Juhász không exact)
+  juhasz_tuned               vec        none   boundary res=9     26.546 Mpts/s     75.2 tick/pt  FPR=0.448 FNR=0.465  ram=33.55 MB  (khác GEOS: Juhász không exact)
+  [res 10] dựng 1.26s: 19567891 ô Cin, 111130 ô biên
+  tristate                   vec        avx2   uniform  res=10    99.736 Mpts/s     20.0 tick/pt  FPR=0 FNR=0  ram=24.00 MB
+  juhasz                     vec        none   uniform  res=10     7.549 Mpts/s    264.5 tick/pt  FPR=0.000148 FNR=0.000456  ram=402.65 MB  (khác GEOS: Juhász không exact)
+  juhasz_tuned               vec        none   uniform  res=10    21.015 Mpts/s     95.0 tick/pt  FPR=0.000148 FNR=0.000456  ram=268.44 MB  (khác GEOS: Juhász không exact)
+  tristate                   vec        avx2   boundary res=10    17.148 Mpts/s    116.9 tick/pt  FPR=0 FNR=0  ram=24.00 MB
+  juhasz                     vec        none   boundary res=10     9.945 Mpts/s    201.6 tick/pt  FPR=0.424 FNR=0.439  ram=402.65 MB  (khác GEOS: Juhász không exact)
+  juhasz_tuned               vec        none   boundary res=10    24.391 Mpts/s     82.2 tick/pt  FPR=0.424 FNR=0.439  ram=268.44 MB  (khác GEOS: Juhász không exact)
 
 === BENCH_MT: đa luồng (12 luồng phần cứng), mọi phương pháp cùng sơ đồ chia khúc 16384 điểm ===
 -- VNM (4141 đỉnh), res 9
   [uniform, 1 luồng]
-  tristate                   vec        avx2   uniform  res=9    120.749 Mpts/s     16.2 tick/pt  FPR=0 FNR=0  ram=4.57 MB
-  juhasz                     vec        none   uniform  res=9      8.514 Mpts/s    230.2 tick/pt  FPR=0.000393 FNR=0.00117  ram=50.33 MB  (khác GEOS: Juhász không exact)
-  juhasz_tuned               vec        none   uniform  res=9     20.839 Mpts/s     94.1 tick/pt  FPR=0.000393 FNR=0.00117  ram=33.55 MB  (khác GEOS: Juhász không exact)
-  geos                       none       none   uniform  res=0      5.730 Mpts/s    342.0 tick/pt  FPR=0 FNR=0  ram=0.21 MB
-  slab                       none       avx2   uniform  res=0     10.584 Mpts/s    185.2 tick/pt  FPR=0 FNR=0  ram=0.15 MB
-  [uniform, 2 luồng]
-  tristate T=2               vec        avx2   uniform  res=9    231.141 Mpts/s      8.5 tick/pt  FPR=0 FNR=0  ram=4.57 MB
-  juhasz T=2                 vec        none   uniform  res=9     17.587 Mpts/s    111.5 tick/pt  FPR=0.000393 FNR=0.00117  ram=50.33 MB  (khác GEOS: Juhász không exact)
-  juhasz_tuned T=2           vec        none   uniform  res=9     42.044 Mpts/s     46.6 tick/pt  FPR=0.000393 FNR=0.00117  ram=33.55 MB  (khác GEOS: Juhász không exact)
-  geos T=2                   none       none   uniform  res=0     11.117 Mpts/s    176.3 tick/pt  FPR=0 FNR=0  ram=0.21 MB
-  slab T=2                   none       avx2   uniform  res=0     20.661 Mpts/s     94.9 tick/pt  FPR=0 FNR=0  ram=0.15 MB
-  [uniform, 4 luồng]
-  tristate T=4               vec        avx2   uniform  res=9    431.709 Mpts/s      4.5 tick/pt  FPR=0 FNR=0  ram=4.57 MB
-  juhasz T=4                 vec        none   uniform  res=9     34.851 Mpts/s     56.3 tick/pt  FPR=0.000393 FNR=0.00117  ram=50.33 MB  (khác GEOS: Juhász không exact)
-  juhasz_tuned T=4           vec        none   uniform  res=9     73.239 Mpts/s     26.8 tick/pt  FPR=0.000393 FNR=0.00117  ram=33.55 MB  (khác GEOS: Juhász không exact)
-  geos T=4                   none       none   uniform  res=0     18.319 Mpts/s    107.0 tick/pt  FPR=0 FNR=0  ram=0.21 MB
-  slab T=4                   none       avx2   uniform  res=0     32.605 Mpts/s     60.1 tick/pt  FPR=0 FNR=0  ram=0.15 MB
+  tristate                   vec        avx2   uniform  res=9    126.123 Mpts/s     15.9 tick/pt  FPR=0 FNR=0  ram=4.57 MB
+  juhasz                     vec        none   uniform  res=9      9.862 Mpts/s    201.2 tick/pt  FPR=0.000393 FNR=0.00117  ram=50.33 MB  (khác GEOS: Juhász không exact)
+  juhasz_tuned               vec        none   uniform  res=9     23.627 Mpts/s     84.7 tick/pt  FPR=0.000393 FNR=0.00117  ram=33.55 MB  (khác GEOS: Juhász không exact)
+  geos                       none       none   uniform  res=0      5.765 Mpts/s    348.7 tick/pt  FPR=0 FNR=0  ram=0.21 MB
   [uniform, 6 luồng]
-  tristate T=6               vec        avx2   uniform  res=9    454.526 Mpts/s      4.3 tick/pt  FPR=0 FNR=0  ram=4.57 MB
-  juhasz T=6                 vec        none   uniform  res=9     45.461 Mpts/s     43.1 tick/pt  FPR=0.000393 FNR=0.00117  ram=50.33 MB  (khác GEOS: Juhász không exact)
-  juhasz_tuned T=6           vec        none   uniform  res=9     89.166 Mpts/s     22.0 tick/pt  FPR=0.000393 FNR=0.00117  ram=33.55 MB  (khác GEOS: Juhász không exact)
-  geos T=6                   none       none   uniform  res=0     22.319 Mpts/s     87.8 tick/pt  FPR=0 FNR=0  ram=0.21 MB
-  slab T=6                   none       avx2   uniform  res=0     41.309 Mpts/s     47.4 tick/pt  FPR=0 FNR=0  ram=0.15 MB
-  [uniform, 8 luồng]
-  tristate T=8               vec        avx2   uniform  res=9    626.054 Mpts/s      3.1 tick/pt  FPR=0 FNR=0  ram=4.57 MB
-  juhasz T=8                 vec        none   uniform  res=9     57.262 Mpts/s     34.2 tick/pt  FPR=0.000393 FNR=0.00117  ram=50.33 MB  (khác GEOS: Juhász không exact)
-  juhasz_tuned T=8           vec        none   uniform  res=9    113.338 Mpts/s     17.3 tick/pt  FPR=0.000393 FNR=0.00117  ram=33.55 MB  (khác GEOS: Juhász không exact)
-  geos T=8                   none       none   uniform  res=0     25.331 Mpts/s     77.3 tick/pt  FPR=0 FNR=0  ram=0.21 MB
-  slab T=8                   none       avx2   uniform  res=0     48.658 Mpts/s     40.3 tick/pt  FPR=0 FNR=0  ram=0.15 MB
+  tristate T=6               vec        avx2   uniform  res=9    534.114 Mpts/s      3.7 tick/pt  FPR=0 FNR=0  ram=4.57 MB
+  juhasz T=6                 vec        none   uniform  res=9     53.585 Mpts/s     36.9 tick/pt  FPR=0.000393 FNR=0.00117  ram=50.33 MB  (khác GEOS: Juhász không exact)
+  juhasz_tuned T=6           vec        none   uniform  res=9    110.855 Mpts/s     17.8 tick/pt  FPR=0.000393 FNR=0.00117  ram=33.55 MB  (khác GEOS: Juhász không exact)
+  geos T=6                   none       none   uniform  res=0     25.610 Mpts/s     77.1 tick/pt  FPR=0 FNR=0  ram=0.21 MB
   [uniform, 12 luồng]
-  tristate T=12              vec        avx2   uniform  res=9    595.878 Mpts/s      3.3 tick/pt  FPR=0 FNR=0  ram=4.57 MB
-  juhasz T=12                vec        none   uniform  res=9     62.630 Mpts/s     31.3 tick/pt  FPR=0.000393 FNR=0.00117  ram=50.33 MB  (khác GEOS: Juhász không exact)
-  juhasz_tuned T=12          vec        none   uniform  res=9    117.415 Mpts/s     16.7 tick/pt  FPR=0.000393 FNR=0.00117  ram=33.55 MB  (khác GEOS: Juhász không exact)
-  geos T=12                  none       none   uniform  res=0     28.802 Mpts/s     68.0 tick/pt  FPR=0 FNR=0  ram=0.21 MB
-  slab T=12                  none       avx2   uniform  res=0     57.686 Mpts/s     34.0 tick/pt  FPR=0 FNR=0  ram=0.15 MB
+  tristate T=12              vec        avx2   uniform  res=9    647.021 Mpts/s      3.0 tick/pt  FPR=0 FNR=0  ram=4.57 MB
+  juhasz T=12                vec        none   uniform  res=9     78.629 Mpts/s     24.7 tick/pt  FPR=0.000393 FNR=0.00117  ram=50.33 MB  (khác GEOS: Juhász không exact)
+  juhasz_tuned T=12          vec        none   uniform  res=9    138.721 Mpts/s     14.0 tick/pt  FPR=0.000393 FNR=0.00117  ram=33.55 MB  (khác GEOS: Juhász không exact)
+  geos T=12                  none       none   uniform  res=0     31.063 Mpts/s     62.5 tick/pt  FPR=0 FNR=0  ram=0.21 MB
   [boundary, 1 luồng]
-  tristate                   vec        avx2   boundary res=9     19.842 Mpts/s     98.7 tick/pt  FPR=0 FNR=0  ram=4.57 MB
-  juhasz                     vec        none   boundary res=9     11.810 Mpts/s    165.9 tick/pt  FPR=0.449 FNR=0.466  ram=50.33 MB  (khác GEOS: Juhász không exact)
-  juhasz_tuned               vec        none   boundary res=9     24.866 Mpts/s     78.8 tick/pt  FPR=0.449 FNR=0.466  ram=33.55 MB  (khác GEOS: Juhász không exact)
-  geos                       none       none   boundary res=0      3.793 Mpts/s    516.6 tick/pt  FPR=0 FNR=0  ram=0.21 MB
-  slab                       none       avx2   boundary res=0      7.361 Mpts/s    266.2 tick/pt  FPR=0 FNR=0  ram=0.15 MB
-  [boundary, 2 luồng]
-  tristate T=2               vec        avx2   boundary res=9     37.648 Mpts/s     52.1 tick/pt  FPR=0 FNR=0  ram=4.57 MB
-  juhasz T=2                 vec        none   boundary res=9     24.128 Mpts/s     81.2 tick/pt  FPR=0.449 FNR=0.466  ram=50.33 MB  (khác GEOS: Juhász không exact)
-  juhasz_tuned T=2           vec        none   boundary res=9     49.126 Mpts/s     39.9 tick/pt  FPR=0.449 FNR=0.466  ram=33.55 MB  (khác GEOS: Juhász không exact)
-  geos T=2                   none       none   boundary res=0      7.318 Mpts/s    267.8 tick/pt  FPR=0 FNR=0  ram=0.21 MB
-  slab T=2                   none       avx2   boundary res=0     14.177 Mpts/s    138.2 tick/pt  FPR=0 FNR=0  ram=0.15 MB
-  [boundary, 4 luồng]
-  tristate T=4               vec        avx2   boundary res=9     66.800 Mpts/s     29.3 tick/pt  FPR=0 FNR=0  ram=4.57 MB
-  juhasz T=4                 vec        none   boundary res=9     46.944 Mpts/s     41.7 tick/pt  FPR=0.449 FNR=0.466  ram=50.33 MB  (khác GEOS: Juhász không exact)
-  juhasz_tuned T=4           vec        none   boundary res=9     86.376 Mpts/s     22.7 tick/pt  FPR=0.449 FNR=0.466  ram=33.55 MB  (khác GEOS: Juhász không exact)
-  geos T=4                   none       none   boundary res=0     12.845 Mpts/s    152.6 tick/pt  FPR=0 FNR=0  ram=0.21 MB
-  slab T=4                   none       avx2   boundary res=0     23.741 Mpts/s     82.6 tick/pt  FPR=0 FNR=0  ram=0.15 MB
+  tristate                   vec        avx2   boundary res=9     20.625 Mpts/s     96.8 tick/pt  FPR=0 FNR=0  ram=4.57 MB
+  juhasz                     vec        none   boundary res=9     14.993 Mpts/s    133.2 tick/pt  FPR=0.449 FNR=0.466  ram=50.33 MB  (khác GEOS: Juhász không exact)
+  juhasz_tuned               vec        none   boundary res=9     27.434 Mpts/s     72.8 tick/pt  FPR=0.449 FNR=0.466  ram=33.55 MB  (khác GEOS: Juhász không exact)
+  geos                       none       none   boundary res=0      3.894 Mpts/s    512.8 tick/pt  FPR=0 FNR=0  ram=0.21 MB
   [boundary, 6 luồng]
-  tristate T=6               vec        avx2   boundary res=9     86.308 Mpts/s     22.7 tick/pt  FPR=0 FNR=0  ram=4.57 MB
-  juhasz T=6                 vec        none   boundary res=9     64.563 Mpts/s     30.4 tick/pt  FPR=0.449 FNR=0.466  ram=50.33 MB  (khác GEOS: Juhász không exact)
-  juhasz_tuned T=6           vec        none   boundary res=9    100.472 Mpts/s     19.5 tick/pt  FPR=0.449 FNR=0.466  ram=33.55 MB  (khác GEOS: Juhász không exact)
-  geos T=6                   none       none   boundary res=0     15.511 Mpts/s    126.4 tick/pt  FPR=0 FNR=0  ram=0.21 MB
-  slab T=6                   none       avx2   boundary res=0     28.944 Mpts/s     67.7 tick/pt  FPR=0 FNR=0  ram=0.15 MB
-  [boundary, 8 luồng]
-  tristate T=8               vec        avx2   boundary res=9     92.295 Mpts/s     21.2 tick/pt  FPR=0 FNR=0  ram=4.57 MB
-  juhasz T=8                 vec        none   boundary res=9     77.244 Mpts/s     25.4 tick/pt  FPR=0.449 FNR=0.466  ram=50.33 MB  (khác GEOS: Juhász không exact)
-  juhasz_tuned T=8           vec        none   boundary res=9    117.385 Mpts/s     16.7 tick/pt  FPR=0.449 FNR=0.466  ram=33.55 MB  (khác GEOS: Juhász không exact)
-  geos T=8                   none       none   boundary res=0     17.100 Mpts/s    114.6 tick/pt  FPR=0 FNR=0  ram=0.21 MB
-  slab T=8                   none       avx2   boundary res=0     33.561 Mpts/s     58.4 tick/pt  FPR=0 FNR=0  ram=0.15 MB
+  tristate T=6               vec        avx2   boundary res=9     81.642 Mpts/s     24.5 tick/pt  FPR=0 FNR=0  ram=4.57 MB
+  juhasz T=6                 vec        none   boundary res=9     67.975 Mpts/s     29.4 tick/pt  FPR=0.449 FNR=0.466  ram=50.33 MB  (khác GEOS: Juhász không exact)
+  juhasz_tuned T=6           vec        none   boundary res=9    110.668 Mpts/s     18.0 tick/pt  FPR=0.449 FNR=0.466  ram=33.55 MB  (khác GEOS: Juhász không exact)
+  geos T=6                   none       none   boundary res=0     16.060 Mpts/s    124.3 tick/pt  FPR=0 FNR=0  ram=0.21 MB
   [boundary, 12 luồng]
-  tristate T=12              vec        avx2   boundary res=9     80.814 Mpts/s     24.2 tick/pt  FPR=0 FNR=0  ram=4.57 MB
-  juhasz T=12                vec        none   boundary res=9     80.969 Mpts/s     24.2 tick/pt  FPR=0.449 FNR=0.466  ram=50.33 MB  (khác GEOS: Juhász không exact)
-  juhasz_tuned T=12          vec        none   boundary res=9    122.297 Mpts/s     16.0 tick/pt  FPR=0.449 FNR=0.466  ram=33.55 MB  (khác GEOS: Juhász không exact)
-  geos T=12                  none       none   boundary res=0     18.790 Mpts/s    104.3 tick/pt  FPR=0 FNR=0  ram=0.21 MB
-  slab T=12                  none       avx2   boundary res=0     36.285 Mpts/s     54.0 tick/pt  FPR=0 FNR=0  ram=0.15 MB
+  tristate T=12              vec        avx2   boundary res=9     98.016 Mpts/s     20.4 tick/pt  FPR=0 FNR=0  ram=4.57 MB
+  juhasz T=12                vec        none   boundary res=9     97.667 Mpts/s     20.4 tick/pt  FPR=0.449 FNR=0.466  ram=50.33 MB  (khác GEOS: Juhász không exact)
+  juhasz_tuned T=12          vec        none   boundary res=9    143.094 Mpts/s     14.0 tick/pt  FPR=0.449 FNR=0.466  ram=33.55 MB  (khác GEOS: Juhász không exact)
+  geos T=12                  none       none   boundary res=0     22.641 Mpts/s     88.2 tick/pt  FPR=0 FNR=0  ram=0.21 MB
 -- NOR (15697 đỉnh), res 9
   [uniform, 1 luồng]
-  tristate                   vec        avx2   uniform  res=9    104.139 Mpts/s     18.8 tick/pt  FPR=0 FNR=0  ram=11.66 MB
-  juhasz                     vec        none   uniform  res=9      8.382 Mpts/s    233.9 tick/pt  FPR=4.46e-05 FNR=0.00267  ram=100.66 MB  (khác GEOS: Juhász không exact)
-  juhasz_tuned               vec        none   uniform  res=9     18.727 Mpts/s    104.6 tick/pt  FPR=4.46e-05 FNR=0.00267  ram=67.11 MB  (khác GEOS: Juhász không exact)
-  geos                       none       none   uniform  res=0      9.932 Mpts/s    197.4 tick/pt  FPR=0 FNR=0  ram=0.83 MB
-  slab                       none       avx2   uniform  res=0      6.273 Mpts/s    312.3 tick/pt  FPR=0 FNR=0  ram=0.55 MB
-  [uniform, 2 luồng]
-  tristate T=2               vec        avx2   uniform  res=9    198.509 Mpts/s      9.9 tick/pt  FPR=0 FNR=0  ram=11.66 MB
-  juhasz T=2                 vec        none   uniform  res=9     17.268 Mpts/s    113.5 tick/pt  FPR=4.46e-05 FNR=0.00267  ram=100.66 MB  (khác GEOS: Juhász không exact)
-  juhasz_tuned T=2           vec        none   uniform  res=9     35.389 Mpts/s     55.4 tick/pt  FPR=4.46e-05 FNR=0.00267  ram=67.11 MB  (khác GEOS: Juhász không exact)
-  geos T=2                   none       none   uniform  res=0     18.856 Mpts/s    104.0 tick/pt  FPR=0 FNR=0  ram=0.83 MB
-  slab T=2                   none       avx2   uniform  res=0     11.139 Mpts/s    176.0 tick/pt  FPR=0 FNR=0  ram=0.55 MB
-  [uniform, 4 luồng]
-  tristate T=4               vec        avx2   uniform  res=9    327.243 Mpts/s      6.0 tick/pt  FPR=0 FNR=0  ram=11.66 MB
-  juhasz T=4                 vec        none   uniform  res=9     32.863 Mpts/s     59.7 tick/pt  FPR=4.46e-05 FNR=0.00267  ram=100.66 MB  (khác GEOS: Juhász không exact)
-  juhasz_tuned T=4           vec        none   uniform  res=9     61.034 Mpts/s     32.1 tick/pt  FPR=4.46e-05 FNR=0.00267  ram=67.11 MB  (khác GEOS: Juhász không exact)
-  geos T=4                   none       none   uniform  res=0     30.606 Mpts/s     64.1 tick/pt  FPR=0 FNR=0  ram=0.83 MB
-  slab T=4                   none       avx2   uniform  res=0     18.955 Mpts/s    103.4 tick/pt  FPR=0 FNR=0  ram=0.55 MB
+  tristate                   vec        avx2   uniform  res=9    110.494 Mpts/s     18.1 tick/pt  FPR=0 FNR=0  ram=11.66 MB
+  juhasz                     vec        none   uniform  res=9      9.436 Mpts/s    211.6 tick/pt  FPR=4.46e-05 FNR=0.00267  ram=100.66 MB  (khác GEOS: Juhász không exact)
+  juhasz_tuned               vec        none   uniform  res=9     19.868 Mpts/s    100.5 tick/pt  FPR=4.46e-05 FNR=0.00267  ram=67.11 MB  (khác GEOS: Juhász không exact)
+  geos                       none       none   uniform  res=0      9.623 Mpts/s    209.0 tick/pt  FPR=0 FNR=0  ram=0.82 MB
   [uniform, 6 luồng]
-  tristate T=6               vec        avx2   uniform  res=9    406.136 Mpts/s      4.8 tick/pt  FPR=0 FNR=0  ram=11.66 MB
-  juhasz T=6                 vec        none   uniform  res=9     43.680 Mpts/s     44.8 tick/pt  FPR=4.46e-05 FNR=0.00267  ram=100.66 MB  (khác GEOS: Juhász không exact)
-  juhasz_tuned T=6           vec        none   uniform  res=9     78.291 Mpts/s     25.0 tick/pt  FPR=4.46e-05 FNR=0.00267  ram=67.11 MB  (khác GEOS: Juhász không exact)
-  geos T=6                   none       none   uniform  res=0     35.693 Mpts/s     54.9 tick/pt  FPR=0 FNR=0  ram=0.83 MB
-  slab T=6                   none       avx2   uniform  res=0     24.395 Mpts/s     80.3 tick/pt  FPR=0 FNR=0  ram=0.55 MB
-  [uniform, 8 luồng]
-  tristate T=8               vec        avx2   uniform  res=9    512.389 Mpts/s      3.8 tick/pt  FPR=0 FNR=0  ram=11.66 MB
-  juhasz T=8                 vec        none   uniform  res=9     53.360 Mpts/s     36.7 tick/pt  FPR=4.46e-05 FNR=0.00267  ram=100.66 MB  (khác GEOS: Juhász không exact)
-  juhasz_tuned T=8           vec        none   uniform  res=9     92.477 Mpts/s     21.2 tick/pt  FPR=4.46e-05 FNR=0.00267  ram=67.11 MB  (khác GEOS: Juhász không exact)
-  geos T=8                   none       none   uniform  res=0     35.479 Mpts/s     55.2 tick/pt  FPR=0 FNR=0  ram=0.83 MB
-  slab T=8                   none       avx2   uniform  res=0     27.565 Mpts/s     71.1 tick/pt  FPR=0 FNR=0  ram=0.55 MB
+  tristate T=6               vec        avx2   uniform  res=9    478.687 Mpts/s      4.2 tick/pt  FPR=0 FNR=0  ram=11.66 MB
+  juhasz T=6                 vec        none   uniform  res=9     51.230 Mpts/s     39.0 tick/pt  FPR=4.46e-05 FNR=0.00267  ram=100.66 MB  (khác GEOS: Juhász không exact)
+  juhasz_tuned T=6           vec        none   uniform  res=9     95.771 Mpts/s     20.8 tick/pt  FPR=4.46e-05 FNR=0.00267  ram=67.11 MB  (khác GEOS: Juhász không exact)
+  geos T=6                   none       none   uniform  res=0     40.743 Mpts/s     49.0 tick/pt  FPR=0 FNR=0  ram=0.82 MB
   [uniform, 12 luồng]
-  tristate T=12              vec        avx2   uniform  res=9    453.439 Mpts/s      4.3 tick/pt  FPR=0 FNR=0  ram=11.66 MB
-  juhasz T=12                vec        none   uniform  res=9     66.186 Mpts/s     29.6 tick/pt  FPR=4.46e-05 FNR=0.00267  ram=100.66 MB  (khác GEOS: Juhász không exact)
-  juhasz_tuned T=12          vec        none   uniform  res=9    108.894 Mpts/s     18.0 tick/pt  FPR=4.46e-05 FNR=0.00267  ram=67.11 MB  (khác GEOS: Juhász không exact)
-  geos T=12                  none       none   uniform  res=0     41.120 Mpts/s     47.7 tick/pt  FPR=0 FNR=0  ram=0.83 MB
-  slab T=12                  none       avx2   uniform  res=0     34.850 Mpts/s     56.2 tick/pt  FPR=0 FNR=0  ram=0.55 MB
+  tristate T=12              vec        avx2   uniform  res=9    505.943 Mpts/s      3.9 tick/pt  FPR=0 FNR=0  ram=11.66 MB
+  juhasz T=12                vec        none   uniform  res=9     74.561 Mpts/s     26.8 tick/pt  FPR=4.46e-05 FNR=0.00267  ram=100.66 MB  (khác GEOS: Juhász không exact)
+  juhasz_tuned T=12          vec        none   uniform  res=9    125.673 Mpts/s     16.1 tick/pt  FPR=4.46e-05 FNR=0.00267  ram=67.11 MB  (khác GEOS: Juhász không exact)
+  geos T=12                  none       none   uniform  res=0     45.595 Mpts/s     43.8 tick/pt  FPR=0 FNR=0  ram=0.82 MB
   [boundary, 1 luồng]
-  tristate                   vec        avx2   boundary res=9     12.059 Mpts/s    162.6 tick/pt  FPR=0 FNR=0  ram=11.66 MB
-  juhasz                     vec        none   boundary res=9      7.440 Mpts/s    263.5 tick/pt  FPR=0.459 FNR=0.47  ram=100.66 MB  (khác GEOS: Juhász không exact)
-  juhasz_tuned               vec        none   boundary res=9     16.872 Mpts/s    116.2 tick/pt  FPR=0.459 FNR=0.47  ram=67.11 MB  (khác GEOS: Juhász không exact)
-  geos                       none       none   boundary res=0      2.052 Mpts/s    955.6 tick/pt  FPR=0 FNR=0  ram=0.83 MB
-  slab                       none       avx2   boundary res=0      3.348 Mpts/s    585.7 tick/pt  FPR=0 FNR=0  ram=0.55 MB
-  [boundary, 2 luồng]
-  tristate T=2               vec        avx2   boundary res=9     23.123 Mpts/s     84.8 tick/pt  FPR=0 FNR=0  ram=11.66 MB
-  juhasz T=2                 vec        none   boundary res=9     15.810 Mpts/s    124.0 tick/pt  FPR=0.459 FNR=0.47  ram=100.66 MB  (khác GEOS: Juhász không exact)
-  juhasz_tuned T=2           vec        none   boundary res=9     33.196 Mpts/s     59.1 tick/pt  FPR=0.459 FNR=0.47  ram=67.11 MB  (khác GEOS: Juhász không exact)
-  geos T=2                   none       none   boundary res=0      3.787 Mpts/s    517.8 tick/pt  FPR=0 FNR=0  ram=0.83 MB
-  slab T=2                   none       avx2   boundary res=0      6.236 Mpts/s    314.4 tick/pt  FPR=0 FNR=0  ram=0.55 MB
-  [boundary, 4 luồng]
-  tristate T=4               vec        avx2   boundary res=9     39.187 Mpts/s     50.0 tick/pt  FPR=0 FNR=0  ram=11.66 MB
-  juhasz T=4                 vec        none   boundary res=9     30.151 Mpts/s     65.0 tick/pt  FPR=0.459 FNR=0.47  ram=100.66 MB  (khác GEOS: Juhász không exact)
-  juhasz_tuned T=4           vec        none   boundary res=9     57.476 Mpts/s     34.1 tick/pt  FPR=0.459 FNR=0.47  ram=67.11 MB  (khác GEOS: Juhász không exact)
-  geos T=4                   none       none   boundary res=0      6.298 Mpts/s    311.3 tick/pt  FPR=0 FNR=0  ram=0.83 MB
-  slab T=4                   none       avx2   boundary res=0      9.501 Mpts/s    206.3 tick/pt  FPR=0 FNR=0  ram=0.55 MB
+  tristate                   vec        avx2   boundary res=9     13.779 Mpts/s    146.5 tick/pt  FPR=0 FNR=0  ram=11.66 MB
+  juhasz                     vec        none   boundary res=9      9.738 Mpts/s    206.6 tick/pt  FPR=0.459 FNR=0.47  ram=100.66 MB  (khác GEOS: Juhász không exact)
+  juhasz_tuned               vec        none   boundary res=9     18.944 Mpts/s    106.3 tick/pt  FPR=0.459 FNR=0.47  ram=67.11 MB  (khác GEOS: Juhász không exact)
+  geos                       none       none   boundary res=0      2.168 Mpts/s    928.4 tick/pt  FPR=0 FNR=0  ram=0.82 MB
   [boundary, 6 luồng]
-  tristate T=6               vec        avx2   boundary res=9     54.452 Mpts/s     36.0 tick/pt  FPR=0 FNR=0  ram=11.66 MB
-  juhasz T=6                 vec        none   boundary res=9     38.479 Mpts/s     50.9 tick/pt  FPR=0.459 FNR=0.47  ram=100.66 MB  (khác GEOS: Juhász không exact)
-  juhasz_tuned T=6           vec        none   boundary res=9     79.542 Mpts/s     24.6 tick/pt  FPR=0.459 FNR=0.47  ram=67.11 MB  (khác GEOS: Juhász không exact)
-  geos T=6                   none       none   boundary res=0      7.892 Mpts/s    248.4 tick/pt  FPR=0 FNR=0  ram=0.83 MB
-  slab T=6                   none       avx2   boundary res=0     12.804 Mpts/s    153.1 tick/pt  FPR=0 FNR=0  ram=0.55 MB
-  [boundary, 8 luồng]
-  tristate T=8               vec        avx2   boundary res=9     53.760 Mpts/s     36.5 tick/pt  FPR=0 FNR=0  ram=11.66 MB
-  juhasz T=8                 vec        none   boundary res=9     48.771 Mpts/s     40.2 tick/pt  FPR=0.459 FNR=0.47  ram=100.66 MB  (khác GEOS: Juhász không exact)
-  juhasz_tuned T=8           vec        none   boundary res=9     89.453 Mpts/s     21.9 tick/pt  FPR=0.459 FNR=0.47  ram=67.11 MB  (khác GEOS: Juhász không exact)
-  geos T=8                   none       none   boundary res=0      8.997 Mpts/s    217.8 tick/pt  FPR=0 FNR=0  ram=0.83 MB
-  slab T=8                   none       avx2   boundary res=0     15.216 Mpts/s    128.8 tick/pt  FPR=0 FNR=0  ram=0.55 MB
+  tristate T=6               vec        avx2   boundary res=9     52.741 Mpts/s     38.1 tick/pt  FPR=0 FNR=0  ram=11.66 MB
+  juhasz T=6                 vec        none   boundary res=9     48.250 Mpts/s     41.6 tick/pt  FPR=0.459 FNR=0.47  ram=100.66 MB  (khác GEOS: Juhász không exact)
+  juhasz_tuned T=6           vec        none   boundary res=9     79.480 Mpts/s     25.3 tick/pt  FPR=0.459 FNR=0.47  ram=67.11 MB  (khác GEOS: Juhász không exact)
+  geos T=6                   none       none   boundary res=0      8.863 Mpts/s    226.9 tick/pt  FPR=0 FNR=0  ram=0.82 MB
   [boundary, 12 luồng]
-  tristate T=12              vec        avx2   boundary res=9     55.486 Mpts/s     35.3 tick/pt  FPR=0 FNR=0  ram=11.66 MB
-  juhasz T=12                vec        none   boundary res=9     53.705 Mpts/s     36.5 tick/pt  FPR=0.459 FNR=0.47  ram=100.66 MB  (khác GEOS: Juhász không exact)
-  juhasz_tuned T=12          vec        none   boundary res=9     90.716 Mpts/s     21.6 tick/pt  FPR=0.459 FNR=0.47  ram=67.11 MB  (khác GEOS: Juhász không exact)
-  geos T=12                  none       none   boundary res=0     10.231 Mpts/s    191.5 tick/pt  FPR=0 FNR=0  ram=0.83 MB
-  slab T=12                  none       avx2   boundary res=0     17.599 Mpts/s    111.3 tick/pt  FPR=0 FNR=0  ram=0.55 MB
+  tristate T=12              vec        avx2   boundary res=9     67.592 Mpts/s     29.7 tick/pt  FPR=0 FNR=0  ram=11.66 MB
+  juhasz T=12                vec        none   boundary res=9     70.225 Mpts/s     28.6 tick/pt  FPR=0.459 FNR=0.47  ram=100.66 MB  (khác GEOS: Juhász không exact)
+  juhasz_tuned T=12          vec        none   boundary res=9    108.999 Mpts/s     18.4 tick/pt  FPR=0.459 FNR=0.47  ram=67.11 MB  (khác GEOS: Juhász không exact)
+  geos T=12                  none       none   boundary res=0     12.517 Mpts/s    160.5 tick/pt  FPR=0 FNR=0  ram=0.82 MB
 -- IDN (19301 đỉnh), res 8
   [uniform, 1 luồng]
-  tristate                   vec        avx2   uniform  res=8     68.719 Mpts/s     28.5 tick/pt  FPR=0 FNR=0  ram=7.01 MB
-  juhasz                     vec        none   uniform  res=8      9.930 Mpts/s    197.4 tick/pt  FPR=0.000776 FNR=0.00303  ram=50.33 MB  (khác GEOS: Juhász không exact)
-  juhasz_tuned               vec        none   uniform  res=8     21.105 Mpts/s     92.9 tick/pt  FPR=0.000776 FNR=0.00303  ram=33.55 MB  (khác GEOS: Juhász không exact)
-  geos                       none       none   uniform  res=0      1.724 Mpts/s   1136.7 tick/pt  FPR=0 FNR=0  ram=1.06 MB
-  slab                       none       avx2   uniform  res=0      7.238 Mpts/s    270.8 tick/pt  FPR=0 FNR=0  ram=0.65 MB
-  [uniform, 2 luồng]
-  tristate T=2               vec        avx2   uniform  res=8    136.084 Mpts/s     14.4 tick/pt  FPR=0 FNR=0  ram=7.01 MB
-  juhasz T=2                 vec        none   uniform  res=8     20.300 Mpts/s     96.4 tick/pt  FPR=0.000776 FNR=0.00303  ram=50.33 MB  (khác GEOS: Juhász không exact)
-  juhasz_tuned T=2           vec        none   uniform  res=8     43.397 Mpts/s     45.1 tick/pt  FPR=0.000776 FNR=0.00303  ram=33.55 MB  (khác GEOS: Juhász không exact)
-  geos T=2                   none       none   uniform  res=0      3.114 Mpts/s    629.0 tick/pt  FPR=0 FNR=0  ram=1.06 MB
-  slab T=2                   none       avx2   uniform  res=0     13.574 Mpts/s    144.2 tick/pt  FPR=0 FNR=0  ram=0.65 MB
-  [uniform, 4 luồng]
-  tristate T=4               vec        avx2   uniform  res=8    221.430 Mpts/s      8.9 tick/pt  FPR=0 FNR=0  ram=7.01 MB
-  juhasz T=4                 vec        none   uniform  res=8     36.474 Mpts/s     53.8 tick/pt  FPR=0.000776 FNR=0.00303  ram=50.33 MB  (khác GEOS: Juhász không exact)
-  juhasz_tuned T=4           vec        none   uniform  res=8     71.389 Mpts/s     27.5 tick/pt  FPR=0.000776 FNR=0.00303  ram=33.55 MB  (khác GEOS: Juhász không exact)
-  geos T=4                   none       none   uniform  res=0      4.786 Mpts/s    410.3 tick/pt  FPR=0 FNR=0  ram=1.06 MB
-  slab T=4                   none       avx2   uniform  res=0     19.624 Mpts/s    100.1 tick/pt  FPR=0 FNR=0  ram=0.65 MB
+  tristate                   vec        avx2   uniform  res=8     74.522 Mpts/s     26.8 tick/pt  FPR=0 FNR=0  ram=7.01 MB
+  juhasz                     vec        none   uniform  res=8     11.468 Mpts/s    174.3 tick/pt  FPR=0.000776 FNR=0.00303  ram=50.33 MB  (khác GEOS: Juhász không exact)
+  juhasz_tuned               vec        none   uniform  res=8     24.373 Mpts/s     81.8 tick/pt  FPR=0.000776 FNR=0.00303  ram=33.55 MB  (khác GEOS: Juhász không exact)
+  geos                       none       none   uniform  res=0      1.781 Mpts/s   1116.1 tick/pt  FPR=0 FNR=0  ram=1.06 MB
   [uniform, 6 luồng]
-  tristate T=6               vec        avx2   uniform  res=8    295.988 Mpts/s      6.6 tick/pt  FPR=0 FNR=0  ram=7.01 MB
-  juhasz T=6                 vec        none   uniform  res=8     53.546 Mpts/s     36.5 tick/pt  FPR=0.000776 FNR=0.00303  ram=50.33 MB  (khác GEOS: Juhász không exact)
-  juhasz_tuned T=6           vec        none   uniform  res=8     90.144 Mpts/s     21.7 tick/pt  FPR=0.000776 FNR=0.00303  ram=33.55 MB  (khác GEOS: Juhász không exact)
-  geos T=6                   none       none   uniform  res=0      6.519 Mpts/s    300.1 tick/pt  FPR=0 FNR=0  ram=1.06 MB
-  slab T=6                   none       avx2   uniform  res=0     26.297 Mpts/s     74.4 tick/pt  FPR=0 FNR=0  ram=0.65 MB
-  [uniform, 8 luồng]
-  tristate T=8               vec        avx2   uniform  res=8    301.722 Mpts/s      6.5 tick/pt  FPR=0 FNR=0  ram=7.01 MB
-  juhasz T=8                 vec        none   uniform  res=8     64.933 Mpts/s     30.1 tick/pt  FPR=0.000776 FNR=0.00303  ram=50.33 MB  (khác GEOS: Juhász không exact)
-  juhasz_tuned T=8           vec        none   uniform  res=8    112.320 Mpts/s     17.4 tick/pt  FPR=0.000776 FNR=0.00303  ram=33.55 MB  (khác GEOS: Juhász không exact)
-  geos T=8                   none       none   uniform  res=0      6.558 Mpts/s    298.2 tick/pt  FPR=0 FNR=0  ram=1.06 MB
-  slab T=8                   none       avx2   uniform  res=0     33.995 Mpts/s     57.5 tick/pt  FPR=0 FNR=0  ram=0.65 MB
+  tristate T=6               vec        avx2   uniform  res=8    314.746 Mpts/s      6.3 tick/pt  FPR=0 FNR=0  ram=7.01 MB
+  juhasz T=6                 vec        none   uniform  res=8     58.405 Mpts/s     34.2 tick/pt  FPR=0.000776 FNR=0.00303  ram=50.33 MB  (khác GEOS: Juhász không exact)
+  juhasz_tuned T=6           vec        none   uniform  res=8    114.865 Mpts/s     17.4 tick/pt  FPR=0.000776 FNR=0.00303  ram=33.55 MB  (khác GEOS: Juhász không exact)
+  geos T=6                   none       none   uniform  res=0      7.353 Mpts/s    271.5 tick/pt  FPR=0 FNR=0  ram=1.06 MB
   [uniform, 12 luồng]
-  tristate T=12              vec        avx2   uniform  res=8    388.694 Mpts/s      5.0 tick/pt  FPR=0 FNR=0  ram=7.01 MB
-  juhasz T=12                vec        none   uniform  res=8     73.683 Mpts/s     26.6 tick/pt  FPR=0.000776 FNR=0.00303  ram=50.33 MB  (khác GEOS: Juhász không exact)
-  juhasz_tuned T=12          vec        none   uniform  res=8    127.781 Mpts/s     15.4 tick/pt  FPR=0.000776 FNR=0.00303  ram=33.55 MB  (khác GEOS: Juhász không exact)
-  geos T=12                  none       none   uniform  res=0      8.099 Mpts/s    242.6 tick/pt  FPR=0 FNR=0  ram=1.06 MB
-  slab T=12                  none       avx2   uniform  res=0     36.216 Mpts/s     54.3 tick/pt  FPR=0 FNR=0  ram=0.65 MB
+  tristate T=12              vec        avx2   uniform  res=8    358.915 Mpts/s      5.6 tick/pt  FPR=0 FNR=0  ram=7.01 MB
+  juhasz T=12                vec        none   uniform  res=8     89.532 Mpts/s     22.3 tick/pt  FPR=0.000776 FNR=0.00303  ram=50.33 MB  (khác GEOS: Juhász không exact)
+  juhasz_tuned T=12          vec        none   uniform  res=8    147.407 Mpts/s     13.5 tick/pt  FPR=0.000776 FNR=0.00303  ram=33.55 MB  (khác GEOS: Juhász không exact)
+  geos T=12                  none       none   uniform  res=0      9.787 Mpts/s    204.0 tick/pt  FPR=0 FNR=0  ram=1.06 MB
   [boundary, 1 luồng]
-  tristate                   vec        avx2   boundary res=8     14.046 Mpts/s    138.4 tick/pt  FPR=0 FNR=0  ram=7.01 MB
-  juhasz                     vec        none   boundary res=8      9.268 Mpts/s    209.7 tick/pt  FPR=0.477 FNR=0.489  ram=50.33 MB  (khác GEOS: Juhász không exact)
-  juhasz_tuned               vec        none   boundary res=8     22.930 Mpts/s     84.8 tick/pt  FPR=0.477 FNR=0.489  ram=33.55 MB  (khác GEOS: Juhász không exact)
-  geos                       none       none   boundary res=0      1.167 Mpts/s   1667.4 tick/pt  FPR=0 FNR=0  ram=1.06 MB
-  slab                       none       avx2   boundary res=0      5.105 Mpts/s    380.8 tick/pt  FPR=0 FNR=0  ram=0.65 MB
-  [boundary, 2 luồng]
-  tristate T=2               vec        avx2   boundary res=8     31.585 Mpts/s     61.7 tick/pt  FPR=0 FNR=0  ram=7.01 MB
-  juhasz T=2                 vec        none   boundary res=8     22.526 Mpts/s     86.6 tick/pt  FPR=0.477 FNR=0.489  ram=50.33 MB  (khác GEOS: Juhász không exact)
-  juhasz_tuned T=2           vec        none   boundary res=8     49.259 Mpts/s     39.6 tick/pt  FPR=0.477 FNR=0.489  ram=33.55 MB  (khác GEOS: Juhász không exact)
-  geos T=2                   none       none   boundary res=0      2.297 Mpts/s    849.0 tick/pt  FPR=0 FNR=0  ram=1.06 MB
-  slab T=2                   none       avx2   boundary res=0     10.117 Mpts/s    192.7 tick/pt  FPR=0 FNR=0  ram=0.65 MB
-  [boundary, 4 luồng]
-  tristate T=4               vec        avx2   boundary res=8     50.501 Mpts/s     38.6 tick/pt  FPR=0 FNR=0  ram=7.01 MB
-  juhasz T=4                 vec        none   boundary res=8     41.873 Mpts/s     46.6 tick/pt  FPR=0.477 FNR=0.489  ram=50.33 MB  (khác GEOS: Juhász không exact)
-  juhasz_tuned T=4           vec        none   boundary res=8     82.741 Mpts/s     23.6 tick/pt  FPR=0.477 FNR=0.489  ram=33.55 MB  (khác GEOS: Juhász không exact)
-  geos T=4                   none       none   boundary res=0      3.670 Mpts/s    531.3 tick/pt  FPR=0 FNR=0  ram=1.06 MB
-  slab T=4                   none       avx2   boundary res=0     16.966 Mpts/s    114.9 tick/pt  FPR=0 FNR=0  ram=0.65 MB
+  tristate                   vec        avx2   boundary res=8     18.783 Mpts/s    106.3 tick/pt  FPR=0 FNR=0  ram=7.01 MB
+  juhasz                     vec        none   boundary res=8     13.567 Mpts/s    147.1 tick/pt  FPR=0.477 FNR=0.489  ram=50.33 MB  (khác GEOS: Juhász không exact)
+  juhasz_tuned               vec        none   boundary res=8     27.877 Mpts/s     71.6 tick/pt  FPR=0.477 FNR=0.489  ram=33.55 MB  (khác GEOS: Juhász không exact)
+  geos                       none       none   boundary res=0      1.287 Mpts/s   1550.6 tick/pt  FPR=0 FNR=0  ram=1.06 MB
   [boundary, 6 luồng]
-  tristate T=6               vec        avx2   boundary res=8     59.288 Mpts/s     32.9 tick/pt  FPR=0 FNR=0  ram=7.01 MB
-  juhasz T=6                 vec        none   boundary res=8     53.543 Mpts/s     36.4 tick/pt  FPR=0.477 FNR=0.489  ram=50.33 MB  (khác GEOS: Juhász không exact)
-  juhasz_tuned T=6           vec        none   boundary res=8    103.090 Mpts/s     18.9 tick/pt  FPR=0.477 FNR=0.489  ram=33.55 MB  (khác GEOS: Juhász không exact)
-  geos T=6                   none       none   boundary res=0      4.530 Mpts/s    430.5 tick/pt  FPR=0 FNR=0  ram=1.06 MB
-  slab T=6                   none       avx2   boundary res=0     20.669 Mpts/s     94.3 tick/pt  FPR=0 FNR=0  ram=0.65 MB
-  [boundary, 8 luồng]
-  tristate T=8               vec        avx2   boundary res=8     64.491 Mpts/s     30.2 tick/pt  FPR=0 FNR=0  ram=7.01 MB
-  juhasz T=8                 vec        none   boundary res=8     68.346 Mpts/s     28.5 tick/pt  FPR=0.477 FNR=0.489  ram=50.33 MB  (khác GEOS: Juhász không exact)
-  juhasz_tuned T=8           vec        none   boundary res=8    117.952 Mpts/s     16.5 tick/pt  FPR=0.477 FNR=0.489  ram=33.55 MB  (khác GEOS: Juhász không exact)
-  geos T=8                   none       none   boundary res=0      5.276 Mpts/s    371.1 tick/pt  FPR=0 FNR=0  ram=1.06 MB
-  slab T=8                   none       avx2   boundary res=0     23.356 Mpts/s     83.5 tick/pt  FPR=0 FNR=0  ram=0.65 MB
+  tristate T=6               vec        avx2   boundary res=8     72.724 Mpts/s     27.4 tick/pt  FPR=0 FNR=0  ram=7.01 MB
+  juhasz T=6                 vec        none   boundary res=8     70.400 Mpts/s     28.4 tick/pt  FPR=0.477 FNR=0.489  ram=50.33 MB  (khác GEOS: Juhász không exact)
+  juhasz_tuned T=6           vec        none   boundary res=8    118.668 Mpts/s     16.8 tick/pt  FPR=0.477 FNR=0.489  ram=33.55 MB  (khác GEOS: Juhász không exact)
+  geos T=6                   none       none   boundary res=0      5.534 Mpts/s    360.7 tick/pt  FPR=0 FNR=0  ram=1.06 MB
   [boundary, 12 luồng]
-  tristate T=12              vec        avx2   boundary res=8     70.510 Mpts/s     27.8 tick/pt  FPR=0 FNR=0  ram=7.01 MB
-  juhasz T=12                vec        none   boundary res=8     80.426 Mpts/s     24.4 tick/pt  FPR=0.477 FNR=0.489  ram=50.33 MB  (khác GEOS: Juhász không exact)
-  juhasz_tuned T=12          vec        none   boundary res=8    124.432 Mpts/s     15.7 tick/pt  FPR=0.477 FNR=0.489  ram=33.55 MB  (khác GEOS: Juhász không exact)
-  geos T=12                  none       none   boundary res=0      5.742 Mpts/s    341.3 tick/pt  FPR=0 FNR=0  ram=1.06 MB
-  slab T=12                  none       avx2   boundary res=0     26.681 Mpts/s     73.4 tick/pt  FPR=0 FNR=0  ram=0.65 MB
+  tristate T=12              vec        avx2   boundary res=8     85.255 Mpts/s     23.4 tick/pt  FPR=0 FNR=0  ram=7.01 MB
+  juhasz T=12                vec        none   boundary res=8     98.227 Mpts/s     20.3 tick/pt  FPR=0.477 FNR=0.489  ram=50.33 MB  (khác GEOS: Juhász không exact)
+  juhasz_tuned T=12          vec        none   boundary res=8    147.177 Mpts/s     13.6 tick/pt  FPR=0.477 FNR=0.489  ram=33.55 MB  (khác GEOS: Juhász không exact)
+  geos T=12                  none       none   boundary res=0      7.418 Mpts/s    269.1 tick/pt  FPR=0 FNR=0  ram=1.06 MB
 -- CHL (17034 đỉnh), res 8
   [uniform, 1 luồng]
-  tristate                   vec        avx2   uniform  res=8     91.967 Mpts/s     21.2 tick/pt  FPR=0 FNR=0  ram=4.77 MB
-  juhasz                     vec        none   uniform  res=8     15.435 Mpts/s    127.4 tick/pt  FPR=0.000279 FNR=0.00562  ram=25.17 MB  (khác GEOS: Juhász không exact)
-  juhasz_tuned               vec        none   uniform  res=8     23.904 Mpts/s     81.8 tick/pt  FPR=0.000279 FNR=0.00562  ram=16.78 MB  (khác GEOS: Juhász không exact)
-  geos                       none       none   uniform  res=0      3.831 Mpts/s    508.9 tick/pt  FPR=0 FNR=0  ram=0.90 MB
-  slab                       none       avx2   uniform  res=0      8.691 Mpts/s    225.0 tick/pt  FPR=0 FNR=0  ram=0.57 MB
-  [uniform, 2 luồng]
-  tristate T=2               vec        avx2   uniform  res=8    178.659 Mpts/s     10.9 tick/pt  FPR=0 FNR=0  ram=4.77 MB
-  juhasz T=2                 vec        none   uniform  res=8     32.249 Mpts/s     60.8 tick/pt  FPR=0.000279 FNR=0.00562  ram=25.17 MB  (khác GEOS: Juhász không exact)
-  juhasz_tuned T=2           vec        none   uniform  res=8     48.201 Mpts/s     40.6 tick/pt  FPR=0.000279 FNR=0.00562  ram=16.78 MB  (khác GEOS: Juhász không exact)
-  geos T=2                   none       none   uniform  res=0      7.579 Mpts/s    258.0 tick/pt  FPR=0 FNR=0  ram=0.90 MB
-  slab T=2                   none       avx2   uniform  res=0     16.246 Mpts/s    120.7 tick/pt  FPR=0 FNR=0  ram=0.57 MB
-  [uniform, 4 luồng]
-  tristate T=4               vec        avx2   uniform  res=8    332.357 Mpts/s      6.0 tick/pt  FPR=0 FNR=0  ram=4.77 MB
-  juhasz T=4                 vec        none   uniform  res=8     56.463 Mpts/s     35.1 tick/pt  FPR=0.000279 FNR=0.00562  ram=25.17 MB  (khác GEOS: Juhász không exact)
-  juhasz_tuned T=4           vec        none   uniform  res=8     85.374 Mpts/s     23.2 tick/pt  FPR=0.000279 FNR=0.00562  ram=16.78 MB  (khác GEOS: Juhász không exact)
-  geos T=4                   none       none   uniform  res=0     11.028 Mpts/s    179.9 tick/pt  FPR=0 FNR=0  ram=0.90 MB
-  slab T=4                   none       avx2   uniform  res=0     23.837 Mpts/s     83.2 tick/pt  FPR=0 FNR=0  ram=0.57 MB
+  tristate                   vec        avx2   uniform  res=8     96.735 Mpts/s     20.6 tick/pt  FPR=0 FNR=0  ram=4.77 MB
+  juhasz                     vec        none   uniform  res=8     17.968 Mpts/s    111.1 tick/pt  FPR=0.000279 FNR=0.00562  ram=25.17 MB  (khác GEOS: Juhász không exact)
+  juhasz_tuned               vec        none   uniform  res=8     25.780 Mpts/s     77.4 tick/pt  FPR=0.000279 FNR=0.00562  ram=16.78 MB  (khác GEOS: Juhász không exact)
+  geos                       none       none   uniform  res=0      3.867 Mpts/s    516.2 tick/pt  FPR=0 FNR=0  ram=0.90 MB
   [uniform, 6 luồng]
-  tristate T=6               vec        avx2   uniform  res=8    335.396 Mpts/s      5.8 tick/pt  FPR=0 FNR=0  ram=4.77 MB
-  juhasz T=6                 vec        none   uniform  res=8     71.332 Mpts/s     27.4 tick/pt  FPR=0.000279 FNR=0.00562  ram=25.17 MB  (khác GEOS: Juhász không exact)
-  juhasz_tuned T=6           vec        none   uniform  res=8    100.204 Mpts/s     19.4 tick/pt  FPR=0.000279 FNR=0.00562  ram=16.78 MB  (khác GEOS: Juhász không exact)
-  geos T=6                   none       none   uniform  res=0     14.652 Mpts/s    133.6 tick/pt  FPR=0 FNR=0  ram=0.90 MB
-  slab T=6                   none       avx2   uniform  res=0     31.873 Mpts/s     61.4 tick/pt  FPR=0 FNR=0  ram=0.57 MB
-  [uniform, 8 luồng]
-  tristate T=8               vec        avx2   uniform  res=8    353.815 Mpts/s      5.5 tick/pt  FPR=0 FNR=0  ram=4.77 MB
-  juhasz T=8                 vec        none   uniform  res=8     82.055 Mpts/s     23.7 tick/pt  FPR=0.000279 FNR=0.00562  ram=25.17 MB  (khác GEOS: Juhász không exact)
-  juhasz_tuned T=8           vec        none   uniform  res=8    116.150 Mpts/s     16.7 tick/pt  FPR=0.000279 FNR=0.00562  ram=16.78 MB  (khác GEOS: Juhász không exact)
-  geos T=8                   none       none   uniform  res=0     15.722 Mpts/s    124.6 tick/pt  FPR=0 FNR=0  ram=0.90 MB
-  slab T=8                   none       avx2   uniform  res=0     34.712 Mpts/s     56.0 tick/pt  FPR=0 FNR=0  ram=0.57 MB
+  tristate T=6               vec        avx2   uniform  res=8    421.638 Mpts/s      4.7 tick/pt  FPR=0 FNR=0  ram=4.77 MB
+  juhasz T=6                 vec        none   uniform  res=8     90.768 Mpts/s     22.0 tick/pt  FPR=0.000279 FNR=0.00562  ram=25.17 MB  (khác GEOS: Juhász không exact)
+  juhasz_tuned T=6           vec        none   uniform  res=8    120.964 Mpts/s     16.5 tick/pt  FPR=0.000279 FNR=0.00562  ram=16.78 MB  (khác GEOS: Juhász không exact)
+  geos T=6                   none       none   uniform  res=0     16.587 Mpts/s    120.4 tick/pt  FPR=0 FNR=0  ram=0.90 MB
   [uniform, 12 luồng]
-  tristate T=12              vec        avx2   uniform  res=8    480.976 Mpts/s      4.1 tick/pt  FPR=0 FNR=0  ram=4.77 MB
-  juhasz T=12                vec        none   uniform  res=8    108.576 Mpts/s     18.0 tick/pt  FPR=0.000279 FNR=0.00562  ram=25.17 MB  (khác GEOS: Juhász không exact)
-  juhasz_tuned T=12          vec        none   uniform  res=8    141.587 Mpts/s     13.8 tick/pt  FPR=0.000279 FNR=0.00562  ram=16.78 MB  (khác GEOS: Juhász không exact)
-  geos T=12                  none       none   uniform  res=0     16.473 Mpts/s    119.0 tick/pt  FPR=0 FNR=0  ram=0.90 MB
-  slab T=12                  none       avx2   uniform  res=0     42.280 Mpts/s     46.3 tick/pt  FPR=0 FNR=0  ram=0.57 MB
+  tristate T=12              vec        avx2   uniform  res=8    470.399 Mpts/s      4.2 tick/pt  FPR=0 FNR=0  ram=4.77 MB
+  juhasz T=12                vec        none   uniform  res=8    123.988 Mpts/s     16.1 tick/pt  FPR=0.000279 FNR=0.00562  ram=25.17 MB  (khác GEOS: Juhász không exact)
+  juhasz_tuned T=12          vec        none   uniform  res=8    157.588 Mpts/s     12.7 tick/pt  FPR=0.000279 FNR=0.00562  ram=16.78 MB  (khác GEOS: Juhász không exact)
+  geos T=12                  none       none   uniform  res=0     20.061 Mpts/s     99.5 tick/pt  FPR=0 FNR=0  ram=0.90 MB
   [boundary, 1 luồng]
-  tristate                   vec        avx2   boundary res=8     17.262 Mpts/s    114.5 tick/pt  FPR=0 FNR=0  ram=4.77 MB
-  juhasz                     vec        none   boundary res=8     14.983 Mpts/s    131.9 tick/pt  FPR=0.485 FNR=0.486  ram=25.17 MB  (khác GEOS: Juhász không exact)
-  juhasz_tuned               vec        none   boundary res=8     26.774 Mpts/s     73.8 tick/pt  FPR=0.485 FNR=0.486  ram=16.78 MB  (khác GEOS: Juhász không exact)
-  geos                       none       none   boundary res=0      2.083 Mpts/s    948.7 tick/pt  FPR=0 FNR=0  ram=0.90 MB
-  slab                       none       avx2   boundary res=0      1.413 Mpts/s   1399.2 tick/pt  FPR=0 FNR=0  ram=0.57 MB
-  [boundary, 2 luồng]
-  tristate T=2               vec        avx2   boundary res=8     32.953 Mpts/s     60.0 tick/pt  FPR=0 FNR=0  ram=4.77 MB
-  juhasz T=2                 vec        none   boundary res=8     30.673 Mpts/s     63.9 tick/pt  FPR=0.485 FNR=0.486  ram=25.17 MB  (khác GEOS: Juhász không exact)
-  juhasz_tuned T=2           vec        none   boundary res=8     51.963 Mpts/s     37.7 tick/pt  FPR=0.485 FNR=0.486  ram=16.78 MB  (khác GEOS: Juhász không exact)
-  geos T=2                   none       none   boundary res=0      4.067 Mpts/s    483.8 tick/pt  FPR=0 FNR=0  ram=0.90 MB
-  slab T=2                   none       avx2   boundary res=0      2.670 Mpts/s    734.0 tick/pt  FPR=0 FNR=0  ram=0.57 MB
-  [boundary, 4 luồng]
-  tristate T=4               vec        avx2   boundary res=8     52.799 Mpts/s     37.1 tick/pt  FPR=0 FNR=0  ram=4.77 MB
-  juhasz T=4                 vec        none   boundary res=8     54.572 Mpts/s     35.9 tick/pt  FPR=0.485 FNR=0.486  ram=25.17 MB  (khác GEOS: Juhász không exact)
-  juhasz_tuned T=4           vec        none   boundary res=8     86.029 Mpts/s     22.8 tick/pt  FPR=0.485 FNR=0.486  ram=16.78 MB  (khác GEOS: Juhász không exact)
-  geos T=4                   none       none   boundary res=0      6.129 Mpts/s    319.6 tick/pt  FPR=0 FNR=0  ram=0.90 MB
-  slab T=4                   none       avx2   boundary res=0      4.049 Mpts/s    483.9 tick/pt  FPR=0 FNR=0  ram=0.57 MB
+  tristate                   vec        avx2   boundary res=8     18.025 Mpts/s    110.7 tick/pt  FPR=0 FNR=0  ram=4.77 MB
+  juhasz                     vec        none   boundary res=8     17.419 Mpts/s    114.6 tick/pt  FPR=0.485 FNR=0.486  ram=25.17 MB  (khác GEOS: Juhász không exact)
+  juhasz_tuned               vec        none   boundary res=8     28.103 Mpts/s     71.0 tick/pt  FPR=0.485 FNR=0.486  ram=16.78 MB  (khác GEOS: Juhász không exact)
+  geos                       none       none   boundary res=0      2.165 Mpts/s    922.0 tick/pt  FPR=0 FNR=0  ram=0.90 MB
   [boundary, 6 luồng]
-  tristate T=6               vec        avx2   boundary res=8     69.125 Mpts/s     28.3 tick/pt  FPR=0 FNR=0  ram=4.77 MB
-  juhasz T=6                 vec        none   boundary res=8     67.189 Mpts/s     29.2 tick/pt  FPR=0.485 FNR=0.486  ram=25.17 MB  (khác GEOS: Juhász không exact)
-  juhasz_tuned T=6           vec        none   boundary res=8    107.226 Mpts/s     18.3 tick/pt  FPR=0.485 FNR=0.486  ram=16.78 MB  (khác GEOS: Juhász không exact)
-  geos T=6                   none       none   boundary res=0      7.994 Mpts/s    245.0 tick/pt  FPR=0 FNR=0  ram=0.90 MB
-  slab T=6                   none       avx2   boundary res=0      5.006 Mpts/s    391.3 tick/pt  FPR=0 FNR=0  ram=0.57 MB
-  [boundary, 8 luồng]
-  tristate T=8               vec        avx2   boundary res=8     67.849 Mpts/s     28.9 tick/pt  FPR=0 FNR=0  ram=4.77 MB
-  juhasz T=8                 vec        none   boundary res=8     80.637 Mpts/s     24.3 tick/pt  FPR=0.485 FNR=0.486  ram=25.17 MB  (khác GEOS: Juhász không exact)
-  juhasz_tuned T=8           vec        none   boundary res=8    114.844 Mpts/s     17.1 tick/pt  FPR=0.485 FNR=0.486  ram=16.78 MB  (khác GEOS: Juhász không exact)
-  geos T=8                   none       none   boundary res=0      9.112 Mpts/s    215.0 tick/pt  FPR=0 FNR=0  ram=0.90 MB
-  slab T=8                   none       avx2   boundary res=0      5.696 Mpts/s    343.9 tick/pt  FPR=0 FNR=0  ram=0.57 MB
+  tristate T=6               vec        avx2   boundary res=8     65.609 Mpts/s     30.4 tick/pt  FPR=0 FNR=0  ram=4.77 MB
+  juhasz T=6                 vec        none   boundary res=8     83.436 Mpts/s     23.9 tick/pt  FPR=0.485 FNR=0.486  ram=25.17 MB  (khác GEOS: Juhász không exact)
+  juhasz_tuned T=6           vec        none   boundary res=8    118.084 Mpts/s     16.9 tick/pt  FPR=0.485 FNR=0.486  ram=16.78 MB  (khác GEOS: Juhász không exact)
+  geos T=6                   none       none   boundary res=0      9.141 Mpts/s    218.4 tick/pt  FPR=0 FNR=0  ram=0.90 MB
   [boundary, 12 luồng]
-  tristate T=12              vec        avx2   boundary res=8     72.663 Mpts/s     26.8 tick/pt  FPR=0 FNR=0  ram=4.77 MB
-  juhasz T=12                vec        none   boundary res=8     89.389 Mpts/s     21.8 tick/pt  FPR=0.485 FNR=0.486  ram=25.17 MB  (khác GEOS: Juhász không exact)
-  juhasz_tuned T=12          vec        none   boundary res=8    130.221 Mpts/s     15.0 tick/pt  FPR=0.485 FNR=0.486  ram=16.78 MB  (khác GEOS: Juhász không exact)
-  geos T=12                  none       none   boundary res=0      9.398 Mpts/s    207.3 tick/pt  FPR=0 FNR=0  ram=0.90 MB
-  slab T=12                  none       avx2   boundary res=0      6.212 Mpts/s    313.7 tick/pt  FPR=0 FNR=0  ram=0.57 MB
+  tristate T=12              vec        avx2   boundary res=8     81.897 Mpts/s     24.4 tick/pt  FPR=0 FNR=0  ram=4.77 MB
+  juhasz T=12                vec        none   boundary res=8    108.446 Mpts/s     18.4 tick/pt  FPR=0.485 FNR=0.486  ram=25.17 MB  (khác GEOS: Juhász không exact)
+  juhasz_tuned T=12          vec        none   boundary res=8    150.971 Mpts/s     13.2 tick/pt  FPR=0.485 FNR=0.486  ram=16.78 MB  (khác GEOS: Juhász không exact)
+  geos T=12                  none       none   boundary res=0     12.379 Mpts/s    161.3 tick/pt  FPR=0 FNR=0  ram=0.90 MB
 -- USA (35637 đỉnh), res 6
   [uniform, 1 luồng]
-  tristate                   vec        avx2   uniform  res=6     80.469 Mpts/s     24.4 tick/pt  FPR=0 FNR=0  ram=3.04 MB
-  juhasz                     vec        none   uniform  res=6     23.640 Mpts/s     82.9 tick/pt  FPR=0.000365 FNR=0.00572  ram=6.29 MB  (khác GEOS: Juhász không exact)
-  juhasz_tuned               vec        none   uniform  res=6     27.592 Mpts/s     71.0 tick/pt  FPR=0.000365 FNR=0.00572  ram=4.19 MB  (khác GEOS: Juhász không exact)
-  geos                       none       none   uniform  res=0      3.659 Mpts/s    535.6 tick/pt  FPR=0 FNR=0  ram=1.87 MB
-  slab                       none       avx2   uniform  res=0     10.819 Mpts/s    181.1 tick/pt  FPR=0 FNR=0  ram=1.15 MB
-  [uniform, 2 luồng]
-  tristate T=2               vec        avx2   uniform  res=6    155.275 Mpts/s     12.6 tick/pt  FPR=0 FNR=0  ram=3.04 MB
-  juhasz T=2                 vec        none   uniform  res=6     46.515 Mpts/s     42.1 tick/pt  FPR=0.000365 FNR=0.00572  ram=6.29 MB  (khác GEOS: Juhász không exact)
-  juhasz_tuned T=2           vec        none   uniform  res=6     53.295 Mpts/s     36.8 tick/pt  FPR=0.000365 FNR=0.00572  ram=4.19 MB  (khác GEOS: Juhász không exact)
-  geos T=2                   none       none   uniform  res=0      6.801 Mpts/s    288.1 tick/pt  FPR=0 FNR=0  ram=1.87 MB
-  slab T=2                   none       avx2   uniform  res=0     19.437 Mpts/s    100.8 tick/pt  FPR=0 FNR=0  ram=1.15 MB
-  [uniform, 4 luồng]
-  tristate T=4               vec        avx2   uniform  res=6    292.209 Mpts/s      6.7 tick/pt  FPR=0 FNR=0  ram=3.04 MB
-  juhasz T=4                 vec        none   uniform  res=6     82.679 Mpts/s     23.7 tick/pt  FPR=0.000365 FNR=0.00572  ram=6.29 MB  (khác GEOS: Juhász không exact)
-  juhasz_tuned T=4           vec        none   uniform  res=6     97.202 Mpts/s     20.2 tick/pt  FPR=0.000365 FNR=0.00572  ram=4.19 MB  (khác GEOS: Juhász không exact)
-  geos T=4                   none       none   uniform  res=0     10.519 Mpts/s    186.3 tick/pt  FPR=0 FNR=0  ram=1.87 MB
-  slab T=4                   none       avx2   uniform  res=0     28.826 Mpts/s     68.0 tick/pt  FPR=0 FNR=0  ram=1.15 MB
+  tristate                   vec        avx2   uniform  res=6     85.127 Mpts/s     23.6 tick/pt  FPR=0 FNR=0  ram=3.04 MB
+  juhasz                     vec        none   uniform  res=6     24.984 Mpts/s     80.1 tick/pt  FPR=0.000365 FNR=0.00572  ram=6.29 MB  (khác GEOS: Juhász không exact)
+  juhasz_tuned               vec        none   uniform  res=6     29.087 Mpts/s     68.6 tick/pt  FPR=0.000365 FNR=0.00572  ram=4.19 MB  (khác GEOS: Juhász không exact)
+  geos                       none       none   uniform  res=0      3.725 Mpts/s    536.0 tick/pt  FPR=0 FNR=0  ram=1.87 MB
   [uniform, 6 luồng]
-  tristate T=6               vec        avx2   uniform  res=6    374.847 Mpts/s      5.2 tick/pt  FPR=0 FNR=0  ram=3.04 MB
-  juhasz T=6                 vec        none   uniform  res=6    107.667 Mpts/s     18.2 tick/pt  FPR=0.000365 FNR=0.00572  ram=6.29 MB  (khác GEOS: Juhász không exact)
-  juhasz_tuned T=6           vec        none   uniform  res=6    119.410 Mpts/s     16.4 tick/pt  FPR=0.000365 FNR=0.00572  ram=4.19 MB  (khác GEOS: Juhász không exact)
-  geos T=6                   none       none   uniform  res=0     12.566 Mpts/s    155.9 tick/pt  FPR=0 FNR=0  ram=1.87 MB
-  slab T=6                   none       avx2   uniform  res=0     36.837 Mpts/s     53.2 tick/pt  FPR=0 FNR=0  ram=1.15 MB
-  [uniform, 8 luồng]
-  tristate T=8               vec        avx2   uniform  res=6    344.758 Mpts/s      5.7 tick/pt  FPR=0 FNR=0  ram=3.04 MB
-  juhasz T=8                 vec        none   uniform  res=6    110.392 Mpts/s     17.8 tick/pt  FPR=0.000365 FNR=0.00572  ram=6.29 MB  (khác GEOS: Juhász không exact)
-  juhasz_tuned T=8           vec        none   uniform  res=6    123.940 Mpts/s     15.8 tick/pt  FPR=0.000365 FNR=0.00572  ram=4.19 MB  (khác GEOS: Juhász không exact)
-  geos T=8                   none       none   uniform  res=0     12.826 Mpts/s    152.8 tick/pt  FPR=0 FNR=0  ram=1.87 MB
-  slab T=8                   none       avx2   uniform  res=0     39.678 Mpts/s     49.4 tick/pt  FPR=0 FNR=0  ram=1.15 MB
+  tristate T=6               vec        avx2   uniform  res=6    368.381 Mpts/s      5.4 tick/pt  FPR=0 FNR=0  ram=3.04 MB
+  juhasz T=6                 vec        none   uniform  res=6    110.531 Mpts/s     18.1 tick/pt  FPR=0.000365 FNR=0.00572  ram=6.29 MB  (khác GEOS: Juhász không exact)
+  juhasz_tuned T=6           vec        none   uniform  res=6    126.425 Mpts/s     15.8 tick/pt  FPR=0.000365 FNR=0.00572  ram=4.19 MB  (khác GEOS: Juhász không exact)
+  geos T=6                   none       none   uniform  res=0     14.321 Mpts/s    139.5 tick/pt  FPR=0 FNR=0  ram=1.87 MB
   [uniform, 12 luồng]
-  tristate T=12              vec        avx2   uniform  res=6    444.671 Mpts/s      4.4 tick/pt  FPR=0 FNR=0  ram=3.04 MB
-  juhasz T=12                vec        none   uniform  res=6    136.084 Mpts/s     14.4 tick/pt  FPR=0.000365 FNR=0.00572  ram=6.29 MB  (khác GEOS: Juhász không exact)
-  juhasz_tuned T=12          vec        none   uniform  res=6    161.958 Mpts/s     12.1 tick/pt  FPR=0.000365 FNR=0.00572  ram=4.19 MB  (khác GEOS: Juhász không exact)
-  geos T=12                  none       none   uniform  res=0     14.101 Mpts/s    139.0 tick/pt  FPR=0 FNR=0  ram=1.87 MB
-  slab T=12                  none       avx2   uniform  res=0     42.681 Mpts/s     45.9 tick/pt  FPR=0 FNR=0  ram=1.15 MB
+  tristate T=12              vec        avx2   uniform  res=6    373.326 Mpts/s      5.3 tick/pt  FPR=0 FNR=0  ram=3.04 MB
+  juhasz T=12                vec        none   uniform  res=6    136.029 Mpts/s     14.6 tick/pt  FPR=0.000365 FNR=0.00572  ram=6.29 MB  (khác GEOS: Juhász không exact)
+  juhasz_tuned T=12          vec        none   uniform  res=6    148.153 Mpts/s     13.4 tick/pt  FPR=0.000365 FNR=0.00572  ram=4.19 MB  (khác GEOS: Juhász không exact)
+  geos T=12                  none       none   uniform  res=0     14.115 Mpts/s    141.0 tick/pt  FPR=0 FNR=0  ram=1.87 MB
   [boundary, 1 luồng]
-  tristate                   vec        avx2   boundary res=6     11.997 Mpts/s    163.3 tick/pt  FPR=0 FNR=0  ram=3.04 MB
-  juhasz                     vec        none   boundary res=6     22.549 Mpts/s     86.9 tick/pt  FPR=0.488 FNR=0.509  ram=6.29 MB  (khác GEOS: Juhász không exact)
-  juhasz_tuned               vec        none   boundary res=6     28.571 Mpts/s     68.6 tick/pt  FPR=0.488 FNR=0.509  ram=4.19 MB  (khác GEOS: Juhász không exact)
-  geos                       none       none   boundary res=0      1.632 Mpts/s   1200.7 tick/pt  FPR=0 FNR=0  ram=1.87 MB
-  slab                       none       avx2   boundary res=0      2.206 Mpts/s    888.2 tick/pt  FPR=0 FNR=0  ram=1.15 MB
-  [boundary, 2 luồng]
-  tristate T=2               vec        avx2   boundary res=6     22.652 Mpts/s     86.5 tick/pt  FPR=0 FNR=0  ram=3.04 MB
-  juhasz T=2                 vec        none   boundary res=6     42.393 Mpts/s     46.2 tick/pt  FPR=0.488 FNR=0.509  ram=6.29 MB  (khác GEOS: Juhász không exact)
-  juhasz_tuned T=2           vec        none   boundary res=6     54.845 Mpts/s     35.7 tick/pt  FPR=0.488 FNR=0.509  ram=4.19 MB  (khác GEOS: Juhász không exact)
-  geos T=2                   none       none   boundary res=0      2.982 Mpts/s    657.0 tick/pt  FPR=0 FNR=0  ram=1.87 MB
-  slab T=2                   none       avx2   boundary res=0      4.031 Mpts/s    486.0 tick/pt  FPR=0 FNR=0  ram=1.15 MB
-  [boundary, 4 luồng]
-  tristate T=4               vec        avx2   boundary res=6     38.739 Mpts/s     50.6 tick/pt  FPR=0 FNR=0  ram=3.04 MB
-  juhasz T=4                 vec        none   boundary res=6     70.327 Mpts/s     27.9 tick/pt  FPR=0.488 FNR=0.509  ram=6.29 MB  (khác GEOS: Juhász không exact)
-  juhasz_tuned T=4           vec        none   boundary res=6     90.027 Mpts/s     21.8 tick/pt  FPR=0.488 FNR=0.509  ram=4.19 MB  (khác GEOS: Juhász không exact)
-  geos T=4                   none       none   boundary res=0      4.932 Mpts/s    397.3 tick/pt  FPR=0 FNR=0  ram=1.87 MB
-  slab T=4                   none       avx2   boundary res=0      6.425 Mpts/s    305.0 tick/pt  FPR=0 FNR=0  ram=1.15 MB
+  tristate                   vec        avx2   boundary res=6     11.748 Mpts/s    156.9 tick/pt  FPR=0 FNR=0  ram=3.04 MB
+  juhasz                     vec        none   boundary res=6     22.155 Mpts/s     83.2 tick/pt  FPR=0.488 FNR=0.509  ram=6.29 MB  (khác GEOS: Juhász không exact)
+  juhasz_tuned               vec        none   boundary res=6     28.329 Mpts/s     65.1 tick/pt  FPR=0.488 FNR=0.509  ram=4.19 MB  (khác GEOS: Juhász không exact)
+  geos                       none       none   boundary res=0      1.640 Mpts/s   1169.8 tick/pt  FPR=0 FNR=0  ram=1.87 MB
   [boundary, 6 luồng]
-  tristate T=6               vec        avx2   boundary res=6     47.948 Mpts/s     40.9 tick/pt  FPR=0 FNR=0  ram=3.04 MB
-  juhasz T=6                 vec        none   boundary res=6     94.886 Mpts/s     20.6 tick/pt  FPR=0.488 FNR=0.509  ram=6.29 MB  (khác GEOS: Juhász không exact)
-  juhasz_tuned T=6           vec        none   boundary res=6    121.476 Mpts/s     16.1 tick/pt  FPR=0.488 FNR=0.509  ram=4.19 MB  (khác GEOS: Juhász không exact)
-  geos T=6                   none       none   boundary res=0      6.026 Mpts/s    325.2 tick/pt  FPR=0 FNR=0  ram=1.87 MB
-  slab T=6                   none       avx2   boundary res=0      7.523 Mpts/s    260.5 tick/pt  FPR=0 FNR=0  ram=1.15 MB
-  [boundary, 8 luồng]
-  tristate T=8               vec        avx2   boundary res=6     55.283 Mpts/s     35.4 tick/pt  FPR=0 FNR=0  ram=3.04 MB
-  juhasz T=8                 vec        none   boundary res=6    102.851 Mpts/s     19.0 tick/pt  FPR=0.488 FNR=0.509  ram=6.29 MB  (khác GEOS: Juhász không exact)
-  juhasz_tuned T=8           vec        none   boundary res=6    129.870 Mpts/s     15.1 tick/pt  FPR=0.488 FNR=0.509  ram=4.19 MB  (khác GEOS: Juhász không exact)
-  geos T=8                   none       none   boundary res=0      6.529 Mpts/s    300.1 tick/pt  FPR=0 FNR=0  ram=1.87 MB
-  slab T=8                   none       avx2   boundary res=0      8.206 Mpts/s    238.8 tick/pt  FPR=0 FNR=0  ram=1.15 MB
+  tristate T=6               vec        avx2   boundary res=6     49.521 Mpts/s     40.3 tick/pt  FPR=0 FNR=0  ram=3.04 MB
+  juhasz T=6                 vec        none   boundary res=6    102.419 Mpts/s     19.5 tick/pt  FPR=0.488 FNR=0.509  ram=6.29 MB  (khác GEOS: Juhász không exact)
+  juhasz_tuned T=6           vec        none   boundary res=6    119.396 Mpts/s     16.7 tick/pt  FPR=0.488 FNR=0.509  ram=4.19 MB  (khác GEOS: Juhász không exact)
+  geos T=6                   none       none   boundary res=0      7.050 Mpts/s    283.2 tick/pt  FPR=0 FNR=0  ram=1.87 MB
   [boundary, 12 luồng]
-  tristate T=12              vec        avx2   boundary res=6     59.436 Mpts/s     33.0 tick/pt  FPR=0 FNR=0  ram=3.04 MB
-  juhasz T=12                vec        none   boundary res=6    125.536 Mpts/s     15.6 tick/pt  FPR=0.488 FNR=0.509  ram=6.29 MB  (khác GEOS: Juhász không exact)
-  juhasz_tuned T=12          vec        none   boundary res=6    145.325 Mpts/s     13.5 tick/pt  FPR=0.488 FNR=0.509  ram=4.19 MB  (khác GEOS: Juhász không exact)
-  geos T=12                  none       none   boundary res=0      6.759 Mpts/s    289.9 tick/pt  FPR=0 FNR=0  ram=1.87 MB
-  slab T=12                  none       avx2   boundary res=0      8.163 Mpts/s    240.0 tick/pt  FPR=0 FNR=0  ram=1.15 MB
+  tristate T=12              vec        avx2   boundary res=6     59.805 Mpts/s     33.4 tick/pt  FPR=0 FNR=0  ram=3.04 MB
+  juhasz T=12                vec        none   boundary res=6    133.924 Mpts/s     14.9 tick/pt  FPR=0.488 FNR=0.509  ram=6.29 MB  (khác GEOS: Juhász không exact)
+  juhasz_tuned T=12          vec        none   boundary res=6    156.632 Mpts/s     12.7 tick/pt  FPR=0.488 FNR=0.509  ram=4.19 MB  (khác GEOS: Juhász không exact)
+  geos T=12                  none       none   boundary res=0      8.071 Mpts/s    247.4 tick/pt  FPR=0 FNR=0  ram=1.87 MB
 -- RUS (36542 đỉnh), res 6
   [uniform, 1 luồng]
-  tristate                   vec        avx2   uniform  res=6     63.879 Mpts/s     30.7 tick/pt  FPR=0 FNR=0  ram=3.61 MB
-  juhasz                     vec        none   uniform  res=6     20.225 Mpts/s     97.1 tick/pt  FPR=0.00117 FNR=0.00507  ram=12.58 MB  (khác GEOS: Juhász không exact)
-  juhasz_tuned               vec        none   uniform  res=6     26.453 Mpts/s     74.2 tick/pt  FPR=0.00117 FNR=0.00507  ram=8.39 MB  (khác GEOS: Juhász không exact)
-  geos                       none       none   uniform  res=0      1.958 Mpts/s   1000.5 tick/pt  FPR=0 FNR=0  ram=1.86 MB
-  slab                       none       avx2   uniform  res=0      8.268 Mpts/s    237.0 tick/pt  FPR=0 FNR=0  ram=1.19 MB
-  [uniform, 2 luồng]
-  tristate T=2               vec        avx2   uniform  res=6    125.143 Mpts/s     15.7 tick/pt  FPR=0 FNR=0  ram=3.61 MB
-  juhasz T=2                 vec        none   uniform  res=6     42.305 Mpts/s     46.3 tick/pt  FPR=0.00117 FNR=0.00507  ram=12.58 MB  (khác GEOS: Juhász không exact)
-  juhasz_tuned T=2           vec        none   uniform  res=6     53.730 Mpts/s     36.5 tick/pt  FPR=0.00117 FNR=0.00507  ram=8.39 MB  (khác GEOS: Juhász không exact)
-  geos T=2                   none       none   uniform  res=0      3.631 Mpts/s    539.5 tick/pt  FPR=0 FNR=0  ram=1.86 MB
-  slab T=2                   none       avx2   uniform  res=0     15.232 Mpts/s    128.6 tick/pt  FPR=0 FNR=0  ram=1.19 MB
-  [uniform, 4 luồng]
-  tristate T=4               vec        avx2   uniform  res=6    208.954 Mpts/s      9.4 tick/pt  FPR=0 FNR=0  ram=3.61 MB
-  juhasz T=4                 vec        none   uniform  res=6     74.144 Mpts/s     26.4 tick/pt  FPR=0.00117 FNR=0.00507  ram=12.58 MB  (khác GEOS: Juhász không exact)
-  juhasz_tuned T=4           vec        none   uniform  res=6     82.976 Mpts/s     23.6 tick/pt  FPR=0.00117 FNR=0.00507  ram=8.39 MB  (khác GEOS: Juhász không exact)
-  geos T=4                   none       none   uniform  res=0      5.889 Mpts/s    332.7 tick/pt  FPR=0 FNR=0  ram=1.86 MB
-  slab T=4                   none       avx2   uniform  res=0     24.016 Mpts/s     81.5 tick/pt  FPR=0 FNR=0  ram=1.19 MB
+  tristate                   vec        avx2   uniform  res=6     66.543 Mpts/s     30.1 tick/pt  FPR=0 FNR=0  ram=3.61 MB
+  juhasz                     vec        none   uniform  res=6     23.500 Mpts/s     85.1 tick/pt  FPR=0.00117 FNR=0.00507  ram=12.58 MB  (khác GEOS: Juhász không exact)
+  juhasz_tuned               vec        none   uniform  res=6     29.163 Mpts/s     68.6 tick/pt  FPR=0.00117 FNR=0.00507  ram=8.39 MB  (khác GEOS: Juhász không exact)
+  geos                       none       none   uniform  res=0      2.052 Mpts/s    970.8 tick/pt  FPR=0 FNR=0  ram=1.86 MB
   [uniform, 6 luồng]
-  tristate T=6               vec        avx2   uniform  res=6    295.864 Mpts/s      6.6 tick/pt  FPR=0 FNR=0  ram=3.61 MB
-  juhasz T=6                 vec        none   uniform  res=6    100.749 Mpts/s     19.4 tick/pt  FPR=0.00117 FNR=0.00507  ram=12.58 MB  (khác GEOS: Juhász không exact)
-  juhasz_tuned T=6           vec        none   uniform  res=6    121.488 Mpts/s     16.1 tick/pt  FPR=0.00117 FNR=0.00507  ram=8.39 MB  (khác GEOS: Juhász không exact)
-  geos T=6                   none       none   uniform  res=0      6.292 Mpts/s    311.3 tick/pt  FPR=0 FNR=0  ram=1.86 MB
-  slab T=6                   none       avx2   uniform  res=0     28.041 Mpts/s     69.9 tick/pt  FPR=0 FNR=0  ram=1.19 MB
-  [uniform, 8 luồng]
-  tristate T=8               vec        avx2   uniform  res=6    330.560 Mpts/s      5.9 tick/pt  FPR=0 FNR=0  ram=3.61 MB
-  juhasz T=8                 vec        none   uniform  res=6    115.559 Mpts/s     17.0 tick/pt  FPR=0.00117 FNR=0.00507  ram=12.58 MB  (khác GEOS: Juhász không exact)
-  juhasz_tuned T=8           vec        none   uniform  res=6    137.754 Mpts/s     14.2 tick/pt  FPR=0.00117 FNR=0.00507  ram=8.39 MB  (khác GEOS: Juhász không exact)
-  geos T=8                   none       none   uniform  res=0      7.478 Mpts/s    261.9 tick/pt  FPR=0 FNR=0  ram=1.86 MB
-  slab T=8                   none       avx2   uniform  res=0     31.741 Mpts/s     61.7 tick/pt  FPR=0 FNR=0  ram=1.19 MB
+  tristate T=6               vec        avx2   uniform  res=6    253.592 Mpts/s      7.9 tick/pt  FPR=0 FNR=0  ram=3.61 MB
+  juhasz T=6                 vec        none   uniform  res=6    105.510 Mpts/s     18.9 tick/pt  FPR=0.00117 FNR=0.00507  ram=12.58 MB  (khác GEOS: Juhász không exact)
+  juhasz_tuned T=6           vec        none   uniform  res=6    119.582 Mpts/s     16.7 tick/pt  FPR=0.00117 FNR=0.00507  ram=8.39 MB  (khác GEOS: Juhász không exact)
+  geos T=6                   none       none   uniform  res=0      8.040 Mpts/s    248.2 tick/pt  FPR=0 FNR=0  ram=1.86 MB
   [uniform, 12 luồng]
-  tristate T=12              vec        avx2   uniform  res=6    324.222 Mpts/s      6.0 tick/pt  FPR=0 FNR=0  ram=3.61 MB
-  juhasz T=12                vec        none   uniform  res=6    118.408 Mpts/s     16.5 tick/pt  FPR=0.00117 FNR=0.00507  ram=12.58 MB  (khác GEOS: Juhász không exact)
-  juhasz_tuned T=12          vec        none   uniform  res=6    146.488 Mpts/s     13.4 tick/pt  FPR=0.00117 FNR=0.00507  ram=8.39 MB  (khác GEOS: Juhász không exact)
-  geos T=12                  none       none   uniform  res=0      7.450 Mpts/s    262.9 tick/pt  FPR=0 FNR=0  ram=1.86 MB
-  slab T=12                  none       avx2   uniform  res=0     35.880 Mpts/s     54.6 tick/pt  FPR=0 FNR=0  ram=1.19 MB
+  tristate T=12              vec        avx2   uniform  res=6    362.325 Mpts/s      5.5 tick/pt  FPR=0 FNR=0  ram=3.61 MB
+  juhasz T=12                vec        none   uniform  res=6    143.235 Mpts/s     13.9 tick/pt  FPR=0.00117 FNR=0.00507  ram=12.58 MB  (khác GEOS: Juhász không exact)
+  juhasz_tuned T=12          vec        none   uniform  res=6    165.960 Mpts/s     12.0 tick/pt  FPR=0.00117 FNR=0.00507  ram=8.39 MB  (khác GEOS: Juhász không exact)
+  geos T=12                  none       none   uniform  res=0      8.229 Mpts/s    242.8 tick/pt  FPR=0 FNR=0  ram=1.86 MB
   [boundary, 1 luồng]
-  tristate                   vec        avx2   boundary res=6     11.950 Mpts/s    163.9 tick/pt  FPR=0 FNR=0  ram=3.61 MB
-  juhasz                     vec        none   boundary res=6     21.997 Mpts/s     89.0 tick/pt  FPR=0.5 FNR=0.496  ram=12.58 MB  (khác GEOS: Juhász không exact)
-  juhasz_tuned               vec        none   boundary res=6     28.638 Mpts/s     68.4 tick/pt  FPR=0.5 FNR=0.496  ram=8.39 MB  (khác GEOS: Juhász không exact)
-  geos                       none       none   boundary res=0      1.520 Mpts/s   1288.6 tick/pt  FPR=0 FNR=0  ram=1.86 MB
-  slab                       none       avx2   boundary res=0      3.247 Mpts/s    603.3 tick/pt  FPR=0 FNR=0  ram=1.19 MB
-  [boundary, 2 luồng]
-  tristate T=2               vec        avx2   boundary res=6     23.364 Mpts/s     83.8 tick/pt  FPR=0 FNR=0  ram=3.61 MB
-  juhasz T=2                 vec        none   boundary res=6     41.816 Mpts/s     46.8 tick/pt  FPR=0.5 FNR=0.496  ram=12.58 MB  (khác GEOS: Juhász không exact)
-  juhasz_tuned T=2           vec        none   boundary res=6     54.929 Mpts/s     35.7 tick/pt  FPR=0.5 FNR=0.496  ram=8.39 MB  (khác GEOS: Juhász không exact)
-  geos T=2                   none       none   boundary res=0      2.835 Mpts/s    691.1 tick/pt  FPR=0 FNR=0  ram=1.86 MB
-  slab T=2                   none       avx2   boundary res=0      5.883 Mpts/s    333.0 tick/pt  FPR=0 FNR=0  ram=1.19 MB
-  [boundary, 4 luồng]
-  tristate T=4               vec        avx2   boundary res=6     36.946 Mpts/s     53.0 tick/pt  FPR=0 FNR=0  ram=3.61 MB
-  juhasz T=4                 vec        none   boundary res=6     69.094 Mpts/s     28.4 tick/pt  FPR=0.5 FNR=0.496  ram=12.58 MB  (khác GEOS: Juhász không exact)
-  juhasz_tuned T=4           vec        none   boundary res=6     86.340 Mpts/s     22.7 tick/pt  FPR=0.5 FNR=0.496  ram=8.39 MB  (khác GEOS: Juhász không exact)
-  geos T=4                   none       none   boundary res=0      4.425 Mpts/s    442.7 tick/pt  FPR=0 FNR=0  ram=1.86 MB
-  slab T=4                   none       avx2   boundary res=0      9.424 Mpts/s    207.9 tick/pt  FPR=0 FNR=0  ram=1.19 MB
+  tristate                   vec        avx2   boundary res=6     12.910 Mpts/s    155.0 tick/pt  FPR=0 FNR=0  ram=3.61 MB
+  juhasz                     vec        none   boundary res=6     23.278 Mpts/s     86.0 tick/pt  FPR=0.5 FNR=0.496  ram=12.58 MB  (khác GEOS: Juhász không exact)
+  juhasz_tuned               vec        none   boundary res=6     29.970 Mpts/s     66.8 tick/pt  FPR=0.5 FNR=0.496  ram=8.39 MB  (khác GEOS: Juhász không exact)
+  geos                       none       none   boundary res=0      1.595 Mpts/s   1254.6 tick/pt  FPR=0 FNR=0  ram=1.86 MB
   [boundary, 6 luồng]
-  tristate T=6               vec        avx2   boundary res=6     43.445 Mpts/s     45.1 tick/pt  FPR=0 FNR=0  ram=3.61 MB
-  juhasz T=6                 vec        none   boundary res=6     93.663 Mpts/s     20.9 tick/pt  FPR=0.5 FNR=0.496  ram=12.58 MB  (khác GEOS: Juhász không exact)
-  juhasz_tuned T=6           vec        none   boundary res=6    111.155 Mpts/s     17.6 tick/pt  FPR=0.5 FNR=0.496  ram=8.39 MB  (khác GEOS: Juhász không exact)
-  geos T=6                   none       none   boundary res=0      5.573 Mpts/s    351.5 tick/pt  FPR=0 FNR=0  ram=1.86 MB
-  slab T=6                   none       avx2   boundary res=0     11.457 Mpts/s    171.0 tick/pt  FPR=0 FNR=0  ram=1.19 MB
-  [boundary, 8 luồng]
-  tristate T=8               vec        avx2   boundary res=6     53.996 Mpts/s     36.3 tick/pt  FPR=0 FNR=0  ram=3.61 MB
-  juhasz T=8                 vec        none   boundary res=6     91.954 Mpts/s     21.3 tick/pt  FPR=0.5 FNR=0.496  ram=12.58 MB  (khác GEOS: Juhász không exact)
-  juhasz_tuned T=8           vec        none   boundary res=6    131.266 Mpts/s     14.9 tick/pt  FPR=0.5 FNR=0.496  ram=8.39 MB  (khác GEOS: Juhász không exact)
-  geos T=8                   none       none   boundary res=0      5.872 Mpts/s    333.6 tick/pt  FPR=0 FNR=0  ram=1.86 MB
-  slab T=8                   none       avx2   boundary res=0     12.454 Mpts/s    157.3 tick/pt  FPR=0 FNR=0  ram=1.19 MB
+  tristate T=6               vec        avx2   boundary res=6     52.877 Mpts/s     37.8 tick/pt  FPR=0 FNR=0  ram=3.61 MB
+  juhasz T=6                 vec        none   boundary res=6    101.168 Mpts/s     19.7 tick/pt  FPR=0.5 FNR=0.496  ram=12.58 MB  (khác GEOS: Juhász không exact)
+  juhasz_tuned T=6           vec        none   boundary res=6    124.223 Mpts/s     16.1 tick/pt  FPR=0.5 FNR=0.496  ram=8.39 MB  (khác GEOS: Juhász không exact)
+  geos T=6                   none       none   boundary res=0      6.622 Mpts/s    301.5 tick/pt  FPR=0 FNR=0  ram=1.86 MB
   [boundary, 12 luồng]
-  tristate T=12              vec        avx2   boundary res=6     56.482 Mpts/s     34.7 tick/pt  FPR=0 FNR=0  ram=3.61 MB
-  juhasz T=12                vec        none   boundary res=6    114.725 Mpts/s     17.1 tick/pt  FPR=0.5 FNR=0.496  ram=12.58 MB  (khác GEOS: Juhász không exact)
-  juhasz_tuned T=12          vec        none   boundary res=6    133.851 Mpts/s     14.6 tick/pt  FPR=0.5 FNR=0.496  ram=8.39 MB  (khác GEOS: Juhász không exact)
-  geos T=12                  none       none   boundary res=0      6.169 Mpts/s    317.6 tick/pt  FPR=0 FNR=0  ram=1.86 MB
-  slab T=12                  none       avx2   boundary res=0     13.721 Mpts/s    142.8 tick/pt  FPR=0 FNR=0  ram=1.19 MB
+  tristate T=12              vec        avx2   boundary res=6     59.095 Mpts/s     33.8 tick/pt  FPR=0 FNR=0  ram=3.61 MB
+  juhasz T=12                vec        none   boundary res=6    129.573 Mpts/s     15.4 tick/pt  FPR=0.5 FNR=0.496  ram=12.58 MB  (khác GEOS: Juhász không exact)
+  juhasz_tuned T=12          vec        none   boundary res=6    154.123 Mpts/s     13.0 tick/pt  FPR=0.5 FNR=0.496  ram=8.39 MB  (khác GEOS: Juhász không exact)
+  geos T=12                  none       none   boundary res=0      7.378 Mpts/s    270.6 tick/pt  FPR=0 FNR=0  ram=1.86 MB
 -- CAN (67781 đỉnh), res 8
   [uniform, 1 luồng]
-  tristate                   vec        avx2   uniform  res=8     52.878 Mpts/s     37.0 tick/pt  FPR=0 FNR=0  ram=26.47 MB
-  juhasz                     vec        none   uniform  res=8     14.974 Mpts/s    130.8 tick/pt  FPR=0.00168 FNR=0.00198  ram=402.65 MB  (khác GEOS: Juhász không exact)
-  juhasz_tuned               vec        none   uniform  res=8     23.089 Mpts/s     84.8 tick/pt  FPR=0.00168 FNR=0.00198  ram=268.44 MB  (khác GEOS: Juhász không exact)
-  geos                       none       none   uniform  res=0      1.470 Mpts/s   1332.6 tick/pt  FPR=0 FNR=0  ram=3.42 MB
-  slab                       none       avx2   uniform  res=0      2.799 Mpts/s    699.9 tick/pt  FPR=0 FNR=0  ram=2.38 MB
-  [uniform, 2 luồng]
-  tristate T=2               vec        avx2   uniform  res=8    105.187 Mpts/s     18.6 tick/pt  FPR=0 FNR=0  ram=26.47 MB
-  juhasz T=2                 vec        none   uniform  res=8     29.537 Mpts/s     66.3 tick/pt  FPR=0.00168 FNR=0.00198  ram=402.65 MB  (khác GEOS: Juhász không exact)
-  juhasz_tuned T=2           vec        none   uniform  res=8     43.435 Mpts/s     45.1 tick/pt  FPR=0.00168 FNR=0.00198  ram=268.44 MB  (khác GEOS: Juhász không exact)
-  geos T=2                   none       none   uniform  res=0      2.650 Mpts/s    738.8 tick/pt  FPR=0 FNR=0  ram=3.42 MB
-  slab T=2                   none       avx2   uniform  res=0      4.843 Mpts/s    404.2 tick/pt  FPR=0 FNR=0  ram=2.38 MB
-  [uniform, 4 luồng]
-  tristate T=4               vec        avx2   uniform  res=8    174.576 Mpts/s     11.3 tick/pt  FPR=0 FNR=0  ram=26.47 MB
-  juhasz T=4                 vec        none   uniform  res=8     50.138 Mpts/s     39.2 tick/pt  FPR=0.00168 FNR=0.00198  ram=402.65 MB  (khác GEOS: Juhász không exact)
-  juhasz_tuned T=4           vec        none   uniform  res=8     76.337 Mpts/s     25.6 tick/pt  FPR=0.00168 FNR=0.00198  ram=268.44 MB  (khác GEOS: Juhász không exact)
-  geos T=4                   none       none   uniform  res=0      3.290 Mpts/s    595.4 tick/pt  FPR=0 FNR=0  ram=3.42 MB
-  slab T=4                   none       avx2   uniform  res=0      7.852 Mpts/s    250.5 tick/pt  FPR=0 FNR=0  ram=2.38 MB
+  tristate                   vec        avx2   uniform  res=8     59.963 Mpts/s     33.2 tick/pt  FPR=0 FNR=0  ram=26.47 MB
+  juhasz                     vec        none   uniform  res=8     15.363 Mpts/s    130.1 tick/pt  FPR=0.00168 FNR=0.00198  ram=402.65 MB  (khác GEOS: Juhász không exact)
+  juhasz_tuned               vec        none   uniform  res=8     24.266 Mpts/s     82.1 tick/pt  FPR=0.00168 FNR=0.00198  ram=268.44 MB  (khác GEOS: Juhász không exact)
+  geos                       none       none   uniform  res=0      1.546 Mpts/s   1285.6 tick/pt  FPR=0 FNR=0  ram=3.42 MB
   [uniform, 6 luồng]
-  tristate T=6               vec        avx2   uniform  res=8    235.384 Mpts/s      8.2 tick/pt  FPR=0 FNR=0  ram=26.47 MB
-  juhasz T=6                 vec        none   uniform  res=8     70.388 Mpts/s     27.6 tick/pt  FPR=0.00168 FNR=0.00198  ram=402.65 MB  (khác GEOS: Juhász không exact)
-  juhasz_tuned T=6           vec        none   uniform  res=8     98.803 Mpts/s     19.6 tick/pt  FPR=0.00168 FNR=0.00198  ram=268.44 MB  (khác GEOS: Juhász không exact)
-  geos T=6                   none       none   uniform  res=0      3.828 Mpts/s    510.0 tick/pt  FPR=0 FNR=0  ram=3.42 MB
-  slab T=6                   none       avx2   uniform  res=0     10.279 Mpts/s    190.0 tick/pt  FPR=0 FNR=0  ram=2.38 MB
-  [uniform, 8 luồng]
-  tristate T=8               vec        avx2   uniform  res=8    290.730 Mpts/s      6.7 tick/pt  FPR=0 FNR=0  ram=26.47 MB
-  juhasz T=8                 vec        none   uniform  res=8     80.584 Mpts/s     24.3 tick/pt  FPR=0.00168 FNR=0.00198  ram=402.65 MB  (khác GEOS: Juhász không exact)
-  juhasz_tuned T=8           vec        none   uniform  res=8    108.305 Mpts/s     18.1 tick/pt  FPR=0.00168 FNR=0.00198  ram=268.44 MB  (khác GEOS: Juhász không exact)
-  geos T=8                   none       none   uniform  res=0      3.889 Mpts/s    503.6 tick/pt  FPR=0 FNR=0  ram=3.42 MB
-  slab T=8                   none       avx2   uniform  res=0     11.627 Mpts/s    168.5 tick/pt  FPR=0 FNR=0  ram=2.38 MB
+  tristate T=6               vec        avx2   uniform  res=8    251.340 Mpts/s      7.8 tick/pt  FPR=0 FNR=0  ram=26.47 MB
+  juhasz T=6                 vec        none   uniform  res=8     72.832 Mpts/s     26.8 tick/pt  FPR=0.00168 FNR=0.00198  ram=402.65 MB  (khác GEOS: Juhász không exact)
+  juhasz_tuned T=6           vec        none   uniform  res=8    105.442 Mpts/s     18.5 tick/pt  FPR=0.00168 FNR=0.00198  ram=268.44 MB  (khác GEOS: Juhász không exact)
+  geos T=6                   none       none   uniform  res=0      4.421 Mpts/s    455.2 tick/pt  FPR=0 FNR=0  ram=3.42 MB
   [uniform, 12 luồng]
-  tristate T=12              vec        avx2   uniform  res=8    319.815 Mpts/s      6.1 tick/pt  FPR=0 FNR=0  ram=26.47 MB
-  juhasz T=12                vec        none   uniform  res=8     91.138 Mpts/s     21.5 tick/pt  FPR=0.00168 FNR=0.00198  ram=402.65 MB  (khác GEOS: Juhász không exact)
-  juhasz_tuned T=12          vec        none   uniform  res=8    124.319 Mpts/s     15.8 tick/pt  FPR=0.00168 FNR=0.00198  ram=268.44 MB  (khác GEOS: Juhász không exact)
-  geos T=12                  none       none   uniform  res=0      3.865 Mpts/s    506.8 tick/pt  FPR=0 FNR=0  ram=3.42 MB
-  slab T=12                  none       avx2   uniform  res=0     13.659 Mpts/s    143.4 tick/pt  FPR=0 FNR=0  ram=2.38 MB
+  tristate T=12              vec        avx2   uniform  res=8    335.088 Mpts/s      5.9 tick/pt  FPR=0 FNR=0  ram=26.47 MB
+  juhasz T=12                vec        none   uniform  res=8     99.777 Mpts/s     19.9 tick/pt  FPR=0.00168 FNR=0.00198  ram=402.65 MB  (khác GEOS: Juhász không exact)
+  juhasz_tuned T=12          vec        none   uniform  res=8    136.300 Mpts/s     14.6 tick/pt  FPR=0.00168 FNR=0.00198  ram=268.44 MB  (khác GEOS: Juhász không exact)
+  geos T=12                  none       none   uniform  res=0      4.636 Mpts/s    428.9 tick/pt  FPR=0 FNR=0  ram=3.42 MB
   [boundary, 1 luồng]
-  tristate                   vec        avx2   boundary res=8      9.828 Mpts/s    199.3 tick/pt  FPR=0 FNR=0  ram=26.47 MB
-  juhasz                     vec        none   boundary res=8     12.897 Mpts/s    151.9 tick/pt  FPR=0.486 FNR=0.489  ram=402.65 MB  (khác GEOS: Juhász không exact)
-  juhasz_tuned               vec        none   boundary res=8     25.201 Mpts/s     77.7 tick/pt  FPR=0.486 FNR=0.489  ram=268.44 MB  (khác GEOS: Juhász không exact)
-  geos                       none       none   boundary res=0      1.062 Mpts/s   1843.9 tick/pt  FPR=0 FNR=0  ram=3.42 MB
-  slab                       none       avx2   boundary res=0      2.193 Mpts/s    893.3 tick/pt  FPR=0 FNR=0  ram=2.38 MB
-  [boundary, 2 luồng]
-  tristate T=2               vec        avx2   boundary res=8     21.412 Mpts/s     91.5 tick/pt  FPR=0 FNR=0  ram=26.47 MB
-  juhasz T=2                 vec        none   boundary res=8     28.311 Mpts/s     69.2 tick/pt  FPR=0.486 FNR=0.489  ram=402.65 MB  (khác GEOS: Juhász không exact)
-  juhasz_tuned T=2           vec        none   boundary res=8     49.974 Mpts/s     39.2 tick/pt  FPR=0.486 FNR=0.489  ram=268.44 MB  (khác GEOS: Juhász không exact)
-  geos T=2                   none       none   boundary res=0      1.980 Mpts/s    989.4 tick/pt  FPR=0 FNR=0  ram=3.42 MB
-  slab T=2                   none       avx2   boundary res=0      3.931 Mpts/s    498.2 tick/pt  FPR=0 FNR=0  ram=2.38 MB
-  [boundary, 4 luồng]
-  tristate T=4               vec        avx2   boundary res=8     35.538 Mpts/s     55.1 tick/pt  FPR=0 FNR=0  ram=26.47 MB
-  juhasz T=4                 vec        none   boundary res=8     46.831 Mpts/s     41.8 tick/pt  FPR=0.486 FNR=0.489  ram=402.65 MB  (khác GEOS: Juhász không exact)
-  juhasz_tuned T=4           vec        none   boundary res=8     81.448 Mpts/s     24.0 tick/pt  FPR=0.486 FNR=0.489  ram=268.44 MB  (khác GEOS: Juhász không exact)
-  geos T=4                   none       none   boundary res=0      2.709 Mpts/s    723.0 tick/pt  FPR=0 FNR=0  ram=3.42 MB
-  slab T=4                   none       avx2   boundary res=0      6.300 Mpts/s    310.9 tick/pt  FPR=0 FNR=0  ram=2.38 MB
+  tristate                   vec        avx2   boundary res=8     13.050 Mpts/s    153.5 tick/pt  FPR=0 FNR=0  ram=26.47 MB
+  juhasz                     vec        none   boundary res=8     14.825 Mpts/s    133.5 tick/pt  FPR=0.486 FNR=0.489  ram=402.65 MB  (khác GEOS: Juhász không exact)
+  juhasz_tuned               vec        none   boundary res=8     27.012 Mpts/s     74.1 tick/pt  FPR=0.486 FNR=0.489  ram=268.44 MB  (khác GEOS: Juhász không exact)
+  geos                       none       none   boundary res=0      1.155 Mpts/s   1712.9 tick/pt  FPR=0 FNR=0  ram=3.42 MB
   [boundary, 6 luồng]
-  tristate T=6               vec        avx2   boundary res=8     37.570 Mpts/s     52.1 tick/pt  FPR=0 FNR=0  ram=26.47 MB
-  juhasz T=6                 vec        none   boundary res=8     60.177 Mpts/s     32.5 tick/pt  FPR=0.486 FNR=0.489  ram=402.65 MB  (khác GEOS: Juhász không exact)
-  juhasz_tuned T=6           vec        none   boundary res=8     98.614 Mpts/s     19.9 tick/pt  FPR=0.486 FNR=0.489  ram=268.44 MB  (khác GEOS: Juhász không exact)
-  geos T=6                   none       none   boundary res=0      2.974 Mpts/s    658.5 tick/pt  FPR=0 FNR=0  ram=3.42 MB
-  slab T=6                   none       avx2   boundary res=0      8.275 Mpts/s    236.7 tick/pt  FPR=0 FNR=0  ram=2.38 MB
-  [boundary, 8 luồng]
-  tristate T=8               vec        avx2   boundary res=8     39.849 Mpts/s     49.1 tick/pt  FPR=0 FNR=0  ram=26.47 MB
-  juhasz T=8                 vec        none   boundary res=8     62.531 Mpts/s     31.3 tick/pt  FPR=0.486 FNR=0.489  ram=402.65 MB  (khác GEOS: Juhász không exact)
-  juhasz_tuned T=8           vec        none   boundary res=8     97.221 Mpts/s     20.1 tick/pt  FPR=0.486 FNR=0.489  ram=268.44 MB  (khác GEOS: Juhász không exact)
-  geos T=8                   none       none   boundary res=0      2.870 Mpts/s    682.4 tick/pt  FPR=0 FNR=0  ram=3.42 MB
-  slab T=8                   none       avx2   boundary res=0      8.795 Mpts/s    222.7 tick/pt  FPR=0 FNR=0  ram=2.38 MB
+  tristate T=6               vec        avx2   boundary res=8     53.383 Mpts/s     37.0 tick/pt  FPR=0 FNR=0  ram=26.47 MB
+  juhasz T=6                 vec        none   boundary res=8     71.469 Mpts/s     27.6 tick/pt  FPR=0.486 FNR=0.489  ram=402.65 MB  (khác GEOS: Juhász không exact)
+  juhasz_tuned T=6           vec        none   boundary res=8    111.332 Mpts/s     17.8 tick/pt  FPR=0.486 FNR=0.489  ram=268.44 MB  (khác GEOS: Juhász không exact)
+  geos T=6                   none       none   boundary res=0      3.554 Mpts/s    555.8 tick/pt  FPR=0 FNR=0  ram=3.42 MB
   [boundary, 12 luồng]
-  tristate T=12              vec        avx2   boundary res=8     39.959 Mpts/s     49.0 tick/pt  FPR=0 FNR=0  ram=26.47 MB
-  juhasz T=12                vec        none   boundary res=8     67.453 Mpts/s     29.0 tick/pt  FPR=0.486 FNR=0.489  ram=402.65 MB  (khác GEOS: Juhász không exact)
-  juhasz_tuned T=12          vec        none   boundary res=8    115.239 Mpts/s     17.0 tick/pt  FPR=0.486 FNR=0.489  ram=268.44 MB  (khác GEOS: Juhász không exact)
-  geos T=12                  none       none   boundary res=0      2.871 Mpts/s    682.2 tick/pt  FPR=0 FNR=0  ram=3.42 MB
-  slab T=12                  none       avx2   boundary res=0     10.553 Mpts/s    185.6 tick/pt  FPR=0 FNR=0  ram=2.38 MB
+  tristate T=12              vec        avx2   boundary res=8     56.156 Mpts/s     35.7 tick/pt  FPR=0 FNR=0  ram=26.47 MB
+  juhasz T=12                vec        none   boundary res=8     92.580 Mpts/s     21.6 tick/pt  FPR=0.486 FNR=0.489  ram=402.65 MB  (khác GEOS: Juhász không exact)
+  juhasz_tuned T=12          vec        none   boundary res=8    144.685 Mpts/s     13.9 tick/pt  FPR=0.486 FNR=0.489  ram=268.44 MB  (khác GEOS: Juhász không exact)
+  geos T=12                  none       none   boundary res=0      3.744 Mpts/s    535.1 tick/pt  FPR=0 FNR=0  ram=3.42 MB
 
-juhasz_bench start 2026-11-22 15:55:15 UTC
-juhasz_bench: profile=full, 12 luồng phần cứng, canary 3.74 GHz, ghi /mnt/d/Code/T-DGGS-PiP/pip_engine/docs/results/benchmark/results_juhasz.csv
+juhasz_bench start 2026-11-23 12:56:32 UTC
+juhasz_bench: profile=full, 12 luồng phần cứng, canary 3.94 GHz, ghi /mnt/d/Code/T-DGGS-PiP/pip_engine/docs/results/benchmark/results_juhasz.csv
 
 === urban LON_URBAN (1685 đỉnh) res 9, 1000000 điểm ===
   phủ: libh3 30778 ô, Tri-State «tâm trong» 30778 ô (chỉ libh3 0, chỉ Tri-State 0)
-  tristate   T=1  enc   0.0213  cover   0.0220  join   0.0157  fused   0.0224  | tổng   0.0590 s  matched    404845 (vector 404845) miss 0 extra 0
-  juhasz     T=1  enc   0.0213  cover   0.2253  join   0.0147  fused   0.0365  | tổng   0.2613 s  matched    404576 (vector 404845) miss 3634 extra 3365
-  juhasz_tuned T=1  enc   0.0213  cover   0.2253  join   0.0111  fused   0.0321  | tổng   0.2577 s  matched    404576 (vector 404845) miss 3634 extra 3365
-  juhasz_h3  T=1  enc   0.7521  cover   0.2253  join   0.0147  fused   0.0000  | tổng   0.9921 s  matched    404576 (vector 404845) miss 3634 extra 3365
-  geos       T=1  enc   0.0000  cover   0.0007  join   0.1589  fused   0.0000  | tổng   0.1596 s  matched    404845 (vector 404845) miss 0 extra 0
-  tristate   T=12 enc   0.0038  cover   0.0066  join   0.0028  fused   0.0052  | tổng   0.0133 s  matched    404845 (vector 404845) miss 0 extra 0
-  juhasz     T=12 enc   0.0038  cover   0.2253  join   0.0024  fused   0.0068  | tổng   0.2316 s  matched    404576 (vector 404845) miss 3634 extra 3365
-  juhasz_tuned T=12 enc   0.0038  cover   0.2253  join   0.0022  fused   0.0062  | tổng   0.2313 s  matched    404576 (vector 404845) miss 3634 extra 3365
-  juhasz_h3  T=12 enc   0.1139  cover   0.2253  join   0.0024  fused   0.0000  | tổng   0.3417 s  matched    404576 (vector 404845) miss 3634 extra 3365
-  geos       T=12 enc   0.0000  cover   0.0007  join   0.0320  fused   0.0000  | tổng   0.0327 s  matched    404845 (vector 404845) miss 0 extra 0
+  tristate   T=1  enc   0.0212  cover   0.0211  join   0.0148  fused   0.0214  | tổng   0.0571 s  matched    404845 (vector 404845) miss 0 extra 0
+  juhasz     T=1  enc   0.0212  cover   0.2093  join   0.0144  fused   0.0353  | tổng   0.2449 s  matched    404576 (vector 404845) miss 3634 extra 3365
+  juhasz_tuned T=1  enc   0.0212  cover   0.2093  join   0.0104  fused   0.0304  | tổng   0.2409 s  matched    404576 (vector 404845) miss 3634 extra 3365
+  juhasz_h3  T=1  enc   0.7380  cover   0.2093  join   0.0144  fused   0.0000  | tổng   0.9617 s  matched    404576 (vector 404845) miss 3634 extra 3365
+  geos       T=1  enc   0.0000  cover   0.0006  join   0.1612  fused   0.0000  | tổng   0.1618 s  matched    404845 (vector 404845) miss 0 extra 0
+  tristate   T=12 enc   0.0040  cover   0.0063  join   0.0030  fused   0.0044  | tổng   0.0133 s  matched    404845 (vector 404845) miss 0 extra 0
+  juhasz     T=12 enc   0.0040  cover   0.2093  join   0.0027  fused   0.0066  | tổng   0.2160 s  matched    404576 (vector 404845) miss 3634 extra 3365
+  juhasz_tuned T=12 enc   0.0040  cover   0.2093  join   0.0021  fused   0.0060  | tổng   0.2154 s  matched    404576 (vector 404845) miss 3634 extra 3365
+  juhasz_h3  T=12 enc   0.1064  cover   0.2093  join   0.0027  fused   0.0000  | tổng   0.3184 s  matched    404576 (vector 404845) miss 3634 extra 3365
+  geos       T=12 enc   0.0000  cover   0.0006  join   0.0304  fused   0.0000  | tổng   0.0310 s  matched    404845 (vector 404845) miss 0 extra 0
   bản đồ: /mnt/d/Code/T-DGGS-PiP/pip_engine/docs/results/benchmark/juhasz_map_LON_URBAN_r9_{points,cells}.csv (khung 0.428,51.356 – 0.472,51.384; 71 điểm sai trong ô dày nhất)
 
 === urban LON_URBAN (1685 đỉnh) res 10, 1000000 điểm ===
   phủ: libh3 215528 ô, Tri-State «tâm trong» 215528 ô (chỉ libh3 0, chỉ Tri-State 0)
-  tristate   T=1  enc   0.0218  cover   0.0568  join   0.0146  fused   0.0149  | tổng   0.0932 s  matched    404845 (vector 404845) miss 0 extra 0
-  juhasz     T=1  enc   0.0218  cover   1.2712  join   0.0161  fused   0.0388  | tổng   1.3091 s  matched    404818 (vector 404845) miss 1347 extra 1320
-  juhasz_tuned T=1  enc   0.0218  cover   1.2705  join   0.0112  fused   0.0322  | tổng   1.3036 s  matched    404818 (vector 404845) miss 1347 extra 1320
-  juhasz_h3  T=1  enc   0.8166  cover   1.2712  join   0.0161  fused   0.0000  | tổng   2.1039 s  matched    404818 (vector 404845) miss 1347 extra 1320
-  geos       T=1  enc   0.0000  cover   0.0007  join   0.1594  fused   0.0000  | tổng   0.1601 s  matched    404845 (vector 404845) miss 0 extra 0
-  tristate   T=12 enc   0.0041  cover   0.0184  join   0.0034  fused   0.0040  | tổng   0.0259 s  matched    404845 (vector 404845) miss 0 extra 0
-  juhasz     T=12 enc   0.0041  cover   1.2712  join   0.0033  fused   0.0080  | tổng   1.2786 s  matched    404818 (vector 404845) miss 1347 extra 1320
-  juhasz_tuned T=12 enc   0.0041  cover   1.2705  join   0.0025  fused   0.0071  | tổng   1.2770 s  matched    404818 (vector 404845) miss 1347 extra 1320
-  juhasz_h3  T=12 enc   0.1228  cover   1.2712  join   0.0033  fused   0.0000  | tổng   1.3973 s  matched    404818 (vector 404845) miss 1347 extra 1320
-  geos       T=12 enc   0.0000  cover   0.0007  join   0.0378  fused   0.0000  | tổng   0.0385 s  matched    404845 (vector 404845) miss 0 extra 0
+  tristate   T=1  enc   0.0213  cover   0.0542  join   0.0135  fused   0.0140  | tổng   0.0890 s  matched    404845 (vector 404845) miss 0 extra 0
+  juhasz     T=1  enc   0.0213  cover   1.1832  join   0.0152  fused   0.0361  | tổng   1.2196 s  matched    404818 (vector 404845) miss 1347 extra 1320
+  juhasz_tuned T=1  enc   0.0213  cover   1.1830  join   0.0104  fused   0.0304  | tổng   1.2147 s  matched    404818 (vector 404845) miss 1347 extra 1320
+  juhasz_h3  T=1  enc   0.7736  cover   1.1832  join   0.0152  fused   0.0000  | tổng   1.9720 s  matched    404818 (vector 404845) miss 1347 extra 1320
+  geos       T=1  enc   0.0000  cover   0.0007  join   0.1586  fused   0.0000  | tổng   0.1593 s  matched    404845 (vector 404845) miss 0 extra 0
+  tristate   T=12 enc   0.0039  cover   0.0163  join   0.0029  fused   0.0032  | tổng   0.0231 s  matched    404845 (vector 404845) miss 0 extra 0
+  juhasz     T=12 enc   0.0039  cover   1.1832  join   0.0029  fused   0.0068  | tổng   1.1900 s  matched    404818 (vector 404845) miss 1347 extra 1320
+  juhasz_tuned T=12 enc   0.0039  cover   1.1830  join   0.0022  fused   0.0061  | tổng   1.1891 s  matched    404818 (vector 404845) miss 1347 extra 1320
+  juhasz_h3  T=12 enc   0.1113  cover   1.1832  join   0.0029  fused   0.0000  | tổng   1.2973 s  matched    404818 (vector 404845) miss 1347 extra 1320
+  geos       T=12 enc   0.0000  cover   0.0007  join   0.0302  fused   0.0000  | tổng   0.0309 s  matched    404845 (vector 404845) miss 0 extra 0
   bản đồ: /mnt/d/Code/T-DGGS-PiP/pip_engine/docs/results/benchmark/juhasz_map_LON_URBAN_r10_{points,cells}.csv (khung -0.233,51.636 – -0.187,51.664; 32 điểm sai trong ô dày nhất)
 
 === global BRA (11078 đỉnh) res 5 ===
   phủ: libh3 31312 ô, Tri-State «tâm trong» 31312 ô (chỉ libh3 0, chỉ Tri-State 0)
   -- 100000 điểm Fibonacci
-  tristate   T=1  enc   0.0023  cover   0.0268  join   0.0003  fused   0.0003  | tổng   0.0294 s  matched      1665 (vector 1665) miss 0 extra 0
-  juhasz     T=1  enc   0.0023  cover   1.0629  join   0.0013  fused   0.0037  | tổng   1.0666 s  matched      1665 (vector 1665) miss 8 extra 8
-  juhasz_tuned T=1  enc   0.0023  cover   1.0629  join   0.0011  fused   0.0034  | tổng   1.0664 s  matched      1665 (vector 1665) miss 8 extra 8
-  juhasz_h3  T=1  enc   0.0595  cover   1.0629  join   0.0013  fused   0.0000  | tổng   1.1238 s  matched      1665 (vector 1665) miss 8 extra 8
-  geos       T=1  enc   0.0000  cover   0.0264  join   0.0021  fused   0.0000  | tổng   0.0286 s  matched      1665 (vector 1665) miss 0 extra 0
-  tristate   T=12 enc   0.0011  cover   0.0084  join   0.0006  fused   0.0006  | tổng   0.0101 s  matched      1665 (vector 1665) miss 0 extra 0
-  juhasz     T=12 enc   0.0011  cover   1.0629  join   0.0007  fused   0.0013  | tổng   1.0647 s  matched      1665 (vector 1665) miss 8 extra 8
-  juhasz_tuned T=12 enc   0.0011  cover   1.0629  join   0.0008  fused   0.0013  | tổng   1.0648 s  matched      1665 (vector 1665) miss 8 extra 8
-  juhasz_h3  T=12 enc   0.0136  cover   1.0629  join   0.0007  fused   0.0000  | tổng   1.0772 s  matched      1665 (vector 1665) miss 8 extra 8
-  geos       T=12 enc   0.0000  cover   0.0264  join   0.0012  fused   0.0000  | tổng   0.0277 s  matched      1665 (vector 1665) miss 0 extra 0
+  tristate   T=1  enc   0.0023  cover   0.0267  join   0.0002  fused   0.0003  | tổng   0.0293 s  matched      1665 (vector 1665) miss 0 extra 0
+  juhasz     T=1  enc   0.0023  cover   1.0081  join   0.0012  fused   0.0035  | tổng   1.0116 s  matched      1665 (vector 1665) miss 8 extra 8
+  juhasz_tuned T=1  enc   0.0023  cover   1.0081  join   0.0010  fused   0.0032  | tổng   1.0114 s  matched      1665 (vector 1665) miss 8 extra 8
+  juhasz_h3  T=1  enc   0.0595  cover   1.0081  join   0.0012  fused   0.0000  | tổng   1.0689 s  matched      1665 (vector 1665) miss 8 extra 8
+  geos       T=1  enc   0.0000  cover   0.0250  join   0.0019  fused   0.0000  | tổng   0.0269 s  matched      1665 (vector 1665) miss 0 extra 0
+  tristate   T=12 enc   0.0011  cover   0.0076  join   0.0006  fused   0.0005  | tổng   0.0093 s  matched      1665 (vector 1665) miss 0 extra 0
+  juhasz     T=12 enc   0.0011  cover   1.0081  join   0.0006  fused   0.0013  | tổng   1.0098 s  matched      1665 (vector 1665) miss 8 extra 8
+  juhasz_tuned T=12 enc   0.0011  cover   1.0081  join   0.0006  fused   0.0012  | tổng   1.0098 s  matched      1665 (vector 1665) miss 8 extra 8
+  juhasz_h3  T=12 enc   0.0132  cover   1.0081  join   0.0006  fused   0.0000  | tổng   1.0219 s  matched      1665 (vector 1665) miss 8 extra 8
+  geos       T=12 enc   0.0000  cover   0.0250  join   0.0011  fused   0.0000  | tổng   0.0261 s  matched      1665 (vector 1665) miss 0 extra 0
   -- 1000000 điểm Fibonacci
-  tristate   T=1  enc   0.0229  cover   0.0268  join   0.0030  fused   0.0035  | tổng   0.0527 s  matched     16670 (vector 16670) miss 0 extra 0
-  juhasz     T=1  enc   0.0229  cover   1.0629  join   0.0135  fused   0.0370  | tổng   1.0993 s  matched     16676 (vector 16670) miss 84 extra 90
-  juhasz_tuned T=1  enc   0.0229  cover   1.0629  join   0.0111  fused   0.0338  | tổng   1.0969 s  matched     16676 (vector 16670) miss 84 extra 90
-  juhasz_h3  T=1  enc   0.5779  cover   1.0629  join   0.0135  fused   0.0000  | tổng   1.6543 s  matched     16676 (vector 16670) miss 84 extra 90
-  geos       T=1  enc   0.0000  cover   0.0264  join   0.0187  fused   0.0000  | tổng   0.0452 s  matched     16670 (vector 16670) miss 0 extra 0
-  tristate   T=12 enc   0.0043  cover   0.0084  join   0.0013  fused   0.0014  | tổng   0.0141 s  matched     16670 (vector 16670) miss 0 extra 0
-  juhasz     T=12 enc   0.0043  cover   1.0629  join   0.0023  fused   0.0068  | tổng   1.0696 s  matched     16676 (vector 16670) miss 84 extra 90
-  juhasz_tuned T=12 enc   0.0043  cover   1.0629  join   0.0022  fused   0.0068  | tổng   1.0695 s  matched     16676 (vector 16670) miss 84 extra 90
-  juhasz_h3  T=12 enc   0.0927  cover   1.0629  join   0.0023  fused   0.0000  | tổng   1.1580 s  matched     16676 (vector 16670) miss 84 extra 90
-  geos       T=12 enc   0.0000  cover   0.0264  join   0.0050  fused   0.0000  | tổng   0.0315 s  matched     16670 (vector 16670) miss 0 extra 0
+  tristate   T=1  enc   0.0225  cover   0.0267  join   0.0028  fused   0.0033  | tổng   0.0520 s  matched     16670 (vector 16670) miss 0 extra 0
+  juhasz     T=1  enc   0.0225  cover   1.0081  join   0.0127  fused   0.0349  | tổng   1.0432 s  matched     16676 (vector 16670) miss 84 extra 90
+  juhasz_tuned T=1  enc   0.0225  cover   1.0081  join   0.0103  fused   0.0322  | tổng   1.0409 s  matched     16676 (vector 16670) miss 84 extra 90
+  juhasz_h3  T=1  enc   0.5607  cover   1.0081  join   0.0127  fused   0.0000  | tổng   1.5815 s  matched     16676 (vector 16670) miss 84 extra 90
+  geos       T=1  enc   0.0000  cover   0.0250  join   0.0178  fused   0.0000  | tổng   0.0428 s  matched     16670 (vector 16670) miss 0 extra 0
+  tristate   T=12 enc   0.0041  cover   0.0076  join   0.0014  fused   0.0014  | tổng   0.0131 s  matched     16670 (vector 16670) miss 0 extra 0
+  juhasz     T=12 enc   0.0041  cover   1.0081  join   0.0024  fused   0.0065  | tổng   1.0146 s  matched     16676 (vector 16670) miss 84 extra 90
+  juhasz_tuned T=12 enc   0.0041  cover   1.0081  join   0.0021  fused   0.0061  | tổng   1.0143 s  matched     16676 (vector 16670) miss 84 extra 90
+  juhasz_h3  T=12 enc   0.0856  cover   1.0081  join   0.0024  fused   0.0000  | tổng   1.0961 s  matched     16676 (vector 16670) miss 84 extra 90
+  geos       T=12 enc   0.0000  cover   0.0250  join   0.0049  fused   0.0000  | tổng   0.0299 s  matched     16670 (vector 16670) miss 0 extra 0
   -- 5000000 điểm Fibonacci
-  tristate   T=1  enc   0.1116  cover   0.0268  join   0.0139  fused   0.0164  | tổng   0.1523 s  matched     83354 (vector 83354) miss 0 extra 0
-  juhasz     T=1  enc   0.1116  cover   1.0629  join   0.0640  fused   0.1811  | tổng   1.2385 s  matched     83342 (vector 83354) miss 486 extra 474
-  juhasz_tuned T=1  enc   0.1116  cover   1.0629  join   0.0545  fused   0.1659  | tổng   1.2290 s  matched     83342 (vector 83354) miss 486 extra 474
-  juhasz_h3  T=1  enc   2.8523  cover   1.0629  join   0.0640  fused   0.0000  | tổng   3.9792 s  matched     83342 (vector 83354) miss 486 extra 474
-  geos       T=1  enc   0.0000  cover   0.0264  join   0.0874  fused   0.0000  | tổng   0.1138 s  matched     83354 (vector 83354) miss 0 extra 0
-  tristate   T=12 enc   0.0195  cover   0.0084  join   0.0048  fused   0.0049  | tổng   0.0326 s  matched     83354 (vector 83354) miss 0 extra 0
-  juhasz     T=12 enc   0.0195  cover   1.0629  join   0.0100  fused   0.0314  | tổng   1.0924 s  matched     83342 (vector 83354) miss 486 extra 474
-  juhasz_tuned T=12 enc   0.0195  cover   1.0629  join   0.0085  fused   0.0293  | tổng   1.0908 s  matched     83342 (vector 83354) miss 486 extra 474
-  juhasz_h3  T=12 enc   0.4383  cover   1.0629  join   0.0100  fused   0.0000  | tổng   1.5112 s  matched     83342 (vector 83354) miss 486 extra 474
-  geos       T=12 enc   0.0000  cover   0.0264  join   0.0225  fused   0.0000  | tổng   0.0489 s  matched     83354 (vector 83354) miss 0 extra 0
+  tristate   T=1  enc   0.1084  cover   0.0267  join   0.0132  fused   0.0157  | tổng   0.1483 s  matched     83354 (vector 83354) miss 0 extra 0
+  juhasz     T=1  enc   0.1084  cover   1.0081  join   0.0603  fused   0.1696  | tổng   1.1769 s  matched     83342 (vector 83354) miss 486 extra 474
+  juhasz_tuned T=1  enc   0.1084  cover   1.0081  join   0.0511  fused   0.1570  | tổng   1.1676 s  matched     83342 (vector 83354) miss 486 extra 474
+  juhasz_h3  T=1  enc   2.7362  cover   1.0081  join   0.0603  fused   0.0000  | tổng   3.8046 s  matched     83342 (vector 83354) miss 486 extra 474
+  geos       T=1  enc   0.0000  cover   0.0250  join   0.0824  fused   0.0000  | tổng   0.1075 s  matched     83354 (vector 83354) miss 0 extra 0
+  tristate   T=12 enc   0.0183  cover   0.0076  join   0.0045  fused   0.0044  | tổng   0.0304 s  matched     83354 (vector 83354) miss 0 extra 0
+  juhasz     T=12 enc   0.0183  cover   1.0081  join   0.0092  fused   0.0273  | tổng   1.0356 s  matched     83342 (vector 83354) miss 486 extra 474
+  juhasz_tuned T=12 enc   0.0183  cover   1.0081  join   0.0082  fused   0.0287  | tổng   1.0346 s  matched     83342 (vector 83354) miss 486 extra 474
+  juhasz_h3  T=12 enc   0.3861  cover   1.0081  join   0.0092  fused   0.0000  | tổng   1.4034 s  matched     83342 (vector 83354) miss 486 extra 474
+  geos       T=12 enc   0.0000  cover   0.0250  join   0.0205  fused   0.0000  | tổng   0.0455 s  matched     83354 (vector 83354) miss 0 extra 0
 
 === global BRA (11078 đỉnh) res 6 ===
   phủ: libh3 219233 ô, Tri-State «tâm trong» 219233 ô (chỉ libh3 0, chỉ Tri-State 0)
   -- 100000 điểm Fibonacci
-  tristate   T=1  enc   0.0023  cover   0.0554  join   0.0003  fused   0.0003  | tổng   0.0580 s  matched      1665 (vector 1665) miss 0 extra 0
-  juhasz     T=1  enc   0.0023  cover   6.3916  join   0.0016  fused   0.0038  | tổng   6.3955 s  matched      1664 (vector 1665) miss 3 extra 2
-  juhasz_tuned T=1  enc   0.0023  cover   6.3906  join   0.0012  fused   0.0034  | tổng   6.3941 s  matched      1664 (vector 1665) miss 3 extra 2
-  juhasz_h3  T=1  enc   0.0659  cover   6.3916  join   0.0016  fused   0.0000  | tổng   6.4590 s  matched      1664 (vector 1665) miss 3 extra 2
-  geos       T=1  enc   0.0000  cover   0.0264  join   0.0021  fused   0.0000  | tổng   0.0285 s  matched      1665 (vector 1665) miss 0 extra 0
-  tristate   T=12 enc   0.0011  cover   0.0161  join   0.0005  fused   0.0005  | tổng   0.0177 s  matched      1665 (vector 1665) miss 0 extra 0
-  juhasz     T=12 enc   0.0011  cover   6.3916  join   0.0008  fused   0.0012  | tổng   6.3934 s  matched      1664 (vector 1665) miss 3 extra 2
-  juhasz_tuned T=12 enc   0.0011  cover   6.3906  join   0.0007  fused   0.0012  | tổng   6.3924 s  matched      1664 (vector 1665) miss 3 extra 2
-  juhasz_h3  T=12 enc   0.0128  cover   6.3916  join   0.0008  fused   0.0000  | tổng   6.4051 s  matched      1664 (vector 1665) miss 3 extra 2
-  geos       T=12 enc   0.0000  cover   0.0264  join   0.0011  fused   0.0000  | tổng   0.0275 s  matched      1665 (vector 1665) miss 0 extra 0
+  tristate   T=1  enc   0.0023  cover   0.0534  join   0.0003  fused   0.0003  | tổng   0.0560 s  matched      1665 (vector 1665) miss 0 extra 0
+  juhasz     T=1  enc   0.0023  cover   5.9185  join   0.0015  fused   0.0037  | tổng   5.9224 s  matched      1664 (vector 1665) miss 3 extra 2
+  juhasz_tuned T=1  enc   0.0023  cover   5.9197  join   0.0011  fused   0.0032  | tổng   5.9231 s  matched      1664 (vector 1665) miss 3 extra 2
+  juhasz_h3  T=1  enc   0.0642  cover   5.9185  join   0.0015  fused   0.0000  | tổng   5.9842 s  matched      1664 (vector 1665) miss 3 extra 2
+  geos       T=1  enc   0.0000  cover   0.0243  join   0.0020  fused   0.0000  | tổng   0.0263 s  matched      1665 (vector 1665) miss 0 extra 0
+  tristate   T=12 enc   0.0011  cover   0.0154  join   0.0005  fused   0.0006  | tổng   0.0170 s  matched      1665 (vector 1665) miss 0 extra 0
+  juhasz     T=12 enc   0.0011  cover   5.9185  join   0.0007  fused   0.0013  | tổng   5.9204 s  matched      1664 (vector 1665) miss 3 extra 2
+  juhasz_tuned T=12 enc   0.0011  cover   5.9197  join   0.0006  fused   0.0012  | tổng   5.9215 s  matched      1664 (vector 1665) miss 3 extra 2
+  juhasz_h3  T=12 enc   0.0143  cover   5.9185  join   0.0007  fused   0.0000  | tổng   5.9336 s  matched      1664 (vector 1665) miss 3 extra 2
+  geos       T=12 enc   0.0000  cover   0.0243  join   0.0011  fused   0.0000  | tổng   0.0253 s  matched      1665 (vector 1665) miss 0 extra 0
   -- 1000000 điểm Fibonacci
-  tristate   T=1  enc   0.0232  cover   0.0554  join   0.0030  fused   0.0031  | tổng   0.0816 s  matched     16670 (vector 16670) miss 0 extra 0
-  juhasz     T=1  enc   0.0232  cover   6.3916  join   0.0136  fused   0.0374  | tổng   6.4283 s  matched     16686 (vector 16670) miss 36 extra 52
-  juhasz_tuned T=1  enc   0.0232  cover   6.3906  join   0.0101  fused   0.0332  | tổng   6.4239 s  matched     16686 (vector 16670) miss 36 extra 52
-  juhasz_h3  T=1  enc   0.6441  cover   6.3916  join   0.0136  fused   0.0000  | tổng   7.0493 s  matched     16686 (vector 16670) miss 36 extra 52
-  geos       T=1  enc   0.0000  cover   0.0264  join   0.0185  fused   0.0000  | tổng   0.0449 s  matched     16670 (vector 16670) miss 0 extra 0
-  tristate   T=12 enc   0.0042  cover   0.0161  join   0.0016  fused   0.0014  | tổng   0.0218 s  matched     16670 (vector 16670) miss 0 extra 0
-  juhasz     T=12 enc   0.0042  cover   6.3916  join   0.0024  fused   0.0071  | tổng   6.3981 s  matched     16686 (vector 16670) miss 36 extra 52
-  juhasz_tuned T=12 enc   0.0042  cover   6.3906  join   0.0022  fused   0.0066  | tổng   6.3970 s  matched     16686 (vector 16670) miss 36 extra 52
-  juhasz_h3  T=12 enc   0.0993  cover   6.3916  join   0.0024  fused   0.0000  | tổng   6.4932 s  matched     16686 (vector 16670) miss 36 extra 52
-  geos       T=12 enc   0.0000  cover   0.0264  join   0.0050  fused   0.0000  | tổng   0.0314 s  matched     16670 (vector 16670) miss 0 extra 0
+  tristate   T=1  enc   0.0231  cover   0.0534  join   0.0029  fused   0.0030  | tổng   0.0794 s  matched     16670 (vector 16670) miss 0 extra 0
+  juhasz     T=1  enc   0.0231  cover   5.9185  join   0.0131  fused   0.0352  | tổng   5.9547 s  matched     16686 (vector 16670) miss 36 extra 52
+  juhasz_tuned T=1  enc   0.0231  cover   5.9197  join   0.0099  fused   0.0318  | tổng   5.9527 s  matched     16686 (vector 16670) miss 36 extra 52
+  juhasz_h3  T=1  enc   0.6176  cover   5.9185  join   0.0131  fused   0.0000  | tổng   6.5492 s  matched     16686 (vector 16670) miss 36 extra 52
+  geos       T=1  enc   0.0000  cover   0.0243  join   0.0178  fused   0.0000  | tổng   0.0421 s  matched     16670 (vector 16670) miss 0 extra 0
+  tristate   T=12 enc   0.0041  cover   0.0154  join   0.0013  fused   0.0014  | tổng   0.0209 s  matched     16670 (vector 16670) miss 0 extra 0
+  juhasz     T=12 enc   0.0041  cover   5.9185  join   0.0027  fused   0.0069  | tổng   5.9253 s  matched     16686 (vector 16670) miss 36 extra 52
+  juhasz_tuned T=12 enc   0.0041  cover   5.9197  join   0.0022  fused   0.0062  | tổng   5.9260 s  matched     16686 (vector 16670) miss 36 extra 52
+  juhasz_h3  T=12 enc   0.0930  cover   5.9185  join   0.0027  fused   0.0000  | tổng   6.0142 s  matched     16686 (vector 16670) miss 36 extra 52
+  geos       T=12 enc   0.0000  cover   0.0243  join   0.0045  fused   0.0000  | tổng   0.0288 s  matched     16670 (vector 16670) miss 0 extra 0
   -- 5000000 điểm Fibonacci
-  tristate   T=1  enc   0.1159  cover   0.0554  join   0.0143  fused   0.0150  | tổng   0.1855 s  matched     83354 (vector 83354) miss 0 extra 0
-  juhasz     T=1  enc   0.1159  cover   6.3916  join   0.0629  fused   0.1858  | tổng   6.5703 s  matched     83344 (vector 83354) miss 220 extra 210
-  juhasz_tuned T=1  enc   0.1159  cover   6.3906  join   0.0505  fused   0.1653  | tổng   6.5571 s  matched     83344 (vector 83354) miss 220 extra 210
-  juhasz_h3  T=1  enc   3.2366  cover   6.3916  join   0.0629  fused   0.0000  | tổng   9.6910 s  matched     83344 (vector 83354) miss 220 extra 210
-  geos       T=1  enc   0.0000  cover   0.0264  join   0.0870  fused   0.0000  | tổng   0.1134 s  matched     83354 (vector 83354) miss 0 extra 0
-  tristate   T=12 enc   0.0199  cover   0.0161  join   0.0048  fused   0.0049  | tổng   0.0408 s  matched     83354 (vector 83354) miss 0 extra 0
-  juhasz     T=12 enc   0.0199  cover   6.3916  join   0.0104  fused   0.0344  | tổng   6.4218 s  matched     83344 (vector 83354) miss 220 extra 210
-  juhasz_tuned T=12 enc   0.0199  cover   6.3906  join   0.0090  fused   0.0291  | tổng   6.4195 s  matched     83344 (vector 83354) miss 220 extra 210
-  juhasz_h3  T=12 enc   0.4834  cover   6.3916  join   0.0104  fused   0.0000  | tổng   6.8853 s  matched     83344 (vector 83354) miss 220 extra 210
-  geos       T=12 enc   0.0000  cover   0.0264  join   0.0220  fused   0.0000  | tổng   0.0484 s  matched     83354 (vector 83354) miss 0 extra 0
+  tristate   T=1  enc   0.1125  cover   0.0534  join   0.0137  fused   0.0145  | tổng   0.1796 s  matched     83354 (vector 83354) miss 0 extra 0
+  juhasz     T=1  enc   0.1125  cover   5.9185  join   0.0618  fused   0.1721  | tổng   6.0929 s  matched     83344 (vector 83354) miss 220 extra 210
+  juhasz_tuned T=1  enc   0.1125  cover   5.9197  join   0.0476  fused   0.1567  | tổng   6.0798 s  matched     83344 (vector 83354) miss 220 extra 210
+  juhasz_h3  T=1  enc   3.0427  cover   5.9185  join   0.0618  fused   0.0000  | tổng   9.0230 s  matched     83344 (vector 83354) miss 220 extra 210
+  geos       T=1  enc   0.0000  cover   0.0243  join   0.0836  fused   0.0000  | tổng   0.1079 s  matched     83354 (vector 83354) miss 0 extra 0
+  tristate   T=12 enc   0.0188  cover   0.0154  join   0.0043  fused   0.0041  | tổng   0.0385 s  matched     83354 (vector 83354) miss 0 extra 0
+  juhasz     T=12 enc   0.0188  cover   5.9185  join   0.0098  fused   0.0290  | tổng   5.9471 s  matched     83344 (vector 83354) miss 220 extra 210
+  juhasz_tuned T=12 enc   0.0188  cover   5.9197  join   0.0077  fused   0.0268  | tổng   5.9462 s  matched     83344 (vector 83354) miss 220 extra 210
+  juhasz_h3  T=12 enc   0.4209  cover   5.9185  join   0.0098  fused   0.0000  | tổng   6.3492 s  matched     83344 (vector 83354) miss 220 extra 210
+  geos       T=12 enc   0.0000  cover   0.0243  join   0.0193  fused   0.0000  | tổng   0.0435 s  matched     83354 (vector 83354) miss 0 extra 0
 
 === global ZAF (2203 đỉnh) res 6 ===
   phủ: libh3 31970 ô, Tri-State «tâm trong» 31970 ô (chỉ libh3 0, chỉ Tri-State 0)
   -- 100000 điểm Fibonacci
-  tristate   T=1  enc   0.0024  cover   0.0128  join   0.0003  fused   0.0003  | tổng   0.0156 s  matched       242 (vector 242) miss 0 extra 0
-  juhasz     T=1  enc   0.0024  cover   0.2145  join   0.0017  fused   0.0049  | tổng   0.2187 s  matched       240 (vector 242) miss 2 extra 0
-  juhasz_tuned T=1  enc   0.0024  cover   0.2144  join   0.0015  fused   0.0042  | tổng   0.2183 s  matched       240 (vector 242) miss 2 extra 0
-  juhasz_h3  T=1  enc   0.0676  cover   0.2145  join   0.0017  fused   0.0000  | tổng   0.2838 s  matched       240 (vector 242) miss 2 extra 0
-  geos       T=1  enc   0.0000  cover   0.0022  join   0.0018  fused   0.0000  | tổng   0.0041 s  matched       242 (vector 242) miss 0 extra 0
-  tristate   T=12 enc   0.0010  cover   0.0047  join   0.0006  fused   0.0007  | tổng   0.0063 s  matched       242 (vector 242) miss 0 extra 0
-  juhasz     T=12 enc   0.0010  cover   0.2145  join   0.0008  fused   0.0016  | tổng   0.2163 s  matched       240 (vector 242) miss 2 extra 0
-  juhasz_tuned T=12 enc   0.0010  cover   0.2144  join   0.0007  fused   0.0016  | tổng   0.2162 s  matched       240 (vector 242) miss 2 extra 0
-  juhasz_h3  T=12 enc   0.0140  cover   0.2145  join   0.0008  fused   0.0000  | tổng   0.2293 s  matched       240 (vector 242) miss 2 extra 0
-  geos       T=12 enc   0.0000  cover   0.0022  join   0.0011  fused   0.0000  | tổng   0.0033 s  matched       242 (vector 242) miss 0 extra 0
+  tristate   T=1  enc   0.0023  cover   0.0119  join   0.0002  fused   0.0002  | tổng   0.0145 s  matched       242 (vector 242) miss 0 extra 0
+  juhasz     T=1  enc   0.0023  cover   0.1918  join   0.0013  fused   0.0036  | tổng   0.1954 s  matched       240 (vector 242) miss 2 extra 0
+  juhasz_tuned T=1  enc   0.0023  cover   0.1918  join   0.0010  fused   0.0033  | tổng   0.1951 s  matched       240 (vector 242) miss 2 extra 0
+  juhasz_h3  T=1  enc   0.0636  cover   0.1918  join   0.0013  fused   0.0000  | tổng   0.2568 s  matched       240 (vector 242) miss 2 extra 0
+  geos       T=1  enc   0.0000  cover   0.0020  join   0.0014  fused   0.0000  | tổng   0.0034 s  matched       242 (vector 242) miss 0 extra 0
+  tristate   T=12 enc   0.0011  cover   0.0046  join   0.0005  fused   0.0005  | tổng   0.0063 s  matched       242 (vector 242) miss 0 extra 0
+  juhasz     T=12 enc   0.0011  cover   0.1918  join   0.0007  fused   0.0011  | tổng   0.1936 s  matched       240 (vector 242) miss 2 extra 0
+  juhasz_tuned T=12 enc   0.0011  cover   0.1918  join   0.0006  fused   0.0012  | tổng   0.1934 s  matched       240 (vector 242) miss 2 extra 0
+  juhasz_h3  T=12 enc   0.0142  cover   0.1918  join   0.0007  fused   0.0000  | tổng   0.2067 s  matched       240 (vector 242) miss 2 extra 0
+  geos       T=12 enc   0.0000  cover   0.0020  join   0.0007  fused   0.0000  | tổng   0.0027 s  matched       242 (vector 242) miss 0 extra 0
   -- 1000000 điểm Fibonacci
-  tristate   T=1  enc   0.0236  cover   0.0128  join   0.0024  fused   0.0024  | tổng   0.0389 s  matched      2399 (vector 2399) miss 0 extra 0
-  juhasz     T=1  enc   0.0236  cover   0.2145  join   0.0140  fused   0.0376  | tổng   0.2522 s  matched      2396 (vector 2399) miss 12 extra 9
-  juhasz_tuned T=1  enc   0.0236  cover   0.2144  join   0.0112  fused   0.0341  | tổng   0.2493 s  matched      2396 (vector 2399) miss 12 extra 9
-  juhasz_h3  T=1  enc   0.6719  cover   0.2145  join   0.0140  fused   0.0000  | tổng   0.9004 s  matched      2396 (vector 2399) miss 12 extra 9
-  geos       T=1  enc   0.0000  cover   0.0022  join   0.0149  fused   0.0000  | tổng   0.0172 s  matched      2399 (vector 2399) miss 0 extra 0
-  tristate   T=12 enc   0.0043  cover   0.0047  join   0.0015  fused   0.0014  | tổng   0.0104 s  matched      2399 (vector 2399) miss 0 extra 0
-  juhasz     T=12 enc   0.0043  cover   0.2145  join   0.0021  fused   0.0067  | tổng   0.2209 s  matched      2396 (vector 2399) miss 12 extra 9
-  juhasz_tuned T=12 enc   0.0043  cover   0.2144  join   0.0022  fused   0.0068  | tổng   0.2209 s  matched      2396 (vector 2399) miss 12 extra 9
-  juhasz_h3  T=12 enc   0.1069  cover   0.2145  join   0.0021  fused   0.0000  | tổng   0.3235 s  matched      2396 (vector 2399) miss 12 extra 9
-  geos       T=12 enc   0.0000  cover   0.0022  join   0.0042  fused   0.0000  | tổng   0.0065 s  matched      2399 (vector 2399) miss 0 extra 0
+  tristate   T=1  enc   0.0228  cover   0.0119  join   0.0023  fused   0.0024  | tổng   0.0371 s  matched      2399 (vector 2399) miss 0 extra 0
+  juhasz     T=1  enc   0.0228  cover   0.1918  join   0.0130  fused   0.0360  | tổng   0.2277 s  matched      2396 (vector 2399) miss 12 extra 9
+  juhasz_tuned T=1  enc   0.0228  cover   0.1918  join   0.0106  fused   0.0327  | tổng   0.2252 s  matched      2396 (vector 2399) miss 12 extra 9
+  juhasz_h3  T=1  enc   0.6189  cover   0.1918  join   0.0130  fused   0.0000  | tổng   0.8238 s  matched      2396 (vector 2399) miss 12 extra 9
+  geos       T=1  enc   0.0000  cover   0.0020  join   0.0140  fused   0.0000  | tổng   0.0159 s  matched      2399 (vector 2399) miss 0 extra 0
+  tristate   T=12 enc   0.0043  cover   0.0046  join   0.0014  fused   0.0015  | tổng   0.0104 s  matched      2399 (vector 2399) miss 0 extra 0
+  juhasz     T=12 enc   0.0043  cover   0.1918  join   0.0025  fused   0.0068  | tổng   0.1987 s  matched      2396 (vector 2399) miss 12 extra 9
+  juhasz_tuned T=12 enc   0.0043  cover   0.1918  join   0.0022  fused   0.0064  | tổng   0.1983 s  matched      2396 (vector 2399) miss 12 extra 9
+  juhasz_h3  T=12 enc   0.0931  cover   0.1918  join   0.0025  fused   0.0000  | tổng   0.2875 s  matched      2396 (vector 2399) miss 12 extra 9
+  geos       T=12 enc   0.0000  cover   0.0020  join   0.0041  fused   0.0000  | tổng   0.0061 s  matched      2399 (vector 2399) miss 0 extra 0
   -- 5000000 điểm Fibonacci
-  tristate   T=1  enc   0.1164  cover   0.0128  join   0.0116  fused   0.0119  | tổng   0.1409 s  matched     11979 (vector 11979) miss 0 extra 0
-  juhasz     T=1  enc   0.1164  cover   0.2145  join   0.0686  fused   0.1896  | tổng   0.3995 s  matched     11974 (vector 11979) miss 60 extra 55
-  juhasz_tuned T=1  enc   0.1164  cover   0.2144  join   0.0553  fused   0.1714  | tổng   0.3862 s  matched     11974 (vector 11979) miss 60 extra 55
-  juhasz_h3  T=1  enc   3.4873  cover   0.2145  join   0.0686  fused   0.0000  | tổng   3.7704 s  matched     11974 (vector 11979) miss 60 extra 55
-  geos       T=1  enc   0.0000  cover   0.0022  join   0.0735  fused   0.0000  | tổng   0.0757 s  matched     11979 (vector 11979) miss 0 extra 0
-  tristate   T=12 enc   0.0216  cover   0.0047  join   0.0046  fused   0.0045  | tổng   0.0310 s  matched     11979 (vector 11979) miss 0 extra 0
-  juhasz     T=12 enc   0.0216  cover   0.2145  join   0.0097  fused   0.0336  | tổng   0.2459 s  matched     11974 (vector 11979) miss 60 extra 55
-  juhasz_tuned T=12 enc   0.0216  cover   0.2144  join   0.0086  fused   0.0309  | tổng   0.2447 s  matched     11974 (vector 11979) miss 60 extra 55
-  juhasz_h3  T=12 enc   0.5282  cover   0.2145  join   0.0097  fused   0.0000  | tổng   0.7524 s  matched     11974 (vector 11979) miss 60 extra 55
-  geos       T=12 enc   0.0000  cover   0.0022  join   0.0185  fused   0.0000  | tổng   0.0207 s  matched     11979 (vector 11979) miss 0 extra 0
+  tristate   T=1  enc   0.1116  cover   0.0119  join   0.0109  fused   0.0112  | tổng   0.1344 s  matched     11979 (vector 11979) miss 0 extra 0
+  juhasz     T=1  enc   0.1116  cover   0.1918  join   0.0631  fused   0.1742  | tổng   0.3666 s  matched     11974 (vector 11979) miss 60 extra 55
+  juhasz_tuned T=1  enc   0.1116  cover   0.1918  join   0.0510  fused   0.1593  | tổng   0.3544 s  matched     11974 (vector 11979) miss 60 extra 55
+  juhasz_h3  T=1  enc   3.0473  cover   0.1918  join   0.0631  fused   0.0000  | tổng   3.3023 s  matched     11974 (vector 11979) miss 60 extra 55
+  geos       T=1  enc   0.0000  cover   0.0020  join   0.0673  fused   0.0000  | tổng   0.0693 s  matched     11979 (vector 11979) miss 0 extra 0
+  tristate   T=12 enc   0.0191  cover   0.0046  join   0.0040  fused   0.0039  | tổng   0.0278 s  matched     11979 (vector 11979) miss 0 extra 0
+  juhasz     T=12 enc   0.0191  cover   0.1918  join   0.0087  fused   0.0280  | tổng   0.2197 s  matched     11974 (vector 11979) miss 60 extra 55
+  juhasz_tuned T=12 enc   0.0191  cover   0.1918  join   0.0078  fused   0.0266  | tổng   0.2187 s  matched     11974 (vector 11979) miss 60 extra 55
+  juhasz_h3  T=12 enc   0.4218  cover   0.1918  join   0.0087  fused   0.0000  | tổng   0.6223 s  matched     11974 (vector 11979) miss 60 extra 55
+  geos       T=12 enc   0.0000  cover   0.0020  join   0.0161  fused   0.0000  | tổng   0.0181 s  matched     11979 (vector 11979) miss 0 extra 0
 
 === global ZAF (2203 đỉnh) res 7 ===
   phủ: libh3 223794 ô, Tri-State «tâm trong» 223794 ô (chỉ libh3 0, chỉ Tri-State 0)
   -- 100000 điểm Fibonacci
-  tristate   T=1  enc   0.0026  cover   0.0328  join   0.0003  fused   0.0003  | tổng   0.0357 s  matched       242 (vector 242) miss 0 extra 0
-  juhasz     T=1  enc   0.0026  cover   1.3905  join   0.0024  fused   0.0046  | tổng   1.3954 s  matched       241 (vector 242) miss 1 extra 0
-  juhasz_tuned T=1  enc   0.0026  cover   1.3897  join   0.0015  fused   0.0039  | tổng   1.3938 s  matched       241 (vector 242) miss 1 extra 0
-  juhasz_h3  T=1  enc   0.0776  cover   1.3905  join   0.0024  fused   0.0000  | tổng   1.4704 s  matched       241 (vector 242) miss 1 extra 0
-  geos       T=1  enc   0.0000  cover   0.0022  join   0.0016  fused   0.0000  | tổng   0.0038 s  matched       242 (vector 242) miss 0 extra 0
-  tristate   T=12 enc   0.0012  cover   0.0117  join   0.0007  fused   0.0005  | tổng   0.0135 s  matched       242 (vector 242) miss 0 extra 0
-  juhasz     T=12 enc   0.0012  cover   1.3905  join   0.0009  fused   0.0015  | tổng   1.3926 s  matched       241 (vector 242) miss 1 extra 0
-  juhasz_tuned T=12 enc   0.0012  cover   1.3897  join   0.0008  fused   0.0014  | tổng   1.3916 s  matched       241 (vector 242) miss 1 extra 0
-  juhasz_h3  T=12 enc   0.0155  cover   1.3905  join   0.0009  fused   0.0000  | tổng   1.4069 s  matched       241 (vector 242) miss 1 extra 0
-  geos       T=12 enc   0.0000  cover   0.0022  join   0.0009  fused   0.0000  | tổng   0.0031 s  matched       242 (vector 242) miss 0 extra 0
+  tristate   T=1  enc   0.0024  cover   0.0307  join   0.0003  fused   0.0002  | tổng   0.0333 s  matched       242 (vector 242) miss 0 extra 0
+  juhasz     T=1  enc   0.0024  cover   1.2328  join   0.0023  fused   0.0044  | tổng   1.2374 s  matched       241 (vector 242) miss 1 extra 0
+  juhasz_tuned T=1  enc   0.0024  cover   1.2317  join   0.0013  fused   0.0035  | tổng   1.2354 s  matched       241 (vector 242) miss 1 extra 0
+  juhasz_h3  T=1  enc   0.0708  cover   1.2328  join   0.0023  fused   0.0000  | tổng   1.3059 s  matched       241 (vector 242) miss 1 extra 0
+  geos       T=1  enc   0.0000  cover   0.0020  join   0.0015  fused   0.0000  | tổng   0.0035 s  matched       242 (vector 242) miss 0 extra 0
+  tristate   T=12 enc   0.0011  cover   0.0111  join   0.0007  fused   0.0005  | tổng   0.0129 s  matched       242 (vector 242) miss 0 extra 0
+  juhasz     T=12 enc   0.0011  cover   1.2328  join   0.0009  fused   0.0016  | tổng   1.2348 s  matched       241 (vector 242) miss 1 extra 0
+  juhasz_tuned T=12 enc   0.0011  cover   1.2317  join   0.0007  fused   0.0013  | tổng   1.2336 s  matched       241 (vector 242) miss 1 extra 0
+  juhasz_h3  T=12 enc   0.0156  cover   1.2328  join   0.0009  fused   0.0000  | tổng   1.2492 s  matched       241 (vector 242) miss 1 extra 0
+  geos       T=12 enc   0.0000  cover   0.0020  join   0.0010  fused   0.0000  | tổng   0.0031 s  matched       242 (vector 242) miss 0 extra 0
   -- 1000000 điểm Fibonacci
-  tristate   T=1  enc   0.0256  cover   0.0328  join   0.0026  fused   0.0024  | tổng   0.0610 s  matched      2399 (vector 2399) miss 0 extra 0
-  juhasz     T=1  enc   0.0256  cover   1.3905  join   0.0137  fused   0.0394  | tổng   1.4298 s  matched      2396 (vector 2399) miss 5 extra 2
-  juhasz_tuned T=1  enc   0.0256  cover   1.3897  join   0.0110  fused   0.0344  | tổng   1.4263 s  matched      2396 (vector 2399) miss 5 extra 2
-  juhasz_h3  T=1  enc   0.7411  cover   1.3905  join   0.0137  fused   0.0000  | tổng   2.1452 s  matched      2396 (vector 2399) miss 5 extra 2
-  geos       T=1  enc   0.0000  cover   0.0022  join   0.0148  fused   0.0000  | tổng   0.0170 s  matched      2399 (vector 2399) miss 0 extra 0
-  tristate   T=12 enc   0.0042  cover   0.0117  join   0.0023  fused   0.0019  | tổng   0.0182 s  matched      2399 (vector 2399) miss 0 extra 0
-  juhasz     T=12 enc   0.0042  cover   1.3905  join   0.0034  fused   0.0108  | tổng   1.3980 s  matched      2396 (vector 2399) miss 5 extra 2
-  juhasz_tuned T=12 enc   0.0042  cover   1.3897  join   0.0035  fused   0.0095  | tổng   1.3974 s  matched      2396 (vector 2399) miss 5 extra 2
-  juhasz_h3  T=12 enc   0.1212  cover   1.3905  join   0.0034  fused   0.0000  | tổng   1.5150 s  matched      2396 (vector 2399) miss 5 extra 2
-  geos       T=12 enc   0.0000  cover   0.0022  join   0.0048  fused   0.0000  | tổng   0.0070 s  matched      2399 (vector 2399) miss 0 extra 0
+  tristate   T=1  enc   0.0241  cover   0.0307  join   0.0023  fused   0.0023  | tổng   0.0571 s  matched      2399 (vector 2399) miss 0 extra 0
+  juhasz     T=1  enc   0.0241  cover   1.2328  join   0.0131  fused   0.0365  | tổng   1.2700 s  matched      2396 (vector 2399) miss 5 extra 2
+  juhasz_tuned T=1  enc   0.0241  cover   1.2317  join   0.0099  fused   0.0323  | tổng   1.2657 s  matched      2396 (vector 2399) miss 5 extra 2
+  juhasz_h3  T=1  enc   0.7226  cover   1.2328  join   0.0131  fused   0.0000  | tổng   1.9685 s  matched      2396 (vector 2399) miss 5 extra 2
+  geos       T=1  enc   0.0000  cover   0.0020  join   0.0138  fused   0.0000  | tổng   0.0158 s  matched      2399 (vector 2399) miss 0 extra 0
+  tristate   T=12 enc   0.0042  cover   0.0111  join   0.0013  fused   0.0014  | tổng   0.0166 s  matched      2399 (vector 2399) miss 0 extra 0
+  juhasz     T=12 enc   0.0042  cover   1.2328  join   0.0026  fused   0.0067  | tổng   1.2395 s  matched      2396 (vector 2399) miss 5 extra 2
+  juhasz_tuned T=12 enc   0.0042  cover   1.2317  join   0.0021  fused   0.0065  | tổng   1.2380 s  matched      2396 (vector 2399) miss 5 extra 2
+  juhasz_h3  T=12 enc   0.1085  cover   1.2328  join   0.0026  fused   0.0000  | tổng   1.3439 s  matched      2396 (vector 2399) miss 5 extra 2
+  geos       T=12 enc   0.0000  cover   0.0020  join   0.0041  fused   0.0000  | tổng   0.0061 s  matched      2399 (vector 2399) miss 0 extra 0
   -- 5000000 điểm Fibonacci
-  tristate   T=1  enc   0.1146  cover   0.0328  join   0.0118  fused   0.0114  | tổng   0.1591 s  matched     11979 (vector 11979) miss 0 extra 0
-  juhasz     T=1  enc   0.1146  cover   1.3905  join   0.0619  fused   0.1830  | tổng   1.5669 s  matched     11975 (vector 11979) miss 17 extra 13
-  juhasz_tuned T=1  enc   0.1146  cover   1.3897  join   0.0496  fused   0.1674  | tổng   1.5538 s  matched     11975 (vector 11979) miss 17 extra 13
-  juhasz_h3  T=1  enc   3.6917  cover   1.3905  join   0.0619  fused   0.0000  | tổng   5.1440 s  matched     11975 (vector 11979) miss 17 extra 13
-  geos       T=1  enc   0.0000  cover   0.0022  join   0.0726  fused   0.0000  | tổng   0.0748 s  matched     11979 (vector 11979) miss 0 extra 0
-  tristate   T=12 enc   0.0200  cover   0.0117  join   0.0043  fused   0.0042  | tổng   0.0359 s  matched     11979 (vector 11979) miss 0 extra 0
-  juhasz     T=12 enc   0.0200  cover   1.3905  join   0.0105  fused   0.0315  | tổng   1.4210 s  matched     11975 (vector 11979) miss 17 extra 13
-  juhasz_tuned T=12 enc   0.0200  cover   1.3897  join   0.0085  fused   0.0293  | tổng   1.4181 s  matched     11975 (vector 11979) miss 17 extra 13
-  juhasz_h3  T=12 enc   0.5642  cover   1.3905  join   0.0105  fused   0.0000  | tổng   1.9652 s  matched     11975 (vector 11979) miss 17 extra 13
-  geos       T=12 enc   0.0000  cover   0.0022  join   0.0181  fused   0.0000  | tổng   0.0203 s  matched     11979 (vector 11979) miss 0 extra 0
+  tristate   T=1  enc   0.1162  cover   0.0307  join   0.0113  fused   0.0111  | tổng   0.1582 s  matched     11979 (vector 11979) miss 0 extra 0
+  juhasz     T=1  enc   0.1162  cover   1.2328  join   0.0611  fused   0.1752  | tổng   1.4101 s  matched     11975 (vector 11979) miss 17 extra 13
+  juhasz_tuned T=1  enc   0.1162  cover   1.2317  join   0.0482  fused   0.1608  | tổng   1.3962 s  matched     11975 (vector 11979) miss 17 extra 13
+  juhasz_h3  T=1  enc   3.4262  cover   1.2328  join   0.0611  fused   0.0000  | tổng   4.7200 s  matched     11975 (vector 11979) miss 17 extra 13
+  geos       T=1  enc   0.0000  cover   0.0020  join   0.0684  fused   0.0000  | tổng   0.0704 s  matched     11979 (vector 11979) miss 0 extra 0
+  tristate   T=12 enc   0.0190  cover   0.0111  join   0.0041  fused   0.0040  | tổng   0.0341 s  matched     11979 (vector 11979) miss 0 extra 0
+  juhasz     T=12 enc   0.0190  cover   1.2328  join   0.0098  fused   0.0297  | tổng   1.2616 s  matched     11975 (vector 11979) miss 17 extra 13
+  juhasz_tuned T=12 enc   0.0190  cover   1.2317  join   0.0080  fused   0.0278  | tổng   1.2587 s  matched     11975 (vector 11979) miss 17 extra 13
+  juhasz_h3  T=12 enc   0.4742  cover   1.2328  join   0.0098  fused   0.0000  | tổng   1.7168 s  matched     11975 (vector 11979) miss 17 extra 13
+  geos       T=12 enc   0.0000  cover   0.0020  join   0.0176  fused   0.0000  | tổng   0.0196 s  matched     11979 (vector 11979) miss 0 extra 0
 
 Xong: /mnt/d/Code/T-DGGS-PiP/pip_engine/docs/results/benchmark/results_juhasz.csv
 
-juhasz_bench adaptive start 2026-11-22 15:57:43 UTC
+juhasz_bench adaptive start 2026-11-23 12:59:42 UTC
 juhasz_bench adaptive: 14 cấu hình, T = 1 và 12, ghi /mnt/d/Code/T-DGGS-PiP/pip_engine/docs/results/benchmark/adaptive.csv
 
 === urban LON_URBAN res 9, 1000000 điểm (805648 trong hộp bao) ===
-  T=1  geos   157.29 ms | fixed r9     43.56 ms (×3.61) | auto r8     43.39 ms (×3.62) | oneshot index r8     45.20 ms (×3.48)  sai: 0/0/0/0
-  T=12 geos    32.15 ms | fixed r9     11.57 ms (×2.78) | auto r7     11.34 ms (×2.84) | oneshot index r7     13.12 ms (×2.45)  sai: 0/0/0/0
+  T=1  geos   163.22 ms | fixed r9     42.04 ms (×3.88) | auto r8     42.78 ms (×3.81) | oneshot index r8     44.35 ms (×3.68)  sai: 0/0/0/0
+  T=12 geos    31.24 ms | fixed r9     11.25 ms (×2.78) | auto r7     10.81 ms (×2.89) | oneshot index r7     12.83 ms (×2.44)  sai: 0/0/0/0
 
 === urban LON_URBAN res 10, 1000000 điểm (805648 trong hộp bao) ===
-  T=1  geos   163.99 ms | fixed r10    70.86 ms (×2.31) | auto r8     43.98 ms (×3.73) | oneshot index r8     45.21 ms (×3.63)  sai: 0/0/0/0
-  T=12 geos    32.84 ms | fixed r10    25.56 ms (×1.28) | auto r7     11.27 ms (×2.91) | oneshot index r7     13.64 ms (×2.41)  sai: 0/0/0/0
+  T=1  geos   161.85 ms | fixed r10    67.98 ms (×2.38) | auto r8     42.74 ms (×3.79) | oneshot index r8     44.34 ms (×3.65)  sai: 0/0/0/0
+  T=12 geos    31.52 ms | fixed r10    19.44 ms (×1.62) | auto r7     10.87 ms (×2.90) | oneshot index r7     12.61 ms (×2.50)  sai: 0/0/0/0
 
 === global BRA res 5, 100000 điểm (4058 trong hộp bao) ===
-  T=1  geos    27.72 ms | fixed r5     26.41 ms (×1.05) | auto r2     11.56 ms (×2.40) | oneshot pip   r2      1.47 ms (×18.85)  sai: 0/0/0/0
-  T=12 geos    27.36 ms | fixed r5      8.35 ms (×3.28) | auto r2      8.53 ms (×3.21) | oneshot pip   r2      1.51 ms (×18.14)  sai: 0/0/0/0
+  T=1  geos    26.08 ms | fixed r5     25.40 ms (×1.03) | auto r2     11.07 ms (×2.36) | oneshot pip   r2      1.35 ms (×19.27)  sai: 0/0/0/0
+  T=12 geos    26.68 ms | fixed r5      7.97 ms (×3.35) | auto r2      7.70 ms (×3.46) | oneshot pip   r2      1.43 ms (×18.61)  sai: 0/0/0/0
 
 === global BRA res 5, 1000000 điểm (40580 trong hộp bao) ===
-  T=1  geos    48.15 ms | fixed r5     32.68 ms (×1.47) | auto r2     18.32 ms (×2.63) | oneshot pip   r2      9.16 ms (×5.25)  sai: 0/0/0/0
-  T=12 geos    36.87 ms | fixed r5     10.32 ms (×3.57) | auto r2     12.42 ms (×2.97) | oneshot pip   r2      5.22 ms (×7.06)  sai: 0/0/0/0
+  T=1  geos    43.35 ms | fixed r5     29.82 ms (×1.45) | auto r2     16.69 ms (×2.60) | oneshot pip   r2      7.70 ms (×5.63)  sai: 0/0/0/0
+  T=12 geos    29.55 ms | fixed r5      9.52 ms (×3.10) | auto r2      9.80 ms (×3.02) | oneshot pip   r2      4.69 ms (×6.29)  sai: 0/0/0/0
 
 === global BRA res 5, 5000000 điểm (202904 trong hộp bao) ===
-  T=1  geos   111.04 ms | fixed r5     43.01 ms (×2.58) | auto r3     37.05 ms (×3.00) | oneshot index r3     30.82 ms (×3.60)  sai: 0/0/0/0
-  T=12 geos    46.45 ms | fixed r5     14.09 ms (×3.30) | auto r3     17.59 ms (×2.64) | oneshot index r3     18.40 ms (×2.52)  sai: 0/0/0/0
+  T=1  geos   106.49 ms | fixed r5     41.04 ms (×2.59) | auto r3     35.92 ms (×2.96) | oneshot index r3     28.81 ms (×3.70)  sai: 0/0/0/0
+  T=12 geos    44.48 ms | fixed r5     12.78 ms (×3.48) | auto r3     15.59 ms (×2.85) | oneshot index r3     17.24 ms (×2.58)  sai: 0/0/0/0
 
 === global BRA res 6, 100000 điểm (4058 trong hộp bao) ===
-  T=1  geos    28.52 ms | fixed r6     58.01 ms (×0.49) | auto r2     12.20 ms (×2.34) | oneshot pip   r2      1.46 ms (×19.48)  sai: 0/0/0/0
-  T=12 geos    28.10 ms | fixed r6     16.69 ms (×1.68) | auto r2      8.49 ms (×3.31) | oneshot pip   r2      1.47 ms (×19.07)  sai: 0/0/0/0
+  T=1  geos    26.01 ms | fixed r6     52.19 ms (×0.50) | auto r2     10.96 ms (×2.37) | oneshot pip   r2      1.38 ms (×18.80)  sai: 0/0/0/0
+  T=12 geos    26.14 ms | fixed r6     15.92 ms (×1.64) | auto r2      7.66 ms (×3.41) | oneshot pip   r2      1.41 ms (×18.57)  sai: 0/0/0/0
 
 === global BRA res 6, 1000000 điểm (40580 trong hộp bao) ===
-  T=1  geos    45.87 ms | fixed r6     61.55 ms (×0.75) | auto r2     17.31 ms (×2.65) | oneshot pip   r2      7.87 ms (×5.83)  sai: 0/0/0/0
-  T=12 geos    39.89 ms | fixed r6     22.29 ms (×1.79) | auto r2     12.72 ms (×3.14) | oneshot pip   r2      5.99 ms (×6.66)  sai: 0/0/0/0
+  T=1  geos    41.95 ms | fixed r6     55.22 ms (×0.76) | auto r2     15.88 ms (×2.64) | oneshot pip   r2      7.25 ms (×5.79)  sai: 0/0/0/0
+  T=12 geos    30.83 ms | fixed r6     18.50 ms (×1.67) | auto r2     10.49 ms (×2.94) | oneshot pip   r2      4.85 ms (×6.35)  sai: 0/0/0/0
 
 === global BRA res 6, 5000000 điểm (202904 trong hộp bao) ===
-  T=1  geos   126.56 ms | fixed r6     73.92 ms (×1.71) | auto r3     38.45 ms (×3.29) | oneshot index r3     32.77 ms (×3.86)  sai: 0/0/0/0
-  T=12 geos    48.91 ms | fixed r6     25.86 ms (×1.89) | auto r3     19.69 ms (×2.48) | oneshot index r3     20.85 ms (×2.35)  sai: 0/0/0/0
+  T=1  geos   106.38 ms | fixed r6     67.09 ms (×1.59) | auto r3     36.35 ms (×2.93) | oneshot index r3     29.00 ms (×3.67)  sai: 0/0/0/0
+  T=12 geos    46.29 ms | fixed r6     21.89 ms (×2.11) | auto r3     16.59 ms (×2.79) | oneshot index r3     17.76 ms (×2.61)  sai: 0/0/0/0
 
 === global ZAF res 6, 100000 điểm (1058 trong hộp bao) ===
-  T=1  geos     4.08 ms | fixed r6     13.69 ms (×0.30) | auto r2      2.69 ms (×1.52) | oneshot pip   r2      0.43 ms (×9.44)  sai: 0/0/0/0
-  T=12 geos     3.81 ms | fixed r6      5.85 ms (×0.65) | auto r2      4.37 ms (×0.87) | oneshot pip   r2      0.42 ms (×8.98)  sai: 0/0/0/0
+  T=1  geos     3.30 ms | fixed r6     11.85 ms (×0.28) | auto r2      2.19 ms (×1.51) | oneshot pip   r2      0.33 ms (×9.86)  sai: 0/0/0/0
+  T=12 geos     2.97 ms | fixed r6      5.12 ms (×0.58) | auto r2      3.11 ms (×0.95) | oneshot pip   r2      0.39 ms (×7.65)  sai: 0/0/0/0
 
 === global ZAF res 6, 1000000 điểm (10583 trong hộp bao) ===
-  T=1  geos    18.80 ms | fixed r6     17.09 ms (×1.10) | auto r2      7.16 ms (×2.63) | oneshot pip   r2      2.99 ms (×6.30)  sai: 0/0/0/0
-  T=12 geos     6.94 ms | fixed r6      8.15 ms (×0.85) | auto r2      6.72 ms (×1.03) | oneshot pip   r2      3.02 ms (×2.30)  sai: 0/0/0/0
+  T=1  geos    15.86 ms | fixed r6     14.35 ms (×1.10) | auto r2      5.60 ms (×2.83) | oneshot pip   r2      2.29 ms (×6.92)  sai: 0/0/0/0
+  T=12 geos     5.92 ms | fixed r6      6.18 ms (×0.96) | auto r2      4.90 ms (×1.21) | oneshot pip   r2      2.13 ms (×2.78)  sai: 0/0/0/0
 
 === global ZAF res 6, 5000000 điểm (52917 trong hộp bao) ===
-  T=1  geos    82.48 ms | fixed r6     25.47 ms (×3.24) | auto r3     22.23 ms (×3.71) | oneshot index r3     13.10 ms (×6.30)  sai: 0/0/0/0
-  T=12 geos    24.44 ms | fixed r6     10.66 ms (×2.29) | auto r3     12.42 ms (×1.97) | oneshot index r3     10.39 ms (×2.35)  sai: 0/0/0/0
+  T=1  geos    70.00 ms | fixed r6     23.23 ms (×3.01) | auto r3     19.27 ms (×3.63) | oneshot index r3     11.41 ms (×6.14)  sai: 0/0/0/0
+  T=12 geos    21.41 ms | fixed r6      9.50 ms (×2.25) | auto r3     10.19 ms (×2.10) | oneshot index r3      8.41 ms (×2.55)  sai: 0/0/0/0
 
 === global ZAF res 7, 100000 điểm (1058 trong hộp bao) ===
-  T=1  geos     3.93 ms | fixed r7     36.14 ms (×0.11) | auto r2      2.67 ms (×1.47) | oneshot pip   r2      0.39 ms (×10.03)  sai: 0/0/0/0
-  T=12 geos     3.88 ms | fixed r7     14.65 ms (×0.26) | auto r2      4.49 ms (×0.86) | oneshot pip   r2      0.55 ms (×7.02)  sai: 0/0/0/0
+  T=1  geos     3.62 ms | fixed r7     32.60 ms (×0.11) | auto r2      2.42 ms (×1.50) | oneshot pip   r2      0.38 ms (×9.58)  sai: 0/0/0/0
+  T=12 geos     3.08 ms | fixed r7     13.26 ms (×0.23) | auto r2      3.38 ms (×0.91) | oneshot pip   r2      0.39 ms (×7.97)  sai: 0/0/0/0
 
 === global ZAF res 7, 1000000 điểm (10583 trong hộp bao) ===
-  T=1  geos    23.23 ms | fixed r7     44.58 ms (×0.52) | auto r2      8.31 ms (×2.80) | oneshot pip   r2      3.09 ms (×7.51)  sai: 0/0/0/0
-  T=12 geos     7.33 ms | fixed r7     17.68 ms (×0.41) | auto r2      7.23 ms (×1.01) | oneshot pip   r2      2.99 ms (×2.45)  sai: 0/0/0/0
+  T=1  geos    16.08 ms | fixed r7     33.41 ms (×0.48) | auto r2      5.74 ms (×2.80) | oneshot pip   r2      2.30 ms (×6.99)  sai: 0/0/0/0
+  T=12 geos     6.69 ms | fixed r7     14.97 ms (×0.45) | auto r2      5.21 ms (×1.28) | oneshot pip   r2      2.60 ms (×2.57)  sai: 0/0/0/0
 
 === global ZAF res 7, 5000000 điểm (52917 trong hộp bao) ===
-  T=1  geos    87.09 ms | fixed r7     48.70 ms (×1.79) | auto r3     27.36 ms (×3.18) | oneshot index r3     14.69 ms (×5.93)  sai: 0/0/0/0
-  T=12 geos    24.28 ms | fixed r7     21.89 ms (×1.11) | auto r3     13.72 ms (×1.77) | oneshot index r3     10.82 ms (×2.24)  sai: 0/0/0/0
+  T=1  geos    71.96 ms | fixed r7     42.83 ms (×1.68) | auto r3     20.41 ms (×3.52) | oneshot index r3     11.98 ms (×6.01)  sai: 0/0/0/0
+  T=12 geos    23.34 ms | fixed r7     17.90 ms (×1.30) | auto r3     10.26 ms (×2.27) | oneshot index r3      8.78 ms (×2.66)  sai: 0/0/0/0
 
 thắng GEOS (on-the-fly, 14 cấu hình): fixed 9 (T=1) / 10 (T=12); auto_res 14 / 12; oneshot 14 / 14
 
 --- Level 2 / đường gộp: bộ lọc hộp bao ở cả hai phía ---
-  !! bộ lọc hộp bao làm đổi kết quả Juhász
-  urban LON_URBAN r9 T=1  join: tri 16.94/16.09 ms (lọc/không)  juh_t 13.53/11.43 ms → tri÷juh_t ×0.80 (cùng lọc) ×0.67 (chỉ tri lọc) | fused: tri 23.56/22.70  juh_t 31.94/31.96 → ×1.36 (cùng lọc)
-  !! bộ lọc hộp bao làm đổi kết quả Juhász
-  urban LON_URBAN r9 T=12 join: tri 3.16/3.23 ms (lọc/không)  juh_t 2.84/2.44 ms → tri÷juh_t ×0.90 (cùng lọc) ×0.77 (chỉ tri lọc) | fused: tri 5.68/5.38  juh_t 7.15/6.38 → ×1.26 (cùng lọc)
-  global BRA r5 T=1  join: tri 17.11/47.76 ms (lọc/không)  juh_t 10.21/62.29 ms → tri÷juh_t ×0.60 (cùng lọc) ×3.64 (chỉ tri lọc) | fused: tri 17.57/77.91  juh_t 18.43/198.20 → ×1.05 (cùng lọc)
-  global BRA r5 T=12 join: tri 5.64/14.09 ms (lọc/không)  juh_t 5.45/10.92 ms → tri÷juh_t ×0.97 (cùng lọc) ×1.93 (chỉ tri lọc) | fused: tri 6.54/23.74  juh_t 6.44/48.61 → ×0.99 (cùng lọc)
-  !! bộ lọc hộp bao làm đổi kết quả Juhász
-  global BRA r6 T=1  join: tri 13.83/39.45 ms (lọc/không)  juh_t 11.42/51.36 ms → tri÷juh_t ×0.83 (cùng lọc) ×3.71 (chỉ tri lọc) | fused: tri 15.21/50.25  juh_t 15.86/166.96 → ×1.04 (cùng lọc)
-  !! bộ lọc hộp bao làm đổi kết quả Juhász
-  global BRA r6 T=12 join: tri 5.08/10.41 ms (lọc/không)  juh_t 5.24/10.17 ms → tri÷juh_t ×1.03 (cùng lọc) ×2.00 (chỉ tri lọc) | fused: tri 4.74/12.33  juh_t 5.28/36.15 → ×1.11 (cùng lọc)
-  global ZAF r6 T=1  join: tri 12.17/37.16 ms (lọc/không)  juh_t 6.99/54.74 ms → tri÷juh_t ×0.57 (cùng lọc) ×4.50 (chỉ tri lọc) | fused: tri 12.13/49.17  juh_t 7.83/167.12 → ×0.65 (cùng lọc)
-  global ZAF r6 T=12 join: tri 4.23/7.25 ms (lọc/không)  juh_t 4.05/7.71 ms → tri÷juh_t ×0.96 (cùng lọc) ×1.82 (chỉ tri lọc) | fused: tri 4.04/10.04  juh_t 3.95/28.32 → ×0.98 (cùng lọc)
-  global ZAF r7 T=1  join: tri 11.58/40.10 ms (lọc/không)  juh_t 6.85/49.66 ms → tri÷juh_t ×0.59 (cùng lọc) ×4.29 (chỉ tri lọc) | fused: tri 11.28/42.17  juh_t 7.75/163.86 → ×0.69 (cùng lọc)
-  global ZAF r7 T=12 join: tri 4.18/8.32 ms (lọc/không)  juh_t 4.18/7.60 ms → tri÷juh_t ×1.00 (cùng lọc) ×1.82 (chỉ tri lọc) | fused: tri 4.03/9.16  juh_t 4.11/28.38 → ×1.02 (cùng lọc)
+  (bộ lọc hộp bao bớt 4 điểm extra ngoài hộp bao của Juhász)
+  (bộ lọc hộp bao bớt 4 điểm extra ngoài hộp bao của Juhász)
+  urban LON_URBAN r9 T=1  join: tri 14.83/14.65 ms (lọc/không)  juh_t 12.45/10.40 ms → tri÷juh_t ×0.84 (cùng lọc) ×0.70 (chỉ tri lọc) | fused: tri 21.22/21.24  juh_t 28.59/30.58 → ×1.35 (cùng lọc)
+  (bộ lọc hộp bao bớt 4 điểm extra ngoài hộp bao của Juhász)
+  (bộ lọc hộp bao bớt 4 điểm extra ngoài hộp bao của Juhász)
+  urban LON_URBAN r9 T=12 join: tri 3.05/3.03 ms (lọc/không)  juh_t 2.52/2.11 ms → tri÷juh_t ×0.82 (cùng lọc) ×0.69 (chỉ tri lọc) | fused: tri 4.63/4.67  juh_t 5.46/5.89 → ×1.18 (cùng lọc)
+  global BRA r5 T=1  join: tri 13.39/37.14 ms (lọc/không)  juh_t 9.30/51.02 ms → tri÷juh_t ×0.69 (cùng lọc) ×3.81 (chỉ tri lọc) | fused: tri 15.75/62.05  juh_t 13.49/157.21 → ×0.86 (cùng lọc)
+  global BRA r5 T=12 join: tri 4.67/9.10 ms (lọc/không)  juh_t 4.32/8.48 ms → tri÷juh_t ×0.93 (cùng lọc) ×1.82 (chỉ tri lọc) | fused: tri 4.54/13.57  juh_t 4.56/28.72 → ×1.01 (cùng lọc)
+  (bộ lọc hộp bao bớt 1 điểm extra ngoài hộp bao của Juhász)
+  (bộ lọc hộp bao bớt 1 điểm extra ngoài hộp bao của Juhász)
+  global BRA r6 T=1  join: tri 13.65/37.58 ms (lọc/không)  juh_t 10.39/47.73 ms → tri÷juh_t ×0.76 (cùng lọc) ×3.50 (chỉ tri lọc) | fused: tri 14.40/48.51  juh_t 14.34/156.75 → ×1.00 (cùng lọc)
+  (bộ lọc hộp bao bớt 1 điểm extra ngoài hộp bao của Juhász)
+  (bộ lọc hộp bao bớt 1 điểm extra ngoài hộp bao của Juhász)
+  global BRA r6 T=12 join: tri 4.33/8.03 ms (lọc/không)  juh_t 4.32/7.62 ms → tri÷juh_t ×1.00 (cùng lọc) ×1.76 (chỉ tri lọc) | fused: tri 4.08/9.87  juh_t 4.42/27.00 → ×1.08 (cùng lọc)
+  global ZAF r6 T=1  join: tri 11.13/35.37 ms (lọc/không)  juh_t 6.54/51.88 ms → tri÷juh_t ×0.59 (cùng lọc) ×4.66 (chỉ tri lọc) | fused: tri 11.36/46.93  juh_t 7.43/160.94 → ×0.65 (cùng lọc)
+  global ZAF r6 T=12 join: tri 3.86/7.65 ms (lọc/không)  juh_t 3.80/7.94 ms → tri÷juh_t ×0.98 (cùng lọc) ×2.05 (chỉ tri lọc) | fused: tri 3.79/9.71  juh_t 3.65/26.77 → ×0.96 (cùng lọc)
+  global ZAF r7 T=1  join: tri 11.61/40.51 ms (lọc/không)  juh_t 6.71/49.67 ms → tri÷juh_t ×0.58 (cùng lọc) ×4.28 (chỉ tri lọc) | fused: tri 11.11/41.33  juh_t 7.69/165.59 → ×0.69 (cùng lọc)
+  global ZAF r7 T=12 join: tri 4.06/9.34 ms (lọc/không)  juh_t 4.02/8.46 ms → tri÷juh_t ×0.99 (cùng lọc) ×2.08 (chỉ tri lọc) | fused: tri 3.94/9.58  juh_t 4.12/30.60 → ×1.05 (cùng lọc)
 
 Xong: /mnt/d/Code/T-DGGS-PiP/pip_engine/docs/results/benchmark/adaptive.csv
-bench end 2026-11-22 15:58:31 UTC
+bench end 2026-11-23 13:00:31 UTC

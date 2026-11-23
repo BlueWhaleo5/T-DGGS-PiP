@@ -1,12 +1,12 @@
 \section{Conclusion}\label{sec:conclusion}
 
-DGGS hash joins make point-in-polygon joins algebraic, at the cost of misclassifying points near polygon boundaries. Tri-State keeps the
-algebraic fast path for cells inside and outside a polygon and decides boundary cells with exact predicates, with a cell classification
-that is provably conservative on the geodesic H3 grid. Measured on \R{countries} national boundaries and \R{points_distinct_m}M points, it
-is exact on every point, \R{tri_div_geos.boundary.med}--\R{tri_div_geos.bbox.med}$\times$ faster than GEOS, and
-\R{tri_div_juh_t.bbox.med}$\times$ faster than a tuned hash join on uniform points thanks to a coarse raster over the grid hierarchy. Near
-the boundary it reaches \R{tri_div_juh_t.boundary.med}$\times$ of the tuned hash join's throughput; this is the measured cost of answering
-correctly the points that the hash join gets wrong about half of the time. Two of the largest gains came from components outside the
-original design, the vectorised bit-exact encoder and the coarse raster, while several of its central claims, such as register masks
-resolving most boundary points and AVX-512 doubling edge throughput, did not hold. Future work includes measurements on server hardware,
-real point traces, and integration into a vectorised database engine.
+DGGS hash joins make point-in-polygon joins algebraic, but on H3 an exact join must account for geodesic cell edges, the numerical error of
+the reference library, and a hierarchy that does not nest. Certified cell classification handles all three: a cell is inside or outside a
+polygon only if a provable box around every point that can be keyed to it is. For stored identifiers, the prefix-region lemma bounds that
+set by $\sqrt3/(\sqrt7-1)$ circumradii, so one index answers coordinates and stored cells of any finer resolution exactly, whereas a natural
+index of core hexagons probed through \texttt{cellToParent} returns thousands of wrong pairs on census blocks. With a shared cell table,
+the join is \R{nyc.best.div_s2si1.min}--\R{nyc.best.div_s2si1.max}$\times$ faster than S2ShapeIndex from raw coordinates on New York taxi
+data and up to \R{nyc.prefix.h3s2.max}$\times$ from stored cells, and on national boundaries
+\R{tri_div_geos.boundary.med}--\R{tri_div_geos.bbox.med}$\times$ faster than GEOS. Near boundaries it remains slower than an approximate hash
+join (\R{tri_div_juh_t.boundary.med}$\times$), which is the measured cost of answering correctly the points that join gets wrong. Future work
+includes an exact multi-resolution index over prefix regions, server hardware, and integration into a database engine.

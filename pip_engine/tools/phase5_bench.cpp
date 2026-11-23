@@ -11,16 +11,17 @@
 //   e6  RQ4   ablation: Stage 1, SIMD Stage 2, encoder, bitvector vs CSR, bố cục, pipeline
 //   e7  RQ1   dữ liệu thật (Natural Earth, 7 quốc gia) ở res như Pha 4
 //   e8        hiệu năng bộ dựng chỉ mục (ghi <out>_build.csv)
-//   bench     BENCHMARK CHUẨN cố định (phiên bản 2, §22): Tri-State vs Juhász vs GEOS vs slab, 7 quốc gia, điểm đều trong hộp bao + điểm đều
-//             trong đa giác + điểm sát biên; thêm hai phép kiểm công bằng: Tri-State phẳng (tắt lưới thô) và Juhász với bảng tối ưu
-//             (scripts/run_benchmark.sh)
-//   bench_res đánh đổi theo res cho VNM (res 7…10): Tri-State vs Juhász (bảng của bài và bảng tối ưu), GEOS / slab làm mốc và oracle
+//   bench     BENCHMARK CHUẨN cố định (phiên bản 3, §30): Tri-State vs Juhász vs GEOS vs S2 (SI1, khi build với PIP_WITH_S2), 7 quốc gia,
+//             điểm đều trong hộp bao + điểm đều trong đa giác + điểm sát biên; thêm hai phép kiểm công bằng: Tri-State phẳng (tắt lưới thô)
+//             và Juhász với bảng tối ưu (scripts/run_benchmark.sh)
+//   bench_res đánh đổi theo res cho VNM (res 7…10): Tri-State vs Juhász (bảng của bài và bảng tối ưu), GEOS làm mốc và oracle
 //   (bench / bench_res không nằm trong «all»)
 //
 // «tristate» dùng cấu hình mặc định hiện hành (gồm các tối ưu §12). e1/e3/e4/e7 đo thêm «tristate_phase5» = engine như lúc đo Pha 4–6
 // (tắt lưới con, HeadPath::Call, kernel Skip, đường chính xác Expansion) trên CÙNG chỉ mục, để so trước/sau trong cùng phiên (§12.5).
 //
-// Quy ước đo: một luồng; mỗi phép đo lấy lần nhanh nhất của vài lượt (số lượt thích nghi theo thời gian ước tính); cycles_per_point là
+// Quy ước đo (§30): một luồng; mỗi phép đo giữ thời gian của MỌI lượt — throughput_mpts là TRUNG VỊ, kèm lượt nhanh nhất (throughput_best)
+// và tứ phân vị (throughput_q1 / _q3); số lượt cố định ở benchmark chuẩn, thích nghi theo thời gian ước tính ở e1–e8; cycles_per_point là
 // số tick TSC (rdtsc, tần số cố định) chia số điểm — KHÔNG phải chu kỳ lõi thực (xung nhịp lõi đổi theo DVFS). Ground truth chính xác
 // (AcceleratedPip, orient2d) chạy đa luồng ngoài vùng đo: toàn bộ điểm khi n <= 10M, ngược lại 1M điểm đầu (mẫu ngẫu nhiên độc lập).
 #include <x86intrin.h>
@@ -50,6 +51,9 @@
 #include "pip/index/stage2_kernel.hpp"
 #ifdef PIP_HAVE_GEOS
 #include "pip/engine/geos_baseline.hpp"
+#endif
+#ifdef PIP_HAVE_S2
+#include "s2_util.hpp"
 #endif
 #include <malloc.h>
 
@@ -126,6 +130,9 @@ struct Row {
   double canary_ghz = kNaN;  // xung nhịp lõi ước lượng ngay trước/sau phép đo (xem canary_ghz())
   std::string note;
   unsigned threads = 1;  // số luồng của phép đo (bench_mt, §14); mọi thí nghiệm khác = 1
+  // §30: throughput_mpts là trung vị các lượt; lượt nhanh nhất và tứ phân vị của thông lượng, số lượt
+  double throughput_best = kNaN, throughput_q1 = kNaN, throughput_q3 = kNaN;
+  int rounds = 0;
 };
 
 class Csv {
@@ -133,19 +140,19 @@ class Csv {
   explicit Csv(const std::string& path) : path_(path) {
     std::ifstream probe(path);
     const bool fresh = !probe.good() || probe.peek() == std::ifstream::traits_type::eof();
-    if (!fresh) {  // nối vào tệp cũ: tệp phải cùng schema (cột threads thêm ở §14)
+    if (!fresh) {  // nối vào tệp cũ: tệp phải cùng schema (cột threads thêm ở §14, cột trung vị / tứ phân vị ở §30)
       std::string header;
       std::getline(probe, header);
       if (!header.empty() && header.back() == '\r') header.pop_back();
-      if (header.size() < 8 || header.compare(header.size() - 8, 8, ",threads") != 0)
-        throw std::runtime_error(path + " có schema cũ (thiếu cột threads, §14): hãy ghi ra tệp mới");
+      if (header.size() < 7 || header.compare(header.size() - 7, 7, ",rounds") != 0)
+        throw std::runtime_error(path + " có schema cũ (thiếu cột rounds, §30): hãy ghi ra tệp mới");
     }
     out_.open(path, std::ios::app);
     if (!out_) throw std::runtime_error("không ghi được " + path);
     if (fresh)
       out_ << "method,encoder,simd,res,n_vertices,n_points,throughput_mpts,cycles_per_point,fpr,fnr,ram_bytes,stage1_resolved_ratio,"
               "fallback_ratio,ground_truth_mode,experiment,workload,polygon,layout,build_seconds,tp,tn,fp,fn,enc_fallback_ratio,"
-              "vs_geos_mismatch,rss_delta_bytes,canary_ghz,note,threads\n";
+              "vs_geos_mismatch,rss_delta_bytes,canary_ghz,note,threads,throughput_best,throughput_q1,throughput_q3,rounds\n";
   }
   void write(const Row& r) {
     out_ << r.method << ',' << r.encoder << ',' << r.simd << ',' << r.res << ',' << r.n_vertices << ',' << r.n_points << ',';
@@ -163,7 +170,11 @@ class Csv {
     if (r.vs_geos_mismatch >= 0) out_ << r.vs_geos_mismatch;
     out_ << ',' << r.rss_delta_bytes << ',';
     num(r.canary_ghz, 3);
-    out_ << r.note << ',' << r.threads << '\n';
+    out_ << r.note << ',' << r.threads << ',';
+    num(r.throughput_best, 4);
+    num(r.throughput_q1, 4);
+    num(r.throughput_q3, 4);
+    out_ << r.rounds << '\n';
     out_.flush();
   }
 
@@ -302,8 +313,17 @@ struct Ctx {
   std::vector<std::uint8_t> geos_store;  // nơi giữ bản sao đầu ra GEOS (geos_out trỏ vào đây)
 };
 
-void finish_row(const Spec& s, Ctx& c, std::size_t n, double best, std::uint64_t best_ticks, double canary0, double canary1,
-                const std::vector<std::uint8_t>& out);
+// Thời gian (giây) và số tick TSC của từng lượt đo một phương pháp.
+struct Rounds {
+  std::vector<double> secs;
+  std::vector<std::uint64_t> ticks;
+  void add(double s, std::uint64_t t) {
+    secs.push_back(s);
+    ticks.push_back(t);
+  }
+};
+
+void finish_row(const Spec& s, Ctx& c, std::size_t n, const Rounds& rounds, double canary0, double canary1, const std::vector<std::uint8_t>& out);
 
 void measure(const Spec& s, Ctx& c) {
   const Workload& w = *c.wl;
@@ -316,25 +336,20 @@ void measure(const Spec& s, Ctx& c) {
   const double est = warm * static_cast<double>(n) / static_cast<double>(wn);
   const int reps = est < 1.0 ? 5 : (est < 5.0 ? 3 : (est < 30.0 ? 2 : 1));
   const double canary0 = canary_ghz();
-  double best = 1e300;
-  std::uint64_t best_ticks = 0;
+  Rounds rounds;
   for (int r = 0; r < reps; ++r) {
     t0 = now_s();
     const std::uint64_t k0 = __rdtsc();
     s.run(w.lon.data(), w.lat.data(), n, out.data());
     const std::uint64_t k1 = __rdtsc();
-    const double dt = now_s() - t0;
-    if (dt < best) {
-      best = dt;
-      best_ticks = k1 - k0;
-    }
+    rounds.add(now_s() - t0, k1 - k0);
   }
   const double canary1 = canary_ghz();
-  finish_row(s, c, n, best, best_ticks, canary0, canary1, out);
+  finish_row(s, c, n, rounds, canary0, canary1, out);
 }
 
-// Đo xoay vòng (benchmark chuẩn, «bench»): mỗi lượt chạy mọi phương pháp một lần, thứ tự xoay theo lượt, rồi lấy lượt nhanh nhất của
-// từng phương pháp. Xung nhịp trôi trong phiên (laptop, §12.2) vì thế rơi đều lên mọi phương pháp thay vì dồn vào phương pháp đo sau cùng
+// Đo xoay vòng (benchmark chuẩn, «bench»): mỗi lượt chạy mọi phương pháp một lần, thứ tự xoay theo lượt; giữ thời gian mọi lượt của
+// từng phương pháp (trung vị và tứ phân vị, §30). Xung nhịp trôi trong phiên (laptop, §12.2) vì thế rơi đều lên mọi phương pháp thay vì dồn vào phương pháp đo sau cùng
 // như measure(). Mỗi phương pháp có bộ đệm đầu ra riêng; GEOS (nếu có trong danh sách) làm oracle độc lập cho các phương pháp còn lại.
 void measure_rr(std::vector<Spec>& specs, Ctx& c, int reps) {
   const Workload& w = *c.wl;
@@ -346,8 +361,7 @@ void measure_rr(std::vector<Spec>& specs, Ctx& c, int reps) {
     ns[i] = std::min(w.size(), specs[i].cap);
     specs[i].run(w.lon.data(), w.lat.data(), std::min<std::size_t>(ns[i], 200000), outs[i].data());  // làm nóng
   }
-  std::vector<double> best(m, 1e300);
-  std::vector<std::uint64_t> ticks(m, 0);
+  std::vector<Rounds> rounds(m);
   const double canary0 = canary_ghz();
   for (int r = 0; r < reps; ++r)
     for (std::size_t k = 0; k < m; ++k) {
@@ -356,11 +370,7 @@ void measure_rr(std::vector<Spec>& specs, Ctx& c, int reps) {
       const std::uint64_t k0 = __rdtsc();
       specs[i].run(w.lon.data(), w.lat.data(), ns[i], outs[i].data());
       const std::uint64_t k1 = __rdtsc();
-      const double dt = now_s() - t0;
-      if (dt < best[i]) {
-        best[i] = dt;
-        ticks[i] = k1 - k0;
-      }
+      rounds[i].add(now_s() - t0, k1 - k0);
     }
   const double canary1 = canary_ghz();
   std::vector<std::uint8_t>* geos = given_geos;
@@ -371,15 +381,15 @@ void measure_rr(std::vector<Spec>& specs, Ctx& c, int reps) {
     }
   for (std::size_t i = 0; i < m; ++i) {
     c.geos_out = specs[i].method == "geos" ? nullptr : geos;
-    finish_row(specs[i], c, ns[i], best[i], ticks[i], canary0, canary1, outs[i]);
+    finish_row(specs[i], c, ns[i], rounds[i], canary0, canary1, outs[i]);
   }
   c.geos_out = given_geos;
 }
 
-// Điền một hàng kết quả từ lượt chạy nhanh nhất rồi ghi ra CSV: thông lượng, độ chính xác trên phần có ground truth (`out` là đầu ra của
-// một lượt đủ n điểm), số điểm khác GEOS (nếu c.geos_out khác null) và thống kê đường đi (nếu spec có).
-void finish_row(const Spec& s, Ctx& c, std::size_t n, double best, std::uint64_t best_ticks, double canary0, double canary1,
-                const std::vector<std::uint8_t>& out) {
+// Điền một hàng kết quả rồi ghi ra CSV: thông lượng (trung vị các lượt, kèm lượt nhanh nhất và tứ phân vị; tick TSC của lượt trung vị),
+// độ chính xác trên phần có ground truth (`out` là đầu ra của một lượt đủ n điểm), số điểm khác GEOS (nếu c.geos_out khác null) và thống kê
+// đường đi (nếu spec có).
+void finish_row(const Spec& s, Ctx& c, std::size_t n, const Rounds& rounds, double canary0, double canary1, const std::vector<std::uint8_t>& out) {
   const Workload& w = *c.wl;
   Row r;
   r.canary_ghz = 0.5 * (canary0 + canary1);
@@ -390,8 +400,23 @@ void finish_row(const Spec& s, Ctx& c, std::size_t n, double best, std::uint64_t
   r.res = s.res;
   r.n_vertices = c.ds->n_vertices;
   r.n_points = n;
-  r.throughput_mpts = static_cast<double>(n) / best / 1e6;
-  r.cycles_per_point = static_cast<double>(best_ticks) / static_cast<double>(n);
+  {
+    std::vector<std::size_t> ord(rounds.secs.size());
+    for (std::size_t k = 0; k < ord.size(); ++k) ord[k] = k;
+    std::sort(ord.begin(), ord.end(), [&](std::size_t a, std::size_t b) { return rounds.secs[a] > rounds.secs[b]; });  // thông lượng tăng dần
+    auto tp = [&](std::size_t k) { return static_cast<double>(n) / rounds.secs[ord[k]] / 1e6; };
+    auto q = [&](double f) {  // tứ phân vị của thông lượng, nội suy tuyến tính
+      const double x = f * static_cast<double>(ord.size() - 1);
+      const std::size_t k = static_cast<std::size_t>(x);
+      return k + 1 < ord.size() ? tp(k) + (x - static_cast<double>(k)) * (tp(k + 1) - tp(k)) : tp(ord.size() - 1);
+    };
+    r.throughput_mpts = q(0.5);
+    r.throughput_q1 = q(0.25);
+    r.throughput_q3 = q(0.75);
+    r.throughput_best = tp(ord.size() - 1);
+    r.rounds = static_cast<int>(ord.size());
+    r.cycles_per_point = static_cast<double>(rounds.ticks[ord[ord.size() / 2]]) / static_cast<double>(n);
+  }
   r.ram_bytes = s.ram_bytes;
   r.ground_truth_mode = c.truth->mode;
   r.experiment = c.experiment;
@@ -403,7 +428,8 @@ void finish_row(const Spec& s, Ctx& c, std::size_t n, double best, std::uint64_t
   r.threads = s.threads;
   // độ chính xác trên phần có ground truth (đầu ra của lượt cuối có n điểm >= truth.n, trừ khi cap nhỏ hơn)
   const std::size_t m = std::min(c.truth->n, n);
-  const bool exact_method = s.method.rfind("juhasz", 0) != 0;
+  // Juhász xấp xỉ; S2 dùng cạnh trắc địa (mô hình khác vị từ phẳng): lệch ground truth của hai phương pháp này là kết quả đo, không phải lỗi.
+  const bool exact_method = s.method.rfind("juhasz", 0) != 0 && s.method.rfind("s2_", 0) != 0;
   std::size_t tp = 0, tn = 0, fp = 0, fn = 0, vs_geos = 0, shown = 0;
   for (std::size_t i = 0; i < m; ++i) {
     const bool t = c.truth->v[i] != 0, o = out[i] != 0;
@@ -524,6 +550,53 @@ std::vector<Spec> baseline_specs(const Baselines& b, bool include_exact = true, 
   }
   return v;
 }
+
+#ifdef PIP_HAVE_S2
+// §30: S2ShapeIndex (tối đa 1 cạnh mỗi ô chỉ mục — SI1 của ACT, nhanh nhất trên NYC) + S2ContainsPointQuery (CLOSED) cho một đa giác.
+struct S2Base {
+  std::unique_ptr<MutableS2ShapeIndex> index;
+  double build_seconds = kNaN;
+  std::size_t heap = 0;
+};
+
+S2Base build_s2(const Dataset& ds) {
+  S2Base b;
+  malloc_trim(0);
+  const std::size_t h0 = heap_in_use();
+  const double t0 = now_s();
+  MutableS2ShapeIndex::Options io;
+  io.set_max_edges_per_cell(1);
+  b.index = std::make_unique<MutableS2ShapeIndex>(io);
+  bool ok = true;
+  b.index->Add(std::make_unique<S2Polygon::OwningShape>(s2util::make_polygon(ds.poly, ok)));
+  b.index->ForceBuild();
+  b.build_seconds = now_s() - t0;
+  malloc_trim(0);
+  const std::size_t h1 = heap_in_use();
+  b.heap = h1 > h0 ? h1 - h0 : 0;
+  if (!ok) std::printf("  CẢNH BÁO: S2Builder không dựng được %s\n", ds.name.c_str());
+  return b;
+}
+
+// Như ACT, S2 nhận S2Point tính sẵn NGOÀI phép đo (có lợi cho S2: mọi phương pháp khác đọc lon/lat thô trong phép đo). run nhận con trỏ vào
+// w.lon (cả khi bị chia khúc), nên vị trí trong khối lượng = x − w.lon.data().
+Spec s2_spec(const S2Base& b, const Workload& w) {
+  auto pts = std::make_shared<std::vector<S2Point>>(w.size());
+  for (std::size_t i = 0; i < w.size(); ++i) (*pts)[i] = s2util::to_point(w.lon[i], w.lat[i]);
+  Spec s;
+  s.method = "s2_si1";
+  s.ram_bytes = b.heap;  // heap tăng thêm khi dựng S2Polygon + chỉ mục (mallinfo2), như GEOS
+  s.build_seconds = b.build_seconds;
+  const MutableS2ShapeIndex* idx = b.index.get();
+  const double* base = w.lon.data();
+  s.run = [pts, idx, base](const double* x, const double*, std::size_t n, std::uint8_t* o) {
+    const S2Point* p = pts->data() + (x - base);
+    S2ContainsPointQuery<MutableS2ShapeIndex> q(idx, S2ContainsPointQueryOptions(S2VertexModel::CLOSED));
+    for (std::size_t i = 0; i < n; ++i) o[i] = q.Contains(p[i]) ? 1 : 0;
+  };
+  return s;
+}
+#endif
 
 struct Tri {
   std::unique_ptr<TriStateIndex> idx;
@@ -1051,25 +1124,27 @@ std::string best_simd_name() {
   return s2::name(s2::avx512_supported() ? s2::SimdLevel::Avx512 : (s2::avx2_supported() ? s2::SimdLevel::Avx2 : s2::SimdLevel::Scalar));
 }
 
-// GEOS và slab ở mức SIMD cao nhất (bỏ R-tree, ground truth và các mức slab thấp hơn).
+// Mốc exact của benchmark chuẩn: GEOS (bỏ R-tree, ground truth và slab — §30: x-slab không phải baseline mạnh, xem spec).
 std::vector<Spec> bench_baselines(const Baselines& b) {
   std::vector<Spec> v;
-  const std::string simd = best_simd_name();
   for (Spec& s : baseline_specs(b, false, true))
-    if (s.method == "geos" || (s.method == "slab" && s.simd == simd)) v.push_back(std::move(s));
+    if (s.method == "geos") v.push_back(std::move(s));
   return v;
 }
 
 void exp_bench(Csv& csv, const Profile& P, double tsc) {
-  std::printf("\n=== BENCH: benchmark chuẩn — Tri-State vs Juhász vs GEOS vs slab (%s), dữ liệu thật ===\n", best_simd_name().c_str());
+  std::printf("\n=== BENCH: benchmark chuẩn — Tri-State vs Juhász vs GEOS vs S2 (%s), dữ liệu thật ===\n", best_simd_name().c_str());
   std::vector<std::pair<const char*, int>> reals = kBenchReals;
   if (P.quick) reals = {{"VNM", 9}, {"USA", 6}};
-  const int reps = P.quick ? 2 : 5;
+  const int reps = P.quick ? 3 : 7;
   for (const auto& [code, res] : reals) {
     if (!wanted(code)) continue;
     Dataset ds = load_real(code);
     std::printf("-- %s (%zu đỉnh), res %d\n", ds.name.c_str(), ds.n_vertices, res);
     Baselines b = build_baselines(ds);
+#ifdef PIP_HAVE_S2
+    const S2Base s2b = build_s2(ds);
+#endif
     Tri t = build_tri(ds, res, false);
     const Spec tri = tri_spec(t, {"tristate"});
     // điểm đều trong hộp bao (seed 101), điểm đều TRONG đa giác (§22, seed 105), điểm sát biên (seed 102)
@@ -1087,16 +1162,19 @@ void exp_bench(Csv& csv, const Profile& P, double tsc) {
       specs.push_back(juhasz_spec(t, false));
       specs.push_back(juhasz_spec(t, false, true));
       for (Spec& s : bench_baselines(b)) specs.push_back(std::move(s));
+#ifdef PIP_HAVE_S2
+      specs.push_back(s2_spec(s2b, w));
+#endif
       measure_rr(specs, c, reps);
     }
   }
 }
 
 void exp_bench_res(Csv& csv, const Profile& P, double tsc) {
-  std::printf("\n=== BENCH_RES: đánh đổi theo res (VNM) — Tri-State vs Juhász, GEOS / slab làm mốc ===\n");
+  std::printf("\n=== BENCH_RES: đánh đổi theo res (VNM) — Tri-State vs Juhász, GEOS làm mốc ===\n");
   Dataset ds = load_real("VNM");
   Baselines b = build_baselines(ds);
-  const int reps = P.quick ? 2 : 5;
+  const int reps = P.quick ? 3 : 7;
   struct Slot {
     Workload w;
     Truth truth;
@@ -1133,9 +1211,8 @@ void exp_bench_res(Csv& csv, const Profile& P, double tsc) {
 
 // «bench_mt» (§14) — đa luồng trên benchmark chuẩn: cùng 7 quốc gia ở cùng res, cùng hai khối lượng (10M điểm đều seed 101, 1M điểm
 // sát biên seed 102). Với mỗi số luồng T, MỌI phương pháp chạy qua CÙNG sơ đồ chia khúc (parallel_chunks, khúc kParallelChunk điểm, cân
-// tải động) và được đo xoay vòng như «bench»: Tri-State, Juhász (cùng encoder; bảng của bài và bảng tối ưu §22), slab ở mức SIMD cao
-// nhất và GEOS — GEOS mỗi luồng một
-// bản hình học + PreparedGeometry + context riêng, vì context GEOS không dùng chung giữa các luồng được. Đúng/sai vẫn kiểm trên mọi điểm.
+// tải động) và được đo xoay vòng như «bench»: Tri-State, Juhász (cùng encoder; bảng của bài và bảng tối ưu §22) và GEOS — GEOS mỗi luồng
+// một bản hình học + PreparedGeometry + context riêng, vì context GEOS không dùng chung giữa các luồng được. Đúng/sai vẫn kiểm trên mọi điểm.
 Spec mt_spec(Spec s, unsigned T) {
   RunFn base = std::move(s.run);
   s.threads = T;
@@ -1147,12 +1224,12 @@ Spec mt_spec(Spec s, unsigned T) {
 }
 
 void exp_bench_mt(Csv& csv, const Profile& P, double tsc) {
-  const std::vector<unsigned> threads = P.quick ? std::vector<unsigned>{1, 4, 12} : std::vector<unsigned>{1, 2, 4, 6, 8, 12};
+  const std::vector<unsigned> threads = P.quick ? std::vector<unsigned>{1, 12} : std::vector<unsigned>{1, 6, 12};  // §30: bài chỉ dùng 1 / 12
   std::printf("\n=== BENCH_MT: đa luồng (%u luồng phần cứng), mọi phương pháp cùng sơ đồ chia khúc %zu điểm ===\n",
               std::thread::hardware_concurrency(), kParallelChunk);
   std::vector<std::pair<const char*, int>> reals = kBenchReals;
   if (P.quick) reals = {{"VNM", 9}, {"USA", 6}};
-  const int reps = P.quick ? 2 : 5;
+  const int reps = P.quick ? 3 : 7;
   const unsigned tmax = *std::max_element(threads.begin(), threads.end());
   for (const auto& [code, res] : reals) {
     if (!wanted(code)) continue;
@@ -1267,9 +1344,18 @@ void write_env(const std::string& path, double tsc_hz) {
       << s2::name(s2::ScanKernel::Skip) << ", đường chính xác = " << s2::name(s2::ExactFallback::Expansion) << " (engine Pha 4–6)\n";
     f << "bench_mt (§14): chia khúc động parallel_chunks, khúc " << kParallelChunk
       << " điểm, cho MỌI phương pháp; GEOS mỗi luồng một bản PreparedGeometry + context riêng\n";
-    f << "bench (phiên bản 2, §22): khối lượng uniform (hộp bao, seed 101), inside (đều trong đa giác, lấy mẫu loại bỏ bằng vị từ exact, "
-         "seed 105), boundary (seed 102); tristate_flat = cùng chỉ mục, lưới thô tắt trong lúc đo; juhasz_tuned = cùng tập ô, bảng chỉ khóa "
-         "(8 byte/khe, tải <= 0.7) tra theo lô có prefetch; juhasz = bảng băm của bài (12 byte/khe, tra từng điểm)\n";
+    f << "bench (phiên bản 3, §30; khối lượng như phiên bản 2, §22): uniform (hộp bao, seed 101), inside (đều trong đa giác, lấy mẫu loại "
+         "bỏ bằng vị từ exact, seed 105), boundary (seed 102); tristate_flat = cùng chỉ mục, lưới thô tắt trong lúc đo; juhasz_tuned = cùng "
+         "tập ô, bảng chỉ khóa (8 byte/khe, tải <= 0.7) tra theo lô có prefetch; juhasz = bảng băm của bài (12 byte/khe, tra từng điểm); "
+         "s2_si1 = MutableS2ShapeIndex (1 cạnh/ô) + S2ContainsPointQuery CLOSED, S2Point tính sẵn ngoài phép đo (chỉ khi PIP_WITH_S2); "
+         "không còn slab\n";
+    f << "số lượt (§30): bench / bench_res / bench_mt 7 lượt xoay vòng (quick: 3); throughput_mpts = TRUNG VỊ, throughput_best = lượt "
+         "nhanh nhất, throughput_q1 / _q3 = tứ phân vị; bench_mt ở 1 / 6 / 12 luồng\n";
+#ifdef PIP_HAVE_S2
+    f << "S2: có (s2geometry, PIP_WITH_S2)\n";
+#else
+    f << "S2: không biên dịch (thiếu PIP_WITH_S2) — benchmark chuẩn thiếu cột s2_si1\n";
+#endif
   }
 #ifdef PIP_HAVE_GEOS
   f << "GEOS " << GeosBaseline::version() << '\n';

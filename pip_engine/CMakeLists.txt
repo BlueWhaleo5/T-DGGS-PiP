@@ -181,20 +181,25 @@ add_executable(nesting_probe tools/nesting_probe.cpp)
 target_include_directories(nesting_probe PRIVATE tools)
 target_link_libraries(nesting_probe PRIVATE pip_core pip_options)
 
-# ---- Join nhiều đa giác trên dữ liệu NYC so với Google S2ShapeIndex (spec §26) ----
+# ---- Baseline Google S2ShapeIndex: join nhiều đa giác NYC (tools/nyc_bench, spec §26) và đa giác quốc gia của benchmark chuẩn
+# (phase5_bench, spec §30) ----
 # Tùy chọn: cần abseil + s2geometry đã cài vào PIP_S2_ROOT (vd. ~/local; không có trong FetchContent vì dựng lâu và cần OpenSSL).
-option(PIP_WITH_S2 "Dựng tools/nyc_bench với baseline S2ShapeIndex (cần PIP_S2_ROOT)" OFF)
+option(PIP_WITH_S2 "Dựng tools/nyc_bench và baseline S2 của phase5_bench (cần PIP_S2_ROOT)" OFF)
 if(PIP_WITH_S2)
   set(PIP_S2_ROOT "$ENV{HOME}/local" CACHE PATH "Thư mục cài abseil + s2geometry")
   find_package(absl REQUIRED CONFIG PATHS "${PIP_S2_ROOT}" NO_DEFAULT_PATH)
   find_package(OpenSSL REQUIRED)
   find_library(PIP_S2_LIB s2 PATHS "${PIP_S2_ROOT}/lib" NO_DEFAULT_PATH REQUIRED)
-  add_executable(nyc_bench tools/nyc_bench.cpp)
-  target_include_directories(nyc_bench PRIVATE tools "${PIP_S2_ROOT}/include")
-  target_link_libraries(nyc_bench PRIVATE pip_core pip_options "${PIP_S2_LIB}" OpenSSL::Crypto
+  set(PIP_S2_LIBS "${PIP_S2_LIB}" OpenSSL::Crypto
     absl::base absl::btree absl::check absl::config absl::core_headers absl::dynamic_annotations absl::endian absl::fixed_array absl::flags
     absl::flat_hash_map absl::flat_hash_set absl::hash absl::inlined_vector absl::int128 absl::log absl::log_severity absl::memory absl::span
     absl::status absl::str_format absl::strings absl::type_traits absl::utility absl::vlog_is_on absl::synchronization)
+  add_executable(nyc_bench tools/nyc_bench.cpp)
+  target_include_directories(nyc_bench PRIVATE tools "${PIP_S2_ROOT}/include")
+  target_link_libraries(nyc_bench PRIVATE pip_core pip_options ${PIP_S2_LIBS})
+  target_include_directories(phase5_bench PRIVATE "${PIP_S2_ROOT}/include")
+  target_link_libraries(phase5_bench PRIVATE ${PIP_S2_LIBS})
+  target_compile_definitions(phase5_bench PRIVATE PIP_HAVE_S2=1)
 endif()
 
 # ---- Tests --------------------------------------------------------------------

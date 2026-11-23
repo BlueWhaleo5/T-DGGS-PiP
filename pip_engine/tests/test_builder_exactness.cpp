@@ -8,12 +8,15 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
+#include <random>
 #include <set>
 #include <vector>
 
 #include "data_generator.hpp"
 #include "pip/core/exact_predicates.hpp"
 #include "pip/dggs/delta_bound.hpp"
+#include "pip/dggs/edge_sampling.hpp"
 #include "pip/dggs/tri_state_grid.hpp"
 #include "test_util.hpp"
 
@@ -100,9 +103,7 @@ std::set<CellId> reference_boundary_cells(const Polygon& poly, int res, const Tr
   std::set<CellId> boundary, fallback;
   for_each_edge(poly, [&](const Edge& e) {
     const Point a{e.x0, e.y0}, b{e.x1, e.y1};
-    const double mid_lat = 0.5 * (a.y + b.y) * kPi / 180.0;
-    const double dx_km = (b.x - a.x) * 111.32 * std::cos(mid_lat), dy_km = (b.y - a.y) * 111.32;
-    const int n = std::max(1, static_cast<int>(std::ceil(std::hypot(dx_km, dy_km) / std::max(step_km, 1e-9))));
+    const int n = edge_sample_segments(a, b, step_km);
     CellId last = 0;
     for (int i = 0; i <= n; ++i) {
       const double t = static_cast<double>(i) / n;
@@ -153,5 +154,79 @@ TEST(BuilderExactness, RasterBoundarySetMatchesLibh3PerSampleReference) {
     const std::set<CellId> want = reference_boundary_cells(*c.poly, c.res, idx);
     EXPECT_EQ(got.size(), want.size()) << "res " << c.res;
     EXPECT_TRUE(got == want) << "tập ô biên khác tham chiếu, res " << c.res;
+  }
+}
+
+// §30: bộ dựng phải tìm ĐỦ mọi ô mà cạnh đa giác đi qua vùng của ô (vùng ô hình học, hoặc vùng tiền tố khi prefix_cells) — kể cả cạnh dài
+// ở vĩ độ 60–88.8°, nơi hộp lon/lat của ô giãn theo sec φ và nơi ước lượng độ dài cạnh từng dùng cos(vĩ độ giữa). Điểm nằm trên cạnh thuộc
+// vùng của ô khóa của nó, nên ô đó phải là ô biên hoặc Fallback (kiểm cấu trúc); điểm lệch khỏi cạnh 1e-2 … 1e-9° phải đúng vị từ exact.
+TEST(BuilderCompleteness, EveryCellAnEdgeEntersIsBoundaryAtHighLatitude) {
+  std::vector<Polygon> polys(4);
+  polys[0].rings.push_back({{-150, 60}, {-20, 88.5}, {110, 62}, {40, 70}});
+  polys[1].rings.emplace_back();
+  for (int k = 0; k <= 17; ++k) polys[1].rings[0].push_back({-170.0 + 20.0 * k, (k % 2) ? 88.8 : 80.0});
+  polys[1].rings[0].push_back({170, 75});
+  polys[1].rings[0].push_back({-170, 75});
+  polys[2].rings.push_back({{-150, -60}, {-20, -88.5}, {110, -62}, {40, -70}});
+  polys[3].rings.push_back({{-60, -70}, {80, 75}, {100, 75}, {-40, -70}});  // cạnh cắt xích đạo, trải 145° vĩ độ
+  std::mt19937_64 rng(30);
+  std::uniform_real_distribution<double> u01(0.0, 1.0), lg(2.0, 9.0);
+  const int max_res = pip_test::quick_mode() ? 5 : 7;
+  for (bool prefix : {false, true}) {
+    for (int res = 0; res <= max_res; ++res) {
+      double edge_km = 0.0;
+      getHexagonEdgeLengthAvgKm(res, &edge_km);
+      std::uniform_int_distribution<int> fine(res + 1, 15);
+      for (std::size_t pi = 0; pi < polys.size(); ++pi) {
+        TriStateOptions o;
+        o.prefix_cells = prefix;
+        const TriStateIndex idx = TriStateIndex::build(polys[pi], res, o);
+        const AcceleratedPip gt(polys[pi]);
+        std::size_t on = 0, missed = 0;
+        std::vector<double> lon, lat;
+        std::vector<CellId> keys;
+        auto key_of = [&](double x, double y) {
+          LatLng ll{y * kPi / 180.0, x * kPi / 180.0};
+          CellId c = 0;
+          if (prefix) {
+            CellId cf = 0;
+            latLngToCell(&ll, fine(rng), &cf);
+            cellToParent(cf, res, &c);
+          } else {
+            latLngToCell(&ll, res, &c);
+          }
+          return c;
+        };
+        for_each_edge(polys[pi], [&](const Edge& e) {
+          const double len_km = 111.32 * std::hypot(e.x1 - e.x0, e.y1 - e.y0);  // chặn trên (cos ≤ 1): đủ để đặt số điểm thử
+          const int m = std::clamp(static_cast<int>(3.0 * len_km / edge_km), 2000, pip_test::scaled(60000));
+          const double nx = -(e.y1 - e.y0), ny = e.x1 - e.x0, nl = std::hypot(nx, ny);
+          for (int i = 0; i < m; ++i) {
+            const double t = u01(rng);
+            const double x = e.x0 + t * (e.x1 - e.x0), y = e.y0 + t * (e.y1 - e.y0);
+            const CellId c = key_of(x, y);
+            ++on;
+            const CellState s = idx.state_of(c);
+            if (s != CellState::Boundary && s != CellState::Fallback) ++missed;
+            const double d = (u01(rng) < 0.5 ? -1.0 : 1.0) * std::pow(10.0, -lg(rng));
+            const double qx = x + d * nx / nl, qy = y + d * ny / nl;
+            lon.push_back(qx);
+            lat.push_back(qy);
+            keys.push_back(key_of(qx, qy));
+          }
+        });
+        std::vector<std::uint8_t> out(lon.size());
+        if (prefix) idx.contains_batch_cells(lon.data(), lat.data(), keys.data(), lon.size(), out.data());
+        else idx.contains_batch(lon.data(), lat.data(), lon.size(), out.data());
+        std::size_t wrong = 0;
+        for (std::size_t i = 0; i < lon.size(); ++i) wrong += (out[i] != 0) != gt.contains({lon[i], lat[i]});
+        EXPECT_EQ(missed, 0u) << (prefix ? "prefix" : "cell") << " res " << res << " poly " << pi << ": " << missed << " / " << on
+                              << " điểm trên cạnh rơi vào ô không phải ô biên";
+        EXPECT_EQ(wrong, 0u) << (prefix ? "prefix" : "cell") << " res " << res << " poly " << pi << ": " << wrong << " / " << lon.size();
+        if (missed != 0 || wrong != 0 || res == max_res)
+          std::printf("[completeness] %s res %d poly %zu: %zu điểm trên cạnh, %zu ô không phải ô biên; %zu điểm lệch, %zu sai\n",
+                      prefix ? "prefix" : "cell", res, pi, on, missed, lon.size(), wrong);
+      }
+    }
   }
 }

@@ -37,7 +37,7 @@ bool cell_box_deg(CellId c, BBox& out, double* pad_deg = nullptr);
 // (cellToParent). Phân cấp H3 không lồng nhau về hình học — với ~6.4% điểm, cellToParent(latLngToCell(p, 15), r) ≠ latLngToCell(p, r) — nhưng
 // vùng tiền tố thì lồng nhau đúng: vùng của c là hợp rời của vùng 7 con. Bổ đề: trong mặt phẳng gnomonic của mặt icosahedron chứa p, tâm con
 // lệch tâm cha đúng một vectơ lưới (√3 lần bán kính ngoại tiếp ở res con, bán kính giảm √7 mỗi res), nên p cách tâm c không quá
-// ρ·R(c), ρ = √3 / (√7 − 1) ≈ 1.0541 (đo được tới 1.047). Hộp = hộp cung của đa giác 12 cạnh ngoại tiếp đĩa ρR, hợp với cell_box_deg(c), cùng
+// ρ·R(c), ρ = √3 / (√7 − 1) ≈ 1.0524 (đo được tới 1.047). Hộp = hộp cung của đa giác 12 cạnh ngoại tiếp đĩa ρR, hợp với cell_box_deg(c), cùng
 // các độ nới như trên (sai số của latLngToCell ở res mịn nằm trong độ nới acos). Vì hộp chứa cả vùng ô hình học, một chỉ mục dựng bằng hộp
 // này trả lời đúng cho cả latLngToCell(p, r) lẫn tổ tiên ở res r của ô mịn hơn.
 // Trả false (→ Fallback) cho ngũ giác, ô có đỉnh méo, và ô có tâm cách cạnh mặt icosahedron ≤ 2.5·ρ·R (khi đó điểm của mặt khác có thể nhận

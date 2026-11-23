@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# BENCHMARK CHUẨN (cố định, phiên bản 2 từ §22): Tri-State vs Juhász vs GEOS vs slab trên 7 quốc gia Natural Earth (điểm đều trong hộp
+# BENCHMARK CHUẨN (cố định, phiên bản 3 từ §30): Tri-State vs Juhász vs GEOS vs S2 SI1 trên 7 quốc gia Natural Earth (điểm đều trong hộp
 # bao + điểm đều trong đa giác + điểm sát biên; kèm hai phép kiểm công bằng: Tri-State phẳng không lưới thô và Juhász với bảng băm tối ưu),
 # đánh đổi theo res cho VNM, đa luồng 1–12 luồng cho mọi phương pháp (bench_mt, §14), và phần đo theo thước đo của Juhász
 # (juhasz_bench, §15: total latency theo pha, encode rate, vector / DGGS matched, join speedup; London đô thị + Brazil / Nam Phi toàn cầu),
@@ -8,8 +8,9 @@
 #   scripts/run_benchmark.sh [full|quick] [build_dir] [out_dir]
 #   PIP_BENCH_FLAGS="--no-coarse" scripts/run_benchmark.sh ...   (Tri-State PHẲNG như §1–§16, không lưới thô §17; mặc định BẬT lưới thô)
 # Cần ~/pip_data/{VNM,NOR,IDN,CHL,USA,RUS,CAN,BRA,ZAF,LON_URBAN}.txt (tools/export_ne.py; LON_URBAN từ ne_10m_urban_areas, xem §15).
-# Quy tắc đo: KHÔNG chạy việc nặng khác song song. Hồ sơ full ~27 phút trên laptop ở ~4 GHz (phase5_bench ~24, juhasz_bench ~2.5; lượt
-# 2026-10-19, xem bench_log.txt); giữ máy cắm sạc, mở nắp suốt lượt đo.
+# Quy tắc đo: KHÔNG chạy việc nặng khác song song; giữ máy cắm sạc, mở nắp suốt lượt đo. Phiên bản 3 (§30): mọi số là TRUNG VỊ của 7
+# lượt xoay vòng (tứ phân vị trong results.csv), bench_mt ở 1 / 6 / 12 luồng, không còn slab; S2 chỉ có khi build với -DPIP_WITH_S2=ON.
+# Thời gian thực của lượt: xem bench_log.txt.
 # Lượt mới GHI ĐÈ out_dir: muốn giữ lượt cũ thì chuyển các tệp *.csv / *_env.txt / bench_log.txt vào archive/<tên lượt>/ bên trong
 # docs/results/history.zip trước (vd. cd docs/results && zip -r history.zip archive/<tên lượt>).
 # Sau mỗi lượt: đối chiếu với phiên trước (canary không thấy tranh chấp bộ nhớ) và kiểm nhật ký System của Windows trong khoảng

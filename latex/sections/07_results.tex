@@ -1,129 +1,121 @@
 \section{Results}\label{sec:results}
 
+\input{generated/tab_nesting}
+
+\subsection{The \texttt{cellToParent} shortcut}\label{sec:results-nesting}
+Table~\ref{tab:nesting} isolates the hierarchy problem. Probed with each point's own cell at the index resolution, all three
+classifications return \R{nest.cell.total} wrong pairs in every configuration: the hexagon classification is exact for the input it is
+designed for. Probed with the ancestor of the stored resolution-15 cell, which differs from the point's own cell for
+\R{nest.moved.min}--\R{nest.moved.max}\% of the points, it is wrong on every layer and resolution, up to \R{nest.census.r9.hex} pairs on
+census blocks at resolution~9 (\R{nest.census.r9.hex.pct}\% of the true pairs). At resolution~11 it misses \R{nest.census.r11.hex.fn}
+pairs and reports \R{nest.census.r11.hex.fp} false ones. Since errors go both ways, no post-filter can repair them; only probing with
+the point's own cell, that is, encoding its coordinates again, does. Certified cell boxes are wider than the hexagons and absorb most of the
+displacement, with \R{nest.census.r11.hex_div_box}$\times$ fewer errors on census blocks at resolution~11, but not all of it:
+\R{nest.census.r11.box} wrong pairs remain there and \R{nest.census.r9.box} at resolution~9. Prefix boxes return \R{nest.prefix.total}
+wrong pairs in all \R{nest.prefix.rows} configurations. Errors grow as cells approach the size of the polygons; boroughs, which span
+thousands of cells, see at most \R{nest.boroughs.r9.hex}. Silent errors of this size on fine administrative units are the failure mode
+that certified classification removes.
+
+\input{generated/tab_nyc}
+
+\subsection{Multi-polygon joins against S2ShapeIndex}\label{sec:results-nyc}
+Every Tri-State configuration of Table~\ref{tab:nyc} agrees with the planar predicate on all pairs of the \R{nyc.truth_m}M points. The
+same run also timed the shortcut on the cell-box index; it counted \R{nyc.census.r11.anc15_wrong} wrong pairs on census blocks at
+resolution~11, matching the independent probe of Table~\ref{tab:nesting}. S2ShapeIndex differs on \R{nyc.s2_diff_census} census pairs, because it interprets edges as geodesics, a different
+model rather than an error. From raw coordinates, the shared table is \R{nyc.best.div_s2si1.min}--\R{nyc.best.div_s2si1.max}$\times$
+faster than SI1 at each layer's best resolution, although S2 receives precomputed points; converting coordinates inside S2's timing lowers
+its census throughput from \R{nyc.census.s2si1} to \R{nyc.census.s2si1_ll}\,Mpts/s. The single-lookup path shapes the results. On
+boroughs almost every point falls in a cell interior to one polygon, so encoding dominates and precomputed cells raise throughput to
+\R{nyc.boroughs.r11.shared_cells}\,Mpts/s; on census blocks most points fall in boundary cells and the edge tests dominate. Against our
+per-polygon design, the shared table is \R{nyc.census.r11.div_old}--\R{nyc.census.r12.div_old}$\times$ faster on census blocks at
+resolutions 11--12 and halves the heap (\R{nyc.census.r11.heap} instead of \R{nyc.census.r11.old_heap}\,MB at resolution~11). Its cost is
+of the same order as S2's: on census blocks at resolution~11 it is \R{nyc.census.r11.div_s2si1}$\times$ faster than SI1 with
+\R{nyc.census.r11.heap_div_s2si1}$\times$ its heap and \R{nyc.census.r11.build_div_s2si1}$\times$ its build time, while the faster
+resolution~12 needs \R{nyc.census.r12.heap_div_s2si1}$\times$ the heap and \R{nyc.census.r12.build_div_s2si1}$\times$ the build time.
+SI10 is the smallest structure (\R{nyc.census.s2si10.heap}\,MB) and the slowest.
+
+\subsection{The cost of prefix classification}\label{sec:results-prefix}
+Prefix boxes are larger than cell boxes, so more cells become boundary cells. On raw coordinates, prefix classification changes throughput
+by \R{nyc.prefix.raw.min}--\R{nyc.prefix.raw.max}$\times$ over the nine layer--resolution configurations, heap by
+\R{nyc.prefix.heap.min}--\R{nyc.prefix.heap.max}$\times$ and construction time by \R{nyc.prefix.build.min}--\R{nyc.prefix.build.max}$\times$.
+It is not a speed technique; it makes stored identifiers usable. Fed with stored resolution-15 cells, the prefix index runs at
+\R{nyc.prefix.h3cells.min}--\R{nyc.prefix.h3cells.max}$\times$ the throughput of cells stored at exactly the index resolution, which
+would require one column per index resolution, and at \R{nyc.prefix.h3anc.min}--\R{nyc.prefix.h3anc.max}$\times$ the throughput of the
+incorrect shortcut. Compared with re-encoding the coordinates, stored cells gain \R{nyc.prefix.h3gain.min}--\R{nyc.prefix.h3gain.max}$\times$:
+most on boroughs, where encoding dominates, and nothing on census blocks at resolutions 10 and 11, where the larger boxes add boundary
+work. Against S2 SI1 the join on stored cells is \R{nyc.prefix.h3s2.min}--\R{nyc.prefix.h3s2.max}$\times$ faster.
+
 \input{generated/tab_throughput}
 
-\begin{figure*}[t]
-\centering
-\includegraphics[width=\textwidth]{generated/fig_throughput.pdf}
-\caption{Single-thread throughput of every method, one dot per country, bar and label at the median (log scale). Values are those of
-Table~\ref{tab:throughput}; the paper-table Juhász and x-slab columns appear only here.}
-\label{fig:throughput}
-\end{figure*}
-
-\subsection{Exactness}\label{sec:results-exact}
-Tri-State, GEOS and the x-slab index misclassify \R{exact_errors} of \R{points_distinct_m}M distinct points
-(\R{points_eval_m}M evaluations, since the multi-thread and resolution experiments re-evaluate the same points), and the exact methods
-differ from GEOS on \R{geos_mismatch} points over \R{geos_rows} cross-checked rows. The hash join misclassifies a median of
-\R{juh_err.bbox.med}\% of points uniform in the bounding box, \R{juh_err.inside.med}\% of points uniform inside the polygon
-(up to \R{juh_err.inside.max}\%), and \R{juh_err.boundary.med}\% of near-boundary points. The first number is diluted by points far
-outside the polygon; the second is closer to a query whose points lie in the region of interest; the third shows that near the boundary a
+\subsection{Single large polygons}\label{sec:results-single}
+\emph{Exactness.} Tri-State and GEOS misclassify \R{exact_errors} of \R{points_distinct_m}M distinct points, and Tri-State differs from
+GEOS on \R{geos_mismatch} points over \R{geos_rows} cross-checked rows. S2ShapeIndex differs from the planar predicate on a median of
+\R{s2_err.boundary.med}\% of near-boundary points (\R{s2_err.boundary.min}--\R{s2_err.boundary.max}\%), because its edges are geodesics;
+it answers a different question there. The hash join misclassifies a median of \R{juh_err.bbox.med}\% of points uniform in the bounding
+box, \R{juh_err.inside.med}\% of points inside the polygon and \R{juh_err.boundary.med}\% of near-boundary points: near the boundary a
 centre-based cover is close to a coin toss.
 
-\subsection{Throughput against exact methods}\label{sec:results-exact-speed}
-Table~\ref{tab:throughput} and Fig.~\ref{fig:throughput} report single-thread throughput. Among the exact methods Tri-State is fastest on
-every country and workload: \R{tri_div_geos.bbox.med}$\times$, \R{tri_div_geos.inside.med}$\times$ and \R{tri_div_geos.boundary.med}$\times$
-faster than GEOS (medians for the three workloads; range \R{tri_div_geos.boundary.min}--\R{tri_div_geos.inside.max}$\times$ over all rows)
-and \R{tri_div_slab.bbox.med}$\times$, \R{tri_div_slab.inside.med}$\times$ and \R{tri_div_slab.boundary.med}$\times$ faster than the
-x-slab index. Even on near-boundary points, where every point reaches the edge test, Tri-State stays
-\R{tri_div_geos.boundary.min}--\R{tri_div_geos.boundary.max}$\times$ ahead of GEOS: the grid replaces the search for candidate edges by a
-lookup, and the edge test runs in SIMD.
+\emph{Against exact methods.} Tri-State is faster than GEOS and S2ShapeIndex on every country and workload (Table~\ref{tab:throughput}):
+\R{tri_div_geos.bbox.med}$\times$, \R{tri_div_geos.inside.med}$\times$ and \R{tri_div_geos.boundary.med}$\times$ faster than GEOS (medians
+for the three workloads) and \R{tri_div_s2.bbox.med}$\times$, \R{tri_div_s2.inside.med}$\times$ and \R{tri_div_s2.boundary.med}$\times$
+faster than S2ShapeIndex, although S2 receives precomputed points. Even on near-boundary points, where every point reaches the edge test,
+the grid replaces the search for candidate edges by a lookup.
 
-\subsection{Against the DGGS hash join}\label{sec:results-hashjoin}
-Against the hash join as described in~\cite{juhasz2026accelerating}, Tri-State is \R{tri_div_juh.bbox.med}$\times$ faster on points uniform
-in the bounding box, \R{tri_div_juh.inside.med}$\times$ inside the polygon and \R{tri_div_juh.boundary.med}$\times$ near the boundary.
-Two controls change how these numbers should be read.
-
-\emph{The hash table matters.} A key-only table probed in prefetched batches makes the same join
-\R{juh_t_div_juh.bbox.med}$\times$, \R{juh_t_div_juh.inside.med}$\times$ and \R{juh_t_div_juh.boundary.med}$\times$ faster on the three
-workloads. Against this tuned join, Tri-State's advantage shrinks to \R{tri_div_juh_t.bbox.med}$\times$ and
-\R{tri_div_juh_t.inside.med}$\times$ on uniform points, and near the boundary Tri-State reaches only \R{tri_div_juh_t.boundary.med}$\times$
-of its throughput (\R{tri_div_juh_t.boundary.min}--\R{tri_div_juh_t.boundary.max}$\times$, slower in \R{tri_div_juh_t.boundary.below1}
-of \R{countries} countries).
-
-\emph{The coarse raster carries the uniform-point advantage.} Disabling it makes Tri-State \R{tri_div_flat.bbox.med}$\times$ slower on
-points uniform in the bounding box and \R{tri_div_flat.inside.med}$\times$ slower inside the polygon, and leaves near-boundary points
-unchanged (\R{tri_div_flat.boundary.med}$\times$, thanks to the adaptive controller). Without it Tri-State roughly matches the tuned join on
-uniform points (\R{flat_div_juh_t.bbox.med}$\times$ and \R{flat_div_juh_t.inside.med}$\times$) while remaining exact. The coarse raster is
-a property of the DGGS hierarchy, so it is a legitimate part of Tri-State, but it is what lets an exact method beat an approximate one on
-uniform data. A hash join on the same grid could adopt the same hierarchy for its interior; the boundary would still be approximate.
-
-\subsection{Where the time goes near the boundary}\label{sec:results-cost}
-Profiling near-boundary queries with the earlier 128-byte layout gives, for USA at resolution~6, \R{spec.cost.usa.enc}\,ns per point for
-encoding (shared with the hash join), \R{spec.cost.usa.table}\,ns for the block-table probe, \R{spec.cost.usa.head}\,ns for the boundary
-record and box test and \R{spec.cost.usa.scan}\,ns for the edge scan, \R{spec.cost.usa.total}\,ns in total against
-\R{spec.cost.usa.juh}\,ns for the hash join with the paper table. At resolution~6 a boundary cell holds several edges; at the finer
-resolutions of VNM the edge scan almost disappears (\R{spec.cost.vnm.total}\,ns in total against \R{spec.cost.vnm.juh}\,ns for the paper
-table). The irreducible difference with a hash join is the per-point visit of a boundary record and its edges, which the hash join skips by
-returning an answer that is wrong for about half of these points.
-
-We tested whether this per-point work could be amortised by processing boundary points cell by cell, in the manner of a radix-partitioned
-join: points of each chunk were sorted by boundary cell and each cell's edges were tested against all its points at once with SIMD across
-points. It was exact but gained only \R{spec.group.usa}$\times$ (USA) and \R{spec.group.rus}$\times$ (RUS) and was slower in the other five
-countries (\R{spec.group.others}$\times$): sorting costs 15--20\,ns per point, and at fine resolutions a boundary cell receives only a few
-points per chunk. Even when the input is pre-sorted by cell for free, the tuned hash join benefits almost as much
-(\R{spec.group.sorted.juh}$\times$ versus \R{spec.group.sorted.tri}$\times$ for Tri-State), leaving Tri-State at
-\R{spec.group.sorted.ratio}$\times$ of its throughput on near-boundary points. We did not adopt it.
-
-\input{generated/tab_resolution}
-
-\subsection{Resolution trade-off}\label{sec:results-res}
-Table~\ref{tab:resolution} varies the resolution on VNM. The hash join buys accuracy on uniform points with memory: its error falls from
-\R{vnm.juh.r7.err}\% at resolution~7 to \R{vnm.juh.r10.err}\% at resolution~10 while the paper table grows from \R{vnm.juh.r7.mb}\,MB to
-\R{vnm.juh.r10.mb}\,MB (tuned: \R{vnm.juh_t.r7.mb} to \R{vnm.juh_t.r10.mb}\,MB) and throughput drops, and its error on near-boundary points
-stays between \R{vnm.juh.r10.berr}\% and \R{vnm.juh.r7.berr}\% at every resolution. Tri-State is exact at every resolution; at resolution~7 it
-needs \R{vnm.tri.r7.mb}\,MB and runs at \R{vnm.tri.r7.bbox}\,Mpts/s on uniform points. For Tri-State, resolution is a pure performance knob:
-coarse resolutions put more edges in each boundary cell, fine ones create more cells.
-
-\subsection{Memory}\label{sec:results-memory}
-Across the seven countries the Tri-State index takes \R{tri_ram.min}--\R{tri_ram.max}\,MB, against
-\R{juh_ram.min}--\R{juh_ram.max}\,MB for the hash join's paper table and \R{juh_t_ram.min}--\R{juh_t_ram.max}\,MB for the tuned table. The
-block table stores interiors at about one byte per cell, whereas a hash join must store every covered cell. GEOS
-(\R{geos_ram.min}--\R{geos_ram.max}\,MB of heap growth) and the x-slab index (\R{slab_ram.min}--\R{slab_ram.max}\,MB) are smaller because
-they store only the edges, and are an order of magnitude slower.
-
-\begin{figure}[t]
-\centering
-\includegraphics[width=\columnwidth]{generated/fig_threads.pdf}
-\caption{Throughput versus threads (median over seven countries; log scale). All methods share the same dynamic chunking.}
-\label{fig:threads}
-\end{figure}
-
-\subsection{Multi-core scaling}\label{sec:results-mt}
-With \R{threads.max} threads on six cores (Fig.~\ref{fig:threads}), Tri-State reaches \R{tri_mt.bbox.mpts}\,Mpts/s on points uniform in the
-bounding box (\R{tri_mt.bbox.speedup}$\times$ its single-thread throughput) and \R{tri_mt.boundary.mpts}\,Mpts/s near the boundary
-(\R{tri_mt.boundary.speedup}$\times$). The ratios to the tuned hash join stay close to their single-thread values (\R{tri_div_juh_t_mt.bbox.med}$\times$
-and \R{tri_div_juh_t_mt.boundary.med}$\times$). Scaling beyond the six physical cores is limited by simultaneous multithreading and by the
-laptop lowering its clock under full load (median \R{canary_ghz_mt}\,GHz instead of \R{canary_ghz}\,GHz).
+\emph{Against the hash join.} With the paper table, Tri-State reaches \R{tri_div_juh.bbox.med}$\times$, \R{tri_div_juh.inside.med}$\times$
+and \R{tri_div_juh.boundary.med}$\times$ of the hash join's throughput on the three workloads, but two controls change the reading. First, the tuned table makes the
+hash join \R{juh_t_div_juh.bbox.med}$\times$, \R{juh_t_div_juh.inside.med}$\times$ and \R{juh_t_div_juh.boundary.med}$\times$ faster; against
+it Tri-State keeps \R{tri_div_juh_t.bbox.med}$\times$ and \R{tri_div_juh_t.inside.med}$\times$ on uniform points, and near the boundary
+reaches only \R{tri_div_juh_t.boundary.med}$\times$ of its throughput (\R{tri_div_juh_t.boundary.min}--\R{tri_div_juh_t.boundary.max}$\times$,
+slower on \R{tri_div_juh_t.boundary.below1} of \R{countries} countries). Second, the
+coarse raster carries the uniform-point advantage: without it, Tri-State is \R{flat_div_juh_t.bbox.med}$\times$ and
+\R{flat_div_juh_t.inside.med}$\times$ as fast as the tuned join. A hash join could adopt the same hierarchy for interiors; its boundary
+would remain approximate. Profiling near-boundary queries on USA at resolution~6 (earlier record layout) attributes
+\R{spec.cost.usa.enc}\,ns per point to encoding, shared with the hash join, \R{spec.cost.usa.table}\,ns to the block probe,
+\R{spec.cost.usa.head}\,ns to the boundary record and \R{spec.cost.usa.scan}\,ns to the edge scan, against \R{spec.cost.usa.juh}\,ns for the
+whole hash join with the paper table. The irreducible difference is the visit of a boundary record and its edges, which the hash join skips
+by returning an answer that is wrong for about half of these points. Processing boundary points cell by cell, like a radix-partitioned
+join, gained only \R{spec.group.usa}$\times$ (USA) and \R{spec.group.rus}$\times$ (RUS) and was slower on the other countries.
 
 \input{generated/tab_onthefly}
 
-\subsection{On-the-fly versus pre-indexed queries}\label{sec:results-otf}
-Table~\ref{tab:onthefly} repeats the scenarios of~\cite{juhasz2026accelerating}: London's urban area with 1M clustered points, and Brazil
-and South Africa against a global Fibonacci lattice. When nothing is precomputed, the cover dominates the hash join: H3's
-\texttt{polygonToCells} takes up to seconds, whereas Tri-State builds its index in tens of milliseconds and, called as one batched
-operation, also skips encoding for points resolved by the coarse raster. GEOS needs only to prepare the polygon and therefore remains the
-fastest choice for a single on-the-fly query in \R{otf.geos_wins_onecall.1} of \R{otf.configs.1} configurations against Tri-State's
-one-call path (\R{otf.geos_wins_split.1} of \R{otf.configs.1} with encoding, build and join timed separately as in the original pipeline;
-\R{otf.geos_wins_onecall.mt} with \R{threads.max} threads). Once the cover and the points' cells exist (L2), Tri-State's join is faster than
-both hash tables in most configurations (median \R{l2.juh_div_tri.med}$\times$ against the paper table, \R{l2.juh_t_div_tri.med}$\times$ against the tuned one,
-range \R{l2.juh_t_div_tri.min}--\R{l2.juh_t_div_tri.max}$\times$) because these scenarios contain few boundary points. With the reference
-encoder instead of the vectorised one, the hash join is slower than GEOS in every scenario of the table.
+\subsection{Pre-indexed and on-the-fly queries}\label{sec:results-otf}
+\emph{Pre-indexed points.} When points carry their cell at the index resolution, only the lookup is timed. With the same bounding-box
+pre-filter on both sides, Tri-State's join reaches \R{l2fair.join.min}--\R{l2fair.join.max}$\times$ of the tuned hash join's throughput
+in Juhász's \R{l2fair.configs} scenarios (\R{l2fair.join_mt.min}--\R{l2fair.join_mt.max}$\times$ with \R{threads.max} threads), while the
+hash join returns \R{l2fair.juh_wrong.min}--\R{l2fair.juh_wrong.max} wrong points per scenario: after filtering, the remaining points
+concentrate around the polygon, where Tri-State tests edges. Filtering only one side would make Tri-State appear several times faster; we
+consider that comparison unfair. When the points carry only their cell identifiers, as in a table keyed by cells, neither side can
+filter by coordinates; Tri-State then reaches \R{l2fair.pure.min}--\R{l2fair.pure.max}$\times$ of the tuned join's throughput and is
+slower in \R{l2fair.pure.below1} of the \R{l2fair.configs} scenarios. From raw coordinates, where the coarse raster spares encoding, the
+ratio is \R{l2fair.fused.min}--\R{l2fair.fused.max}$\times$.
+
+\emph{On the fly.} When nothing is precomputed (Table~\ref{tab:onthefly}), computing the cover with H3's polygon-to-cells function
+dominates the hash join and takes up to seconds, whereas Tri-State builds its index in tens of milliseconds. GEOS only prepares the polygon and remains the fastest choice for
+a single query in \R{otf.geos_wins_onecall.1} of \R{otf.configs.1} configurations against Tri-State's one-call path
+(\R{otf.geos_wins_split.1} of \R{otf.configs.1} when encoding, construction and join are timed separately as in~\cite{juhasz2026accelerating};
+\R{otf.geos_wins_onecall.mt} with \R{threads.max} threads).
+
+\input{generated/tab_resolution}
+
+\subsection{Resolution, memory and threads}\label{sec:results-res}
+Table~\ref{tab:resolution} varies the resolution on VNM. The hash join buys accuracy on uniform points with memory: its error falls from
+\R{vnm.juh.r7.err}\% to \R{vnm.juh.r10.err}\% while the tuned table grows from \R{vnm.juh_t.r7.mb} to \R{vnm.juh_t.r10.mb}\,MB, and its
+error near the boundary stays between \R{vnm.juh.r10.berr}\% and \R{vnm.juh.r7.berr}\%. For Tri-State, which is exact at every
+resolution, resolution is a performance knob: coarse resolutions put more edges in each boundary cell, fine ones create more cells. Across
+the seven countries Tri-State takes \R{tri_ram.min}--\R{tri_ram.max}\,MB, the tuned table \R{juh_t_ram.min}--\R{juh_t_ram.max}\,MB, and GEOS
+(\R{geos_ram.min}--\R{geos_ram.max}\,MB) and S2 (\R{s2_ram.min}--\R{s2_ram.max}\,MB) less, since they store little beyond the edges.
+With \R{threads.max} threads on six cores, Tri-State reaches \R{tri_mt.bbox.mpts}\,Mpts/s on uniform points
+(\R{tri_mt.bbox.speedup}$\times$ its single-thread throughput) and \R{tri_mt.boundary.mpts}\,Mpts/s near the boundary
+(\R{tri_mt.boundary.speedup}$\times$), and \R{tri_div_juh_t_mt.bbox.med}$\times$ and \R{tri_div_juh_t_mt.boundary.med}$\times$ of the tuned
+hash join's throughput.
 
 \subsection{Design claims that did not hold}\label{sec:results-negative}
-We report several ideas that were part of the original design and did not survive measurement.
-\begin{itemize}
-\item \emph{Stage-1 masks resolve 88--92\% of boundary points.} They resolve \R{spec.s1.uniform}\% of uniform points that fall into boundary
-  cells, but only \R{spec.s1.boundary}\% of near-boundary points; the rate decays with the number of edges per cell
-  (\R{spec.s1.k9to64}\% at 9--64 edges). For cells with at most two edges, forcing the masks on is \R{spec.s1.slowdown}\% slower than testing
-  both edges, hence the automatic mode of Sec.~\ref{sec:query-stage1}. End-to-end, the masks change throughput by less than the noise.
-\item \emph{AVX-512 evaluates eight half-planes per cycle and doubles throughput.} On two Intel Xeon generations (Sapphire Rapids and Ice
-  Lake, cloud instances, earlier engine version), switching only the edge kernel from AVX2 to AVX-512 changed end-to-end throughput by
-  \R{spec.s2.avx512}$\times$; the overall AVX-512 gain of \R{spec.enc.avx512}$\times$ on uniform points came from the encoder.
-\item \emph{A degree-7 polynomial gives $\sin$ to $10^{-11}$.} Its truncation error on $|r|\le\pi/4$ is $\R{spec.sin7.err}$; bit-exact encoding
-  needs degree 13 for $\sin$ and 14 for $\cos$ plus the guard band, because the spacing of resolution-15 cells is $\R{spec.res15.rad}$\,rad.
-\item \emph{Rank/select over an Euler bitstream is the key to memory.} We implemented it: the directory adds \R{spec.rs.overhead}\% to the
-  bitstream, but the offsets it replaces are only \R{spec.rs.share}\% of the index. The memory lies in the interior-cell table, the cell
-  records and duplicated edges, which the block table and the shared edge table address instead.
-\item \emph{A structure-of-arrays edge layout is cache-friendly.} With one or two edges per cell at fine resolutions, separate coordinate
-  arrays touch more cache lines than one 32-byte record per edge; SoA pays off only for cells with many edges.
-\end{itemize}
+Several ideas of our original design did not survive measurement. \emph{Per-cell sub-grid masks} were meant to decide most points of a
+boundary cell without edges. In an earlier layout they were \R{spec.s1.slowdown}\% slower than testing both edges of a two-edge cell, so
+they are now built only for cells with more edges; they then decide \R{s1.bbox.min}--\R{s1.bbox.max}\% of the uniform points that reach
+a boundary cell (most at the coarse resolution of USA and RUS) but only \R{s1.boundary.min}--\R{s1.boundary.max}\% of near-boundary
+points. \emph{AVX-512} changed end-to-end throughput by
+\R{spec.s2.avx512}$\times$ when only the edge kernel was widened, on two Xeon generations; its gain of \R{spec.enc.avx512}$\times$ on
+uniform points came from the encoder. \emph{Rank/select over an Euler bitstream} of the cell tree adds a directory of
+\R{spec.rs.overhead}\% but replaces offsets that are only \R{spec.rs.share}\% of the index; the memory lies in interior cells, boundary
+records and duplicated edges, which the block table and the shared edge table address.

@@ -1,38 +1,29 @@
 \section{Discussion}\label{sec:discussion}
 
 \paragraph*{When to use which method}
-The measurements suggest a simple rule. If exact answers are required and the polygon is queried repeatedly (or the index can be built
-while data arrives), Tri-State is the fastest option we measured, by an order of magnitude over GEOS, and it beats a tuned DGGS hash join
-whenever most points lie away from the boundary. If a single polygon is queried once, GEOS is usually faster end-to-end because preparing a
-polygon is cheaper than building any grid structure. If approximate answers are acceptable and the data concentrates near the boundary, a
-well-implemented hash join is faster; its error on such data, however, is close to one half. Exactness is therefore not free, but its price
-is paid only on the points where the approximation fails, and it is bounded: about \R{spec.cost.usa.total}--\R{spec.cost.boundary.ns}\,ns
-per near-boundary point in our measurements at about \R{canary_ghz}\,GHz.
+If points carry stored H3 cells of a fixed fine resolution and joins must be exact at coarser resolutions, prefix classification is the
+only option we measured that is correct, and it costs little against the incorrect shortcut. If points carry coordinates, geometric and
+prefix classification perform alike, and the shared table beats S2ShapeIndex on every NYC layer. For one polygon queried once, GEOS is
+usually faster end to end, because preparing a polygon is cheaper than building any grid structure. If approximate answers are
+acceptable, a well-implemented hash join is faster on points near boundaries, where its error is close to one half, and on pre-indexed
+points behind a bounding-box filter. Exactness is therefore not free, but its price is paid only on points that the approximation gets wrong.
+
+\paragraph*{Beyond H3}
+Lemma~\ref{lem:prefix} uses only two facts: digits are bounded offsets in one lattice plane, and the lattice shrinks geometrically from
+one resolution to the next. Any hierarchical grid with these properties admits the same telescoping bound with its own constant, which
+gives a way to make prefix-based indexing exact on grids that do not nest.
 
 \paragraph*{Limitations}
 \begin{itemize}
-\item \emph{One machine.} All headline numbers come from a 6-core laptop with AVX2 under WSL2. Laptop clocks vary under load; we record
-  the clock of every measurement and interleave methods within each round, which keeps ratios fair but leaves absolute numbers
-  machine-specific. Earlier runs on two cloud Xeon generations preserved the ranking of methods but predate the coarse raster and the tuned
-  hash join.
-\item \emph{Workloads.} Points are synthetic with fixed seeds; the three distributions bracket applications, but real traces (AIS, taxi,
-  GPS) mix them in proportions that decide which method wins. Each benchmark query joins one polygon.
-\item \emph{Baselines.} The tuned hash table is our best effort, not an optimum; cuckoo hashing or SIMD group probing might be faster. The
-  x-slab index is not Simba. We did not integrate any method into a database engine, so the comparison excludes query-processing overheads
-  such as those of DuckDB in~\cite{juhasz2026accelerating}.
-\item \emph{Semantics.} Geometry is planar in longitude/latitude; polygons crossing the antimeridian or containing a pole must be split
+\item \emph{Validated constants.} The guard band, the box margins and the face margin of prefix boxes are backed by tests and an
+  adversarial probe, not by a proof, and they are tied to H3 4.1.0. The face margin in particular is a conservative factor we did not
+  derive; cells within it are answered exactly but slowly.
+\item \emph{Baselines.} The hexagon classification emulates H3~4.2's containment modes with exact predicates; we did not run H3~4.2
+  itself. We did not run ACT, and our NYC boundary files differ from its own. S2 receives precomputed points. The tuned hash table is our
+  best effort, not an optimum, and no method is integrated into a database engine.
+\item \emph{Semantics.} Geometry is planar in longitude/latitude; polygons that cross the antimeridian or contain a pole must be split
   beforehand.
-\item \emph{Statistics.} We report the fastest of five rounds without dispersion; per-country differences below about 10\% are within
-  run-to-run variation.
+\item \emph{One machine.} All numbers come from one 6-core laptop under WSL2 whose clock could not be fixed (Sec.~\ref{sec:setup}). We
+  interleave methods within each round, report medians of \R{rounds} runs and record the clock of every single-polygon measurement, which
+  keeps ratios fair but leaves absolute numbers machine-specific.
 \end{itemize}
-
-\paragraph*{Recommended platform for follow-up measurements}
-The results should be confirmed on server hardware, for four reasons: AVX-512 widens the encoder and the coarse pass; larger caches matter
-because the block table of the largest polygon (Canada) exceeds the laptop's L2 cache; more cores test scaling beyond six; and a fixed
-clock removes the main source of noise. We recommend:
-(i) a recent Intel Xeon with AVX-512 (4th or 5th generation, e.g.\ AWS \texttt{c7i}/\texttt{m7i}), on a bare-metal or dedicated instance;
-(ii) an AMD EPYC 9004 series processor (Zen~4, AVX-512 on 256-bit units, large L3, e.g.\ AWS \texttt{c7a}/\texttt{m7a}), which separates the
-effect of vector width from that of cache size;
-(iii) optionally an Arm Neoverse V2 server (e.g.\ AWS Graviton4) to test portability, which requires a NEON/SVE port of the kernels.
-In all cases the benchmark should run on native Linux with frequency scaling fixed, threads pinned to cores, and at least ten repetitions
-reported as median and interquartile range.

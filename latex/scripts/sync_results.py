@@ -49,14 +49,14 @@ RATIOS = {
     "tri_div_juh": "Tri-State / Juhasz (hash table as in the paper)",
     "tri_div_juh_t": "Tri-State / Juhasz (tuned key-only table)",
     "tri_div_geos": "Tri-State / GEOS PreparedGeometry",
-    "tri_div_slab": "Tri-State / x-slab SIMD",
+    "tri_div_s2": "Tri-State / S2ShapeIndex SI1 (S2Point precomputed)",
     "tri_div_flat": "Tri-State / Tri-State without coarse raster",
     "flat_div_juh_t": "Tri-State without coarse raster / Juhasz tuned",
     "juh_t_div_juh": "Juhasz tuned / Juhasz as in the paper",
 }
 NAME = {"tristate": "Tri-State", "tristate_flat": "Tri-State (no coarse)", "juhasz": "Juhász (paper table)",
-        "juhasz_tuned": "Juhász (tuned table)", "geos": "GEOS prepared", "slab": "x-slab SIMD"}
-COL = {"tristate": "tri", "tristate_flat": "tri_flat", "juhasz": "juh", "juhasz_tuned": "juh_t", "geos": "geos", "slab": "slab"}
+        "juhasz_tuned": "Juhász (tuned table)", "geos": "GEOS prepared", "s2_si1": "S2ShapeIndex SI1"}
+COL = {"tristate": "tri", "tristate_flat": "tri_flat", "juhasz": "juh", "juhasz_tuned": "juh_t", "geos": "geos", "s2_si1": "s2"}
 COLOR = {k: rs.THEMES["light"]["series"][rs.SLOT[k]] for k in COL}  # same entity colours as the benchmark report
 INK, INK2, GRID, BASE = (rs.THEMES["light"][k] for k in ("ink", "ink2", "grid", "base"))
 
@@ -88,6 +88,10 @@ def macros(df, t, t2, t3, jz) -> list[tuple[str, str, str]]:
         stats(out, f"tri.{w}", q.tri, f"Tri-State Mpts/s, 1 thread, {wl}", lambda v: f"{v:.1f}")
         stats(out, f"juh_t.{w}", q.juh_t, f"Juhasz tuned Mpts/s, 1 thread, {wl}", lambda v: f"{v:.1f}")
         stats(out, f"juh_err.{w}", 100 * q.juh_err, f"Juhasz error (%), {wl}", lambda v: f"{v:.3g}")
+        stats(out, f"s2_err.{w}", 100 * q.s2_err, f"S2 SI1 points differing from the planar predicate (%), {wl}", lambda v: f"{v:.2g}")
+        s1 = df[(df.experiment == "bench") & (df.method == "tristate") & (df.workload == wl)].stage1_resolved_ratio
+        stats(out, f"s1.{w}", 100 * pd.to_numeric(s1, errors="coerce"), f"% of boundary-path points resolved by Stage-1 masks, {wl}",
+              lambda v: f"{v:.2g}")
         out.append((f"inside_frac.{w}.med", f"{100 * q.inside.median():.0f}", f"% of points inside, {wl}, median"))
         if len(t3):
             for m, name in (("tristate", "tri"), ("juhasz_tuned", "juh_t"), ("geos", "geos")):
@@ -104,7 +108,7 @@ def macros(df, t, t2, t3, jz) -> list[tuple[str, str, str]]:
             ("juh_ram.min", mb(b.juh_ram.min()), "Juhasz (paper) table MB, min"), ("juh_ram.max", mb(b.juh_ram.max()), "max"),
             ("juh_t_ram.min", mb(b.juh_t_ram.min()), "Juhasz tuned table MB, min"), ("juh_t_ram.max", mb(b.juh_t_ram.max()), "max"),
             ("geos_ram.min", mb(b.geos_ram.min()), "GEOS prepared geometry MB (heap growth), min"), ("geos_ram.max", mb(b.geos_ram.max()), "max"),
-            ("slab_ram.min", mb(b.slab_ram.min()), "x-slab index MB, min"), ("slab_ram.max", mb(b.slab_ram.max()), "max"),
+            ("s2_ram.min", mb(b.s2_ram.min()), "S2 SI1 MB (heap growth: S2Polygon + index), min"), ("s2_ram.max", mb(b.s2_ram.max()), "max"),
             ("threads.max", str(int(t3.threads.max())) if len(t3) else "?", "max thread count")]
     bt = df[(df.experiment == "bench") & (df.method == "tristate") & (df.workload == "uniform")].groupby("polygon").build_seconds.first()
     out += [("build_s.min", f"{bt.min():.2f}", "Tri-State build seconds (1 thread), min"), ("build_s.max", f"{bt.max():.2f}", "max")]
@@ -117,7 +121,7 @@ def macros(df, t, t2, t3, jz) -> list[tuple[str, str, str]]:
                         (f"vnm.{n}.r{res}.bbox", f"{r.uniform_mpts:.1f}", "Mpts/s uniform"),
                         (f"vnm.{n}.r{res}.err", f"{100 * r.uniform_err:.3g}", "error % uniform"),
                         (f"vnm.{n}.r{res}.berr", f"{100 * r.boundary_err:.3g}", "error % near boundary")]
-    ex = df[~df.method.str.startswith("juhasz")]
+    ex = df[~df.method.str.startswith("juhasz") & ~df.method.str.startswith("s2_")]  # S2: geodesic edges, another model
     distinct, evals = rb.point_counts(df)
     out += [("exact_errors", str(int((ex.fp + ex.fn).sum())), "misclassified points of all exact methods"),
             ("geos_mismatch", str(int(ex.vs_geos_mismatch.fillna(0).sum())), "points differing from GEOS, exact methods"),
@@ -127,13 +131,23 @@ def macros(df, t, t2, t3, jz) -> list[tuple[str, str, str]]:
             ("countries", str(t.polygon.nunique()), "number of countries"),
             ("canary_ghz", f"{df.canary_ghz[df.threads == 1].median():.2f}", "estimated core clock, single-thread rows (GHz)"),
             ("canary_ghz_mt", f"{df.canary_ghz[df.threads > 1].median():.2f}", "estimated core clock, multi-thread rows (GHz)")]
+    one = df[(pd.to_numeric(df.threads, errors="coerce") == 1) & df.experiment.isin(["bench", "bench_res"])]
+    if "throughput_q1" in one:
+        rel = 100 * (one.throughput_q3 - one.throughput_q1) / one[rb.T]
+        out += [("rounds", str(int(one.rounds.max())), "rotated rounds per measurement (canonical run)"),
+                ("disp.bench.med", f"{rel.median():.1f}", "% interquartile range / median, single-thread rows of bench + bench_res: median"),
+                ("disp.bench.p90", f"{rel.quantile(0.9):.1f}", "90th percentile"), ("disp.bench.max", f"{rel.max():.0f}", "max"),
+                ("disp.bench.rows", str(len(rel)), "rows")]
+    out += [("clock.flag.bench", str(int((one.note.fillna("") != "").sum())), "single-thread canonical rows whose clock moved > 15% during the measurement"),
+            ("canary.min", f"{one.canary_ghz.min():.2f}", "estimated core clock, single-thread canonical rows: min (GHz)"),
+            ("canary.max", f"{one.canary_ghz.max():.2f}", "max")]
     rep = rb.repeatability(df)
     if len(rep):
         out += [("rep.med", f2(rep.median()), f"same 1-thread config measured twice in one run: ratio, median of {len(rep)} pairs"),
                 ("rep.min", f2(rep.min()), "min"), ("rep.max", f2(rep.max()), "max"), ("rep.pairs", str(len(rep)), "pairs")]
     if len(jz):
         key = ["scenario", "polygon", "res", "n_points", "threads"]
-        g = jz.pivot_table(index=key, columns="method", values=["onfly", "onfly1", "join_s", "enc_rate"])
+        g = jz.pivot_table(index=key, columns="method", values=["onfly", "onfly1", "enc_rate"])
         for th, name in ((1, "1"), (int(jz.threads.max()), "mt")):
             s = g.xs(th, level="threads")
             out += [(f"otf.geos_wins_split.{name}", str(int((s[("onfly", "geos")] < s[("onfly", "tristate")]).sum())),
@@ -142,16 +156,45 @@ def macros(df, t, t2, t3, jz) -> list[tuple[str, str, str]]:
                      f"on-the-fly ({th} thr): configs where GEOS beats Tri-State, one call"),
                     (f"otf.configs.{name}", str(len(s)), "on-the-fly configurations")]
         s1 = g.xs(1, level="threads")
-        stats(out, "l2.juh_div_tri", s1[("join_s", "juhasz")] / s1[("join_s", "tristate")], "Level 2 join time Juhasz(paper)/Tri-State")
-        stats(out, "l2.juh_t_div_tri", s1[("join_s", "juhasz_tuned")] / s1[("join_s", "tristate")], "Level 2 join time Juhasz tuned/Tri-State")
         stats(out, "enc.vec", s1[("enc_rate", "tristate")], "vectorised H3 encode rate (M/s)", lambda v: f"{v:.0f}")
         stats(out, "enc.libh3", s1[("enc_rate", "juhasz_h3")], "libh3 latLngToCell encode rate (M/s)", lambda v: f"{v:.1f}")
         stats(out, "enc.speedup", s1[("enc_rate", "tristate")] / s1[("enc_rate", "juhasz_h3")], "vectorised / libh3 encode rate",
               lambda v: f"{v:.0f}")
+        out.append(("clock.flag.otf", str(int((jz[jz.threads == 1].note.fillna("") != "").sum())),
+                    "single-thread on-the-fly rows whose clock moved > 15% during the measurement"))
         lon = jz[(jz.scenario == "urban") & (jz.threads == 1) & (jz.method == "juhasz")].sort_values("res").iloc[0]
         out += [("london.res", str(int(lon.res)), "London urban: finest-coarse res used"),
                 ("london.missed", f"{int(lon.missed):,}", "Juhasz missed points"), ("london.extra", f"{int(lon.extra):,}", "extra points"),
                 ("london.true", f"{int(lon.vector_matched):,}", "true inside points")]
+    return out
+
+
+def adaptive_macros() -> list[tuple[str, str, str]]:
+    """Spec §27.7: Level 2 with the same bounding-box prefilter on both sides (adaptive.csv, kind l2). Ratio = Tri-State throughput /
+    tuned Juhasz throughput (= Juhasz time / Tri-State time): below 1 means Tri-State is slower."""
+    p = BENCH / "adaptive.csv"
+    if not p.exists():
+        return []
+    a = pd.read_csv(p)
+    a = a[a.kind == "l2"]
+    if not len(a):
+        return []
+    key = ["scenario", "polygon", "res", "n_points", "threads"]
+    g = a.pivot_table(index=key, columns="method", values="seconds")
+    w = a[a.method == "juhasz_tuned_join_bbox"].groupby(key)[["missed", "extra"]].sum().sum(axis=1)
+    out: list[tuple[str, str, str]] = []
+    for th, suf in ((1, ""), (int(a.threads.max()), "_mt")):
+        s = g.xs(th, level="threads")
+        for name, tri, juh, desc in (("join", "tri_join_bbox", "juhasz_tuned_join_bbox", "both bbox-prefiltered, cells precomputed, join only"),
+                                     ("fused", "tri_fused_bbox", "juhasz_tuned_fused_bbox", "both bbox-prefiltered, raw lon/lat, encoding timed"),
+                                     ("pure", "tri_join_nobbox", "juhasz_tuned_join", "cell ids only, no bbox filter on either side (§30)")):
+            r = s[juh] / s[tri]
+            out += [(f"l2fair.{name}{suf}.min", f2(r.min()), f"§27.7 Tri-State / tuned Juhasz throughput, {desc}, {th} thr: min of {len(r)}"),
+                    (f"l2fair.{name}{suf}.max", f2(r.max()), "max"), (f"l2fair.{name}{suf}.below1", str(int((r < 1).sum())), "count < 1")]
+    w1 = w.xs(1, level="threads")
+    out += [("l2fair.configs", str(len(w1)), "§27.7 configurations"),
+            ("l2fair.juh_wrong.min", f"{int(w1.min()):,}", "§27.7 tuned Juhasz (prefiltered): missed + extra points, min"),
+            ("l2fair.juh_wrong.max", f"{int(w1.max()):,}", "max")]
     return out
 
 
@@ -197,7 +240,7 @@ def nyc_macros(df, meta) -> list[tuple[str, str, str]]:
     m1 = lambda b: f"{b / 1e6:.0f}" if b >= 1e8 else f"{b / 1e6:.1f}"  # noqa: E731  (MB)
     sp = lambda v: f"{v:.1f}"  # noqa: E731  (speed-up)
     best_div = []
-    ratios: list[tuple[float, float, float, float, float]] = []  # §29, per (layer, res): raw, heap, build, stored-cell gain, ×S2
+    ratios: list[tuple[float, ...]] = []  # §29, per (layer, res): raw, heap, build, stored-cell gain, ×S2, ÷cells at res, ÷shortcut
     for layer in NYC_LAYERS:
         if layer not in set(df.layer):
             continue
@@ -240,7 +283,8 @@ def nyc_macros(df, meta) -> list[tuple[str, str, str]]:
                         (f"{k}.prefix_h3_div_cells", f"{ph.throughput_mpts / shc.throughput_mpts:.2f}", "stored res-15 / cells at the index res"),
                         (f"{k}.prefix_h3_div_s2si1", sp(ph.throughput_mpts / s1.throughput_mpts), "stored res-15 / S2 SI1")]
                 ratios.append((pr.throughput_mpts / sh.throughput_mpts, pr.heap_bytes / sh.heap_bytes, pr.build_seconds / sh.build_seconds,
-                               ph.throughput_mpts / sh.throughput_mpts, ph.throughput_mpts / s1.throughput_mpts))
+                               ph.throughput_mpts / sh.throughput_mpts, ph.throughput_mpts / s1.throughput_mpts,
+                               ph.throughput_mpts / shc.throughput_mpts, ph.throughput_mpts / an.throughput_mpts))
         b = nyc_best_res(df, layer)
         out.append((f"nyc.{layer}.best_res", str(b), "res with the highest shared raw throughput"))
         best_div.append(nyc_get(df, layer, "tristate_shared", b).throughput_mpts / s1.throughput_mpts)
@@ -249,11 +293,18 @@ def nyc_macros(df, meta) -> list[tuple[str, str, str]]:
                 ("nyc.best.div_s2si1.max", sp(max(best_div)), "max")]
     for j, (name, fmt, desc) in enumerate((("raw", "{:.2f}", "prefix raw / shared raw"), ("heap", "{:.2f}", "heap prefix / shared"),
                                            ("build", "{:.1f}", "build prefix / shared"), ("h3gain", "{:.1f}", "stored res-15 / re-encoding"),
-                                           ("h3s2", "{:.1f}", "stored res-15 / S2 SI1"))):
+                                           ("h3s2", "{:.1f}", "stored res-15 / S2 SI1"),
+                                           ("h3cells", "{:.2f}", "stored res-15 / cells at the index res"),
+                                           ("h3anc", "{:.2f}", "stored res-15 (prefix) / shortcut on the geometric index"))):
         if ratios:
             v = [r[j] for r in ratios]
             out += [(f"nyc.prefix.{name}.min", fmt.format(min(v)), f"§29 over all layers and res: {desc}, min"),
                     (f"nyc.prefix.{name}.max", fmt.format(max(v)), "max")]
+    if "throughput_q1" in df:
+        rel = 100 * (df.throughput_q3 - df.throughput_q1) / df.throughput_mpts
+        out += [("nyc.reps", str(int(df.reps.max())), "repetitions per NYC measurement"),
+                ("disp.nyc.med", f"{rel.median():.1f}", "% interquartile range / median, NYC rows: median"),
+                ("disp.nyc.max", f"{rel.max():.0f}", "max")]
     tri = df[df.method.str.startswith("tristate") & ~df.method.str.contains("anc15")]  # the shortcut rows are wrong by design
     out += [("nyc.points_m", f"{df.n_points.iloc[0] / 1e6:g}", "NYC taxi points (millions)"),
             ("nyc.truth_m", nyc_truth_m(), "points checked against the exact planar predicate (millions, env.txt truth_points)"),
@@ -265,7 +316,7 @@ def nyc_macros(df, meta) -> list[tuple[str, str, str]]:
 
 def tab_nyc(df, meta) -> str:
     L = ["% GENERATED by latex/scripts/sync_results.py -- do not edit.", "\\begin{table*}[t]", "\\centering",
-         f"\\caption{{Multi-polygon join on {df.n_points.iloc[0] / 1e6:g}M NYC taxi pick-ups (one thread, best of 3). Throughput in Mpts/s; "
+         f"\\caption{{Multi-polygon join on {df.n_points.iloc[0] / 1e6:g}M NYC taxi pick-ups (one thread, median of {int(df.reps.max())} runs). Throughput in Mpts/s; "
          "heap is the measured heap growth of the whole structure, geometry included, for every method alike. Tri-State reads raw "
          "lon/lat (\\emph{cells}: precomputed H3 cells at the index resolution; \\emph{res-15}: stored res-15 cells probed through their "
          "ancestor with the prefix-classified index); S2 reads precomputed \\texttt{S2Point}s. \\emph{Per-polygon}: one Tri-State index "
@@ -382,22 +433,24 @@ def render_macros(rows) -> str:
 
 
 # ------------------------------------------------------------------------------------------------------------ tables
-def tab_throughput(t) -> str:
+def tab_throughput(t, rounds: int) -> str:
     wls = [w for w in WL if w in set(t.workload)]
     L = ["% GENERATED by latex/scripts/sync_results.py -- do not edit.", "\\begin{table*}[t]", "\\centering",
-         "\\caption{Single-thread throughput (Mpts/s) on the canonical benchmark. Tri-State and the other exact methods misclassify no point; "
-         "\\emph{err.} is the share of points Juhász's cell join misclassifies (both of its hash tables return identical answers). "
-         "\\emph{flat} is the same Tri-State index with the coarse raster disabled.}",
-         "\\label{tab:throughput}", "\\footnotesize", "\\setlength{\\tabcolsep}{3.2pt}",
-         "\\begin{tabular}{@{}l" + "|rrrrr" * len(wls) + "@{}}", "\\toprule",
-         " & " + " & ".join(f"\\multicolumn{{5}}{{c{'|' if i < len(wls) - 1 else ''}}}{{{WL_NAME[w]}}}" for i, w in enumerate(wls)) + " \\\\",
-         "Country (res, vertices) & " + " & ".join(["Tri & flat & Juh.$^\\dagger$ & GEOS & err.\\%"] * len(wls)) + " \\\\", "\\midrule"]
+         "\\caption{Single-thread throughput (Mpts/s, median of " + str(rounds) + " rotated rounds) on the canonical benchmark. "
+         "Tri-State and GEOS misclassify no point; \\emph{err.} is the share of points Juhász's cell join misclassifies (both of its hash "
+         "tables return identical answers). \\emph{flat} is the same Tri-State index with the coarse raster disabled. S2 receives "
+         "precomputed \\texttt{S2Point}s and answers with geodesic edges: it differs from the planar predicate on a median of "
+         + ", ".join(f"{100 * t[t.workload == w].s2_err.median():.2g}\\%" for w in wls) + " of the points of the three workloads.}",
+         "\\label{tab:throughput}", "\\footnotesize", "\\setlength{\\tabcolsep}{2.6pt}",
+         "\\begin{tabular}{@{}l" + "|rrrrrr" * len(wls) + "@{}}", "\\toprule",
+         " & " + " & ".join(f"\\multicolumn{{6}}{{c{'|' if i < len(wls) - 1 else ''}}}{{{WL_NAME[w]}}}" for i, w in enumerate(wls)) + " \\\\",
+         "Country (res, vertices) & " + " & ".join(["Tri & flat & Juh.$^\\dagger$ & GEOS & S2 & err.\\%"] * len(wls)) + " \\\\", "\\midrule"]
 
     def row(label, q):
         cells = []
         for w in wls:
             r = q[w]
-            cells += [f"\\textbf{{{r.tri:.1f}}}", f"{r.tri_flat:.1f}", f"{r.juh_t:.1f}", f"{r.geos:.2f}", f"{100 * r.juh_err:.3g}"]
+            cells += [f"\\textbf{{{r.tri:.1f}}}", f"{r.tri_flat:.1f}", f"{r.juh_t:.1f}", f"{r.geos:.2f}", f"{r.s2:.2f}", f"{100 * r.juh_err:.3g}"]
         return f"{label} & " + " & ".join(cells) + " \\\\"
 
     for code in [c for c in rb.COUNTRIES if c in set(t.polygon)]:
@@ -405,7 +458,7 @@ def tab_throughput(t) -> str:
         r0 = q[wls[0]]
         L.append(row(f"{code} ({int(r0.res)}, {int(r0.n_vertices):,})", q))
     L.append("\\midrule")
-    med = {w: t[t.workload == w][["tri", "tri_flat", "juh_t", "geos", "juh_err"]].median() for w in wls}
+    med = {w: t[t.workload == w][["tri", "tri_flat", "juh_t", "geos", "s2", "juh_err"]].median() for w in wls}
     L.append(row("Median", med))
     L += ["\\bottomrule", "\\end{tabular}",
           "\\\\[2pt]\\raggedright\\scriptsize $^\\dagger$Juhász with the tuned key-only hash table (the faster of the two tables).",
@@ -420,14 +473,14 @@ def tab_resolution(t2) -> str:
          "\\begin{tabular}{@{}lrrrrrr@{}}", "\\toprule",
          " & & & \\multicolumn{2}{c}{Uniform} & \\multicolumn{2}{c}{Near boundary} \\\\",
          "Method & res & MB & Mpts/s & err.\\% & Mpts/s & err.\\% \\\\", "\\midrule"]
-    label = {"tristate": "Tri-State", "juhasz": "Juhász (paper)", "juhasz_tuned": "Juhász (tuned)", "geos": "GEOS", "slab": "x-slab"}
-    for m in ["tristate", "juhasz", "juhasz_tuned", "geos", "slab"]:
+    label = {"tristate": "Tri-State", "juhasz": "Juhász (paper)", "juhasz_tuned": "Juhász (tuned)", "geos": "GEOS"}
+    for m in ["tristate", "juhasz", "juhasz_tuned", "geos"]:
         q = t2[t2.method == m]
         for _, r in q.iterrows():
             res = str(int(r.res)) if len(q) > 1 else "--"
             L.append(f"{label[m]} & {res} & {mb(r.ram_bytes)} & {r.uniform_mpts:.1f} & {100 * r.uniform_err:.3g} & "
                      f"{r.boundary_mpts:.1f} & {100 * r.boundary_err:.3g} \\\\")
-        if m != "slab":
+        if m != "geos":
             L.append("\\addlinespace[2pt]")
     L += ["\\bottomrule", "\\end{tabular}", "\\end{table}"]
     return "\n".join(L) + "\n"
@@ -435,13 +488,12 @@ def tab_resolution(t2) -> str:
 
 def tab_onthefly(jz) -> str:
     L = ["% GENERATED by latex/scripts/sync_results.py -- do not edit.", "\\begin{table}[t]", "\\centering",
-         "\\caption{End-to-end latency (ms, one thread) in Juhász's scenarios. \\emph{On-the-fly}: encode + cover/build + join, "
-         "nothing precomputed (Tri-State also as one call). \\emph{L2}: points encoded and cover built beforehand; only the join is timed "
-         "(GEOS geometry prepared).}",
-         "\\label{tab:onthefly}", "\\footnotesize", "\\setlength{\\tabcolsep}{2.4pt}",
-         "\\begin{tabular}{@{}lrrrrrrr@{}}", "\\toprule",
-         " & \\multicolumn{4}{c}{On-the-fly} & \\multicolumn{3}{c}{L2 (join only)} \\\\ \\cmidrule(lr){2-5}\\cmidrule(l){6-8}",
-         "Scenario & Tri & Tri$_1$ & Juh.$^\\dagger$ & GEOS & Tri & Juh.$^\\dagger$ & GEOS \\\\", "\\midrule"]
+         "\\caption{On-the-fly latency (ms, one thread) in Juhász's scenarios: nothing is precomputed, so every method encodes or reads the "
+         "points, builds its cover or index, and joins. Tri$_1$: Tri-State build + one batched call that also skips encoding for points "
+         "resolved by the coarse raster.}",
+         "\\label{tab:onthefly}", "\\footnotesize", "\\setlength{\\tabcolsep}{4pt}",
+         "\\begin{tabular}{@{}lrrrr@{}}", "\\toprule",
+         "Scenario & Tri & Tri$_1$ & Juh.$^\\dagger$ & GEOS \\\\", "\\midrule"]
     j = jz[jz.threads == 1]
     for c in rj.configs(jz):
         sc, p, r, n = c
@@ -449,10 +501,9 @@ def tab_onthefly(jz) -> str:
         name = {"LON_URBAN": "London", "BRA": "Brazil", "ZAF": "S. Africa"}.get(p, p)
         ms = lambda v: f"{1e3 * v:.0f}" if v >= 0.0995 else f"{1e3 * v:.1f}"  # noqa: E731
         tri, jt, ge = q.loc["tristate"], q.loc["juhasz_tuned"], q.loc["geos"]
-        L.append(f"{name} r{r}, {n / 1e6:g}M & {ms(tri.onfly)} & {ms(tri.onfly1)} & {ms(jt.onfly)} & {ms(ge.onfly)} & "
-                 f"{ms(tri.join_s)} & {ms(jt.join_s)} & {ms(ge.join_s)} \\\\")
+        L.append(f"{name} r{r}, {n / 1e6:g}M & {ms(tri.onfly)} & {ms(tri.onfly1)} & {ms(jt.onfly)} & {ms(ge.onfly)} \\\\")
     L += ["\\bottomrule", "\\end{tabular}",
-          "\\\\[2pt]\\raggedright\\scriptsize $^\\dagger$Tuned table; its cover is libh3 \\texttt{polygonToCells}. Tri$_1$: build + one batched call.",
+          "\\\\[2pt]\\raggedright\\scriptsize $^\\dagger$Tuned table; its cover is libh3 \\texttt{polygonToCells}.",
           "\\end{table}"]
     return "\n".join(L) + "\n"
 
@@ -465,7 +516,7 @@ def paper_style() -> None:
 
 
 def fig_throughput(t, path: Path) -> None:
-    order = ["tristate", "tristate_flat", "juhasz_tuned", "juhasz", "slab", "geos"]
+    order = ["tristate", "tristate_flat", "juhasz_tuned", "juhasz", "s2_si1", "geos"]
     wls = [w for w in WL if w in set(t.workload)]
     fig, axes = plt.subplots(1, len(wls), figsize=(7.16, 1.9), sharey=True)
     for ax, w in zip(np.atleast_1d(axes), wls):
@@ -496,7 +547,7 @@ def fig_throughput(t, path: Path) -> None:
 def fig_threads(df, path: Path) -> None:
     b = df[df.experiment == "bench_mt"].copy()
     b["threads"] = pd.to_numeric(b.threads).astype(int)
-    order = ["tristate", "juhasz_tuned", "juhasz", "slab", "geos"]
+    order = ["tristate", "juhasz_tuned", "juhasz", "geos"]
     wls = [w for w in ("uniform", "boundary") if w in set(b.workload)]
     fig, axes = plt.subplots(1, len(wls), figsize=(3.5, 1.75), sharey=True)
     for ax, w in zip(np.atleast_1d(axes), wls):
@@ -504,7 +555,7 @@ def fig_threads(df, path: Path) -> None:
             s = b[(b.workload == w) & (b.method == m)].groupby("threads")[rb.T].median()
             ax.plot(s.index, s.values, color=COLOR[m], lw=1.6, marker="o", ms=3.2, mec="white", mew=0.6, label=NAME[m], zorder=3)
         ax.set_yscale("log")
-        ax.set_xticks([1, 2, 4, 6, 8, 12])
+        ax.set_xticks(sorted(b.threads.unique()))
         ax.yaxis.grid(True, color=GRID, lw=0.6, zorder=0)
         ax.tick_params(length=0)
         ax.set_title({"uniform": "Uniform in bounding box", "boundary": "Near boundary"}[w], fontsize=7.6, color=INK, pad=3)
@@ -527,8 +578,8 @@ def main() -> None:
     jz = rj.load(BENCH)
     nyc, nyc_meta = nyc_load()
     nest = nesting_load()
-    texts = {"results.tex": render_macros(macros(df, t, t2, t3, jz) + nyc_macros(nyc, nyc_meta) + nesting_macros(nest)),
-             "tab_throughput.tex": tab_throughput(t), "tab_resolution.tex": tab_resolution(t2), "tab_onthefly.tex": tab_onthefly(jz)}
+    texts = {"results.tex": render_macros(macros(df, t, t2, t3, jz) + adaptive_macros() + nyc_macros(nyc, nyc_meta) + nesting_macros(nest)),
+             "tab_throughput.tex": tab_throughput(t, int(df.rounds.max())), "tab_resolution.tex": tab_resolution(t2), "tab_onthefly.tex": tab_onthefly(jz)}
     if len(nyc):
         texts["tab_nyc.tex"] = tab_nyc(nyc, nyc_meta)
     if len(nest):

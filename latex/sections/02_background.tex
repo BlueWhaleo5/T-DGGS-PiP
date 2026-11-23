@@ -1,30 +1,34 @@
 \section{Background and Related Work}\label{sec:background}
 
-\paragraph*{Point-in-polygon tests}
-The crossing-number test casts a ray from the query point and counts edge crossings~\cite{shimrat1962pip}. Its correctness on degenerate
-inputs (points on edges or vertices, collinear configurations) depends on evaluating the sign of an orientation determinant exactly;
-floating-point evaluation with an error-bounded filter and an exact fallback~\cite{shewchuk1997robust} gives exact signs at nearly the cost
-of the plain expression. Libraries such as GEOS~\cite{geos} provide \emph{prepared} geometries that index the polygon edges once and answer
-many PiP queries against them; PostGIS and Shapely use this path, and we use it as the exact reference baseline.
+\paragraph*{Exact point-in-polygon tests}
+The crossing-number test counts the polygon edges crossed by a ray from the query point~\cite{shimrat1962pip}. On degenerate inputs its
+result depends on the exact sign of an orientation determinant; a floating-point evaluation with an error-bounded filter and an exact
+fallback~\cite{shewchuk1997robust} gives exact signs at nearly the cost of the plain expression. GEOS~\cite{geos} \emph{prepared}
+geometries index the edges of one polygon for repeated tests and back PostGIS and Shapely. S2ShapeIndex~\cite{veach2017s2} indexes the
+edges of many shapes in the cells of the S2 grid without clipping them and answers containment with exact spherical predicates; it is the
+exact baseline of ACT and of our multi-polygon experiments.
 
-\paragraph*{Cell approximations of polygons}
-Žalik and Kolingerová label the cells of a uniform grid as inside, outside or boundary and test points locally only in boundary
-cells~\cite{zalik2001cellpip}. ACT approximates polygons by hierarchical quadtree cells stored in a radix tree so that most points are
-``true hits'' without a geometric test~\cite{kipf2020act}. Raster Intervals encode full, partial and empty raster cells to filter before
-the exact refinement step~\cite{georgiadis2023raster}. Google S2 builds multi-level coverings and interior coverings of regions on a
-hierarchical spherical grid~\cite{veach2017s2}. Tri-State follows the same three-state principle; what differs is the grid (a geodesic
-hexagonal DGGS whose cell identifiers are the join key) and the requirement that every answer equal the exact planar predicate.
+\paragraph*{Cell approximations}
+Žalik and Kolingerová label the cells of a uniform grid as inside, outside or boundary and test points only in boundary
+cells~\cite{zalik2001cellpip}. ACT covers each polygon with S2 cells of several levels, stores the cover in a radix tree, and reports points
+in interior cells as true hits without a geometric test; its exact variant refines boundary cells with S2's predicate, and it is evaluated on
+New York taxi pick-ups against boroughs, neighbourhoods and census blocks, the workload we adopt~\cite{kipf2020act}. Raster
+Intervals~\cite{georgiadis2023raster} use full and partial raster cells as a filter for polygon joins. These designs rely on grids whose
+cells nest exactly and whose edges are straight in the coordinates of the polygons; neither holds for H3 with planar polygons.
 
-\paragraph*{DGGS and algebraic joins}
-A DGGS partitions the sphere hierarchically into cells with compact identifiers~\cite{sahr2003geodesic}. H3 projects the sphere onto the
-20 faces of an icosahedron with a gnomonic projection and tiles each face with hexagons in an aperture-7 hierarchy~\cite{brodsky2018h3}.
-Juhász~\cite{juhasz2026accelerating} benchmarks PiP joins in DuckDB over four DGGS: points are encoded to cells, polygons are covered by the
-cells whose centre lies inside (\texttt{polygonToCells} in H3), and the join is an equi-join; the work shows that on-the-fly encoding
-dominates latency and that pre-indexed data makes the join itself very fast. Its cover is approximate by construction, and it reports the
-resulting missed and extra points. We reproduce its metrics in Sec.~\ref{sec:results-otf}.
+\paragraph*{H3}
+H3 projects the sphere onto the 20 faces of an icosahedron with a gnomonic projection and tiles each face plane with hexagons, plus twelve
+pentagons, at 16 resolutions~\cite{brodsky2018h3,h3lib}. The lattice of each resolution is that of the previous one scaled by $1/\sqrt7$ and
+rotated; a cell has seven children, a centre child concentric with it and six around it, whose union only approximates the parent. A cell
+identifier holds a resolution field, a base cell and one base-7 digit per resolution; \texttt{cellToParent} overwrites the resolution field
+and sets the finer digits to 7, a pure bit operation. \texttt{latLngToCell} picks the face whose centre is nearest to the point, rounds the
+point's position in that face plane to the nearest lattice centre of the requested resolution, and derives the digits from fine to coarse.
 
-\paragraph*{Succinct indexing}
-Rank and select over bitvectors in $o(n)$ extra bits~\cite{jacobson1989space} are the standard tool for addressing variable-length
-records without pointers. Tri-State uses rank on a per-block boundary mask to address boundary cells (Sec.~\ref{sec:index-block}); we also
-implemented an Euler-bitstream layout with a rank/select directory as originally envisaged and report why it did not matter
-(Sec.~\ref{sec:results-negative}).
+\paragraph*{DGGS hash joins}
+Juhász~\cite{juhasz2026accelerating} benchmarks PiP joins in DuckDB~\cite{raasveldt2019duckdb} over four DGGS: points are encoded to cells,
+polygons are covered by the cells whose centre lies inside them, as H3's \texttt{polygonToCells} computes, and the join is an
+equi-join. Encoding dominates
+on-the-fly latency, pre-indexed data makes the join itself fast, and the reported missed and extra points show that the cover is
+approximate. H3~4.2 adds experimental covers of the cells fully contained in, or overlapping, a polygon~\cite{h3lib}. Refining the
+overlapping cells exactly gives an exact join when points are encoded at the cover's resolution, but not when the key is derived from a
+finer stored cell (Sec.~\ref{sec:results-nesting}).

@@ -33,7 +33,7 @@ THEMES = {
 }
 
 # thực thể -> slot màu. Màu đi theo thực thể, không theo thứ hạng: lọc bớt chuỗi không đổi màu của chuỗi còn lại.
-SLOT = {"tristate": 0, "juhasz": 1, "geos": 2, "juhasz_tuned": 3, "slab": 4, "tristate_flat": 6}
+SLOT = {"tristate": 0, "juhasz": 1, "geos": 2, "juhasz_tuned": 3, "slab": 4, "s2_si1": 5, "tristate_flat": 6}
 
 FOOT_IN = 0.62  # dải đáy (inch): nhãn trục x + dòng chú thích xung nhịp
 CLOCK_NOTE = ""  # chú thích điều kiện đo ở chân mỗi hình; report_benchmark.main() đặt từ dữ liệu

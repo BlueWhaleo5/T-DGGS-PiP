@@ -1,51 +1,60 @@
 \section{Introduction}\label{sec:intro}
 
-Assigning points to the polygons that contain them is one of the most frequent operations in spatial analytics: GPS traces are mapped
-to districts, vessel positions to maritime zones, transactions to tax regions. The classical approach indexes the polygon edges (for
-example with an R-tree~\cite{guttman1984rtree}) and evaluates a ray-crossing test~\cite{shimrat1962pip} for every candidate. It is exact,
-but each test walks a pointer-based structure and evaluates geometric predicates, which fits poorly with vectorised columnar
-engines~\cite{raasveldt2019duckdb}.
+Assigning points to the polygons that contain them is one of the most frequent operations in spatial analytics: taxi trips are mapped to
+census blocks, vessel positions to maritime zones, transactions to tax regions. The classical exact approach indexes polygon edges, for
+example with an R-tree~\cite{guttman1984rtree}, and evaluates a crossing test~\cite{shimrat1962pip} for every candidate. Discrete Global
+Grid Systems (DGGS)~\cite{sahr2003geodesic} such as H3~\cite{brodsky2018h3} offer an algebraic alternative: once points are encoded to
+64-bit cell identifiers and polygons are covered by cells, the join becomes a relational hash join, and data stored with its cell
+identifiers joins in sub-second time~\cite{juhasz2026accelerating,juhasz2026dggsbenchmark}. The cover, however, is an approximation. In the
+London scenario of~\cite{juhasz2026accelerating} the cell join misses \R{london.missed} points and adds \R{london.extra} wrong ones out of
+\R{london.true}, and near polygon boundaries a centre-based cover is wrong for about half of the points (Sec.~\ref{sec:results-single}).
 
-Discrete Global Grid Systems (DGGS)~\cite{sahr2003geodesic} such as H3~\cite{brodsky2018h3} offer an algebraic alternative. Juhász
-recently showed that once a polygon is covered by grid cells and every point is encoded to its cell identifier, the PiP join becomes a
-relational hash join on 64-bit keys, and that pre-indexed data reaches sub-second join latencies in DuckDB~\cite{juhasz2026accelerating,
-juhasz2026dggsbenchmark}. Two costs remain. First, the cover is an approximation: a cell is either in or out of the cover, typically by
-whether its centre lies in the polygon, so points in cells that straddle the boundary can be misclassified. In the London scenario of
-that work, the cell join reports nearly the right count but misses \R{london.missed} points and adds \R{london.extra} wrong ones out
-of \R{london.true}. Applications such as zone-based billing or maritime jurisdiction cannot accept such errors. Second, encoding
-points to cells is not free: the reference \texttt{latLngToCell} of the H3 library encodes \R{enc.libh3.min}--\R{enc.libh3.max}M points
-per second on our machine, slower than many vector predicates it is meant to replace.
+The standard remedy is a three-state cover~\cite{zalik2001cellpip,kipf2020act}: cells inside a polygon answer by lookup, cells outside are
+dropped, and only boundary cells are refined with an exact predicate. ACT~\cite{kipf2020act} applies it to many polygons on Google's S2
+grid~\cite{veach2017s2}: every point is converted to a leaf-level S2 cell identifier before the join, and a radix tree is probed with its
+prefixes. Carrying this design over to H3 is not a matter of swapping grids, because H3 breaks two assumptions it relies on.
 
-This paper asks whether the algebraic speed of the cell join can be kept while making the answer exact. Our answer is Tri-State, which
-classifies every cell of the cover as inside ($\Cin$), outside ($\Cout$) or boundary ($\Cbnd$). Points in $\Cin$ and $\Cout$ are answered
-by a single table lookup, as in the hash join. Points in $\Cbnd$ are decided with exact orientation predicates on the original polygon
-edges that touch the cell. The idea of a three-state cell approximation is old~\cite{zalik2001cellpip,kipf2020act,georgiadis2023raster};
-the contribution of this paper is to make it exact on a geodesic grid, fast enough to compete with the hash join it extends, and to
-measure honestly when it does and does not.
+\emph{Cell geometry.} An exact cover must know which points the grid assigns to each cell. H3 cell edges are great-circle arcs, whereas
+polygons are usually planar in longitude/latitude, as in GEOS~\cite{geos} and PostGIS, so the hexagon through a cell's vertices is not the
+set of its points. Worse, the reference library assigns some points near the icosahedron face centres to a cell whose geometric region they
+lie outside, a rounding effect we found with an adversarial probe (Sec.~\ref{sec:correctness}).
+
+\emph{Cell hierarchy.} S2 cells nest exactly, so a point's leaf identifier determines every coarser cell that contains it. H3's aperture-7
+hexagons do not nest: a parent only approximately contains its seven children~\cite{brodsky2018h3,h3lib}. A table that stores one fine H3
+cell per point and derives the coarse join key with \texttt{cellToParent}, a bit mask, obtains a cell that differs from the one containing
+the point for \R{nest.moved.min}--\R{nest.moved.max}\% of New York taxi pick-ups. An index whose cells are classified by their geometry
+then answers for the wrong cell. On census blocks, an index of core cells classified by their exact hexagons, the semantics of H3's newer
+containment modes, returns up to \R{nest.census.r9.hex} wrong pairs out of \R{nest.truth_m}M (Table~\ref{tab:nesting}). The errors go in
+both directions, so no post-filter can repair them.
+
+This paper makes point-in-polygon joins on H3 exact for both kinds of input, raw coordinates and stored cell identifiers, through
+\emph{certified cell classification}: a cell is declared inside or outside a polygon only if a region that provably contains every point
+that can be looked up under that cell lies on one side of the polygon's boundary.
 
 \paragraph*{Contributions}
 \begin{enumerate}
-\item \emph{Exact Tri-State classification on H3} (Sec.~\ref{sec:index}). H3 cells have geodesic edges while polygons are planar in
-  longitude/latitude. We derive a per-cell conservative bounding box from the great-circle geometry of the cell edges, so that the
-  three-way classification is provably correct, and decide boundary cells from the original edges without clipping, so no rounded
-  coordinate ever enters a predicate.
-\item \emph{A compact, rank-based encoding} (Sec.~\ref{sec:index}). Interior and boundary cells are stored per block of 49 sibling cells
-  with two 49-bit masks; the index of a boundary cell is a rank on the boundary mask. The geometry of a boundary cell is a 32-byte record
-  that references a shared, deduplicated edge table.
-\item \emph{A query pipeline built around encoding cost} (Sec.~\ref{sec:query}): a vectorised H3 encoder that is bit-identical to the
-  reference library, a hierarchical coarse raster that answers most points before fine-grained encoding, and a branch-free staged batch
-  pipeline with SIMD robust predicates.
-\item \emph{A fair evaluation} (Secs.~\ref{sec:setup}--\ref{sec:results}) on \R{countries} national boundaries with three point
-  distributions, against GEOS, an x-slab SIMD index, and two implementations of the DGGS hash join that share our encoder and cover,
-  including a tuned hash table. We isolate the contribution of the coarse raster, decompose the per-point cost on boundary points, and
-  report which design claims did not survive measurement.
+\item \emph{Certified cell boxes} (Sec.~\ref{sec:index-classify}). Every cell receives a longitude/latitude box that covers its geodesic
+  edges and the numerical error of the reference library, including an $\arccos$ error near face centres that defeats a plain margin.
+\item \emph{Prefix regions} (Sec.~\ref{sec:index-prefix}). We prove that every point whose cell at any finer resolution descends from a
+  cell $c$ lies within $\rho=\sqrt3/(\sqrt7-1)\approx 1.052$ circumradii of $c$'s centre in the face plane. Classifying cells by boxes of
+  these prefix regions makes one index exact for coordinates and for stored identifiers of any finer resolution, whose ancestor is taken
+  with a bit mask.
+\item \emph{A shared cell table for many polygons} (Sec.~\ref{sec:query-shared}). One table of 49-cell blocks serves all polygons: a point
+  in the interior of a polygon is answered by a single lookup, and boundary cells are decided on the original edges without clipping. A
+  vectorised encoder that is bit-identical to the reference library and a coarse raster keep raw coordinates fast.
+\item \emph{An evaluation that reports both sides} (Secs.~\ref{sec:setup}--\ref{sec:results}): multi-polygon joins of \R{nyc.points_m}M
+  New York taxi pick-ups against S2ShapeIndex, a probe of the \texttt{cellToParent} shortcut, and single national boundaries against GEOS,
+  S2ShapeIndex and two DGGS hash joins, with every answer checked against an exact predicate and medians over repeated runs.
 \end{enumerate}
 
 \paragraph*{Summary of findings}
-Tri-State misclassifies no point among \R{points_distinct_m}M and agrees with GEOS on all \R{geos_rows} cross-checked rows. Against exact
-baselines it is \R{tri_div_geos.boundary.med}--\R{tri_div_geos.bbox.med}$\times$ faster than GEOS. Against the tuned hash join the picture
-is two-sided: Tri-State is \R{tri_div_juh_t.bbox.med}$\times$ faster on points uniform in the bounding box and
-\R{tri_div_juh_t.inside.med}$\times$ on points uniform inside the polygon, largely thanks to the coarse raster, but reaches only
-\R{tri_div_juh_t.boundary.med}$\times$ of the hash join's throughput on points within $10^{-3}$ degrees of the boundary
-(\R{tri_div_juh_t.boundary.below1} of \R{countries} countries). That gap is the measured price of exactness: it is spent on exactly the
-points the hash join misclassifies in \R{juh_err.boundary.med}\% of cases.
+Prefix classification returns no wrong pair in any of the \R{nest.prefix.rows} probe configurations, at
+\R{nyc.prefix.raw.min}--\R{nyc.prefix.raw.max}$\times$ the throughput of geometric classification on raw coordinates. From raw coordinates
+our join is \R{nyc.best.div_s2si1.min}--\R{nyc.best.div_s2si1.max}$\times$ faster than S2ShapeIndex on the three NYC layers, and up to
+\R{nyc.prefix.h3s2.max}$\times$ from stored resolution-15 cells; every pair agrees with the exact planar predicate. On national boundaries
+it is \R{tri_div_geos.boundary.med}--\R{tri_div_geos.bbox.med}$\times$ faster than GEOS and \R{tri_div_s2.boundary.med}--\R{tri_div_s2.bbox.med}$\times$
+faster than S2ShapeIndex. Exactness has a measured price against an
+approximate hash join on the same grid: on points within $10^{-3}$ degrees of the boundary our join reaches only
+\R{tri_div_juh_t.boundary.med}$\times$ of a tuned hash join's throughput, and over precomputed cells, with the same bounding-box filter on
+both sides, \R{l2fair.join.min}--\R{l2fair.join.max}$\times$. The three-state principle itself is not new; what is new is making it exact on
+H3's geometry and hierarchy.

@@ -1,0 +1,30 @@
+% Figure: H3 parent cell, its seven children, and the prefix-radius circle of Lemma 3.2. Plain TikZ, geometry only (no data):
+% children have circumradius R/sqrt(7), are rotated by atan(sqrt(3)/5) = 19.1066 deg, and their centres sit sqrt(3)/sqrt(7) R apart.
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[scale=1.25, font=\scriptsize]
+\def\rc{0.377964}   % child circumradius 1/sqrt(7)
+\def\dc{0.654654}   % child centre spacing sqrt(3)/sqrt(7)
+\def\rot{19.1066}
+\foreach \j in {0,...,5} {
+  \begin{scope}[shift={({\rot+30+\j*60}:\dc)}]
+    \draw[black!55, fill=black!10] ({\rot}:\rc) \foreach \k in {1,...,5} { -- ({\rot+\k*60}:\rc) } -- cycle;
+  \end{scope}
+}
+\draw[black!55, fill=black!10] ({\rot}:\rc) \foreach \k in {1,...,5} { -- ({\rot+\k*60}:\rc) } -- cycle;
+\draw[very thick] (0:1) \foreach \k in {1,...,5} { -- ({\k*60}:1) } -- cycle;
+\draw[dashed] (0,0) circle (1.0524);
+\fill (0,0) circle (0.025);
+\draw[-{Stealth[length=1.4mm]}] (0,0) -- node[above, sloped, inner sep=1pt] {$R$} (0:1);
+\draw[-{Stealth[length=1.4mm]}] (0,0) -- node[left, inner sep=1.5pt] {$\rho R$} (-90:1.0524);
+\node[anchor=west, align=left] at (1.2,0.55) {parent $c$\\ (bold)};
+\node[anchor=west, align=left] at (1.2,-0.05) {7 children\\ (grey)};
+\node[anchor=west, align=left] at (1.2,-0.7) {prefix-radius\\ circle};
+\end{tikzpicture}
+\caption{An H3 cell and its seven children in the face plane. The children cover parts outside the parent and leave parts of it
+uncovered, so the ancestor of a point's fine cell can differ from the coarse cell that contains the point. Descendants at every finer
+resolution stay within $\rho R$ of the parent's centre (Lemma~\ref{lem:prefix}).}
+\Description{A bold hexagon with seven smaller grey hexagons rotated by about 19 degrees overlaid; the grey union pokes out of the bold
+hexagon in places and leaves gaps in others. A dashed circle slightly larger than the bold hexagon encloses everything.}
+\label{fig:prefix}
+\end{figure}

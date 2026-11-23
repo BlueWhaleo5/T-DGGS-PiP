@@ -13,7 +13,8 @@
 //   join    tra bảng băm theo cell id                    bảng khối + kiểm exact ô biên (cần lon/lat)     PreparedIntersects từng điểm
 // encode và join đo ở 1 luồng và ở mọi luồng phần cứng (parallel_chunks, khúc 16384). cover: hàng 1 luồng là bộ dựng một luồng; ở hàng
 // nhiều luồng, Tri-State dùng bộ dựng song song (build_threads = số luồng phần cứng, §18), còn polygonToCells của libh3 và prepare của
-// GEOS không có bản song song nên giữ số một luồng. Mỗi pha lấy lượt nhanh nhất của nhiều lượt đo xoay vòng giữa các phương pháp.
+// GEOS không có bản song song nên giữ số một luồng. Mỗi pha lấy TRUNG VỊ của nhiều lượt đo xoay vòng giữa các phương pháp (§30; trước đó:
+// lượt nhanh nhất).
 // «juhasz_tuned» (§22) = cùng phủ libh3 và cùng encoder với «juhasz», nhưng bảng của bước join là tập chỉ khóa tra theo lô có prefetch
 // (JuhaszTable::Tuned): kiểm xem tỉ số với Tri-State có dựa vào một bảng băm chưa tối ưu hay không. Kết quả giống hệt «juhasz».
 // Cột fused_s = đường một lệnh của engine (contains_batch: nhận lon/lat thô, tự mã hóa; với Tri-State lưới thô §17 loại điểm ở xa
@@ -86,7 +87,13 @@ std::size_t heap_in_use() {
   return m.uordblks + m.hblkhd;
 }
 
-int reps_for(double est_s) { return est_s < 0.5 ? 5 : (est_s < 3.0 ? 3 : 2); }
+int reps_for(double est_s) { return est_s < 0.5 ? 7 : (est_s < 3.0 ? 5 : 3); }
+
+double median(std::vector<double> v) {  // §30: số báo cáo của mọi pha
+  std::sort(v.begin(), v.end());
+  const std::size_t m = v.size() / 2;
+  return v.size() % 2 != 0 ? v[m] : 0.5 * (v[m - 1] + v[m]);
+}
 
 // ------------------------------------------------------------------------------------------------- pha cover (dựng)
 struct Built {
@@ -94,8 +101,8 @@ struct Built {
   std::unique_ptr<JuhaszBaseline> juh;
   std::unique_ptr<JuhaszBaseline> juh_t;  // §22: cùng phủ libh3, bảng tối ưu (JuhaszTable::Tuned)
   std::vector<std::unique_ptr<GeosBaseline>> geos;  // [0] dùng cho 1 luồng; đủ một bản mỗi luồng cho đo đa luồng
-  double t_tri = 1e300, t_juh = 1e300, t_juh_fill = 1e300, t_juh_t = 1e300, t_geos = 1e300;
-  double t_tri_mt = 1e300;  // bộ dựng Tri-State với build_threads = số luồng phần cứng (§18); Juhász và GEOS không có bộ dựng song song
+  double t_tri = 0, t_juh = 0, t_juh_fill = 0, t_juh_t = 0, t_geos = 0;
+  double t_tri_mt = 0;  // bộ dựng Tri-State với build_threads = số luồng phần cứng (§18); Juhász và GEOS không có bộ dựng song song
   std::size_t ram_tri = 0, ram_juh = 0, ram_juh_t = 0, ram_geos = 0, n_cover = 0, n_tri_cells = 0;
   long long cover_only_h3 = 0, cover_only_tri = 0;  // ô chỉ có trong phủ libh3 / chỉ có trong tập «tâm trong» của Tri-State
 };
@@ -110,11 +117,12 @@ TriStateOptions tri_options(unsigned threads = 1) {
   return o;
 }
 
-// Dựng cả ba phương pháp (Tri-State thêm một lần với `pool` luồng), xoay vòng thứ tự, lấy lần nhanh nhất của mỗi bước. Một vòng > 20 s
-// thì chỉ đo một vòng.
+// Dựng cả ba phương pháp (Tri-State thêm một lần với `pool` luồng), xoay vòng thứ tự, lấy TRUNG VỊ của mỗi bước (§30). Dừng thêm vòng khi
+// một vòng > 20 s.
 Built build_all(const Polygon& poly, int res, unsigned pool, bool quick) {
   Built b;
-  const int max_rounds = quick ? 1 : 3;
+  const int max_rounds = quick ? 1 : 5;
+  std::vector<double> v_tri, v_tri_mt, v_juh, v_juh_fill, v_juh_t, v_geos;
   for (int round = 0; round < max_rounds; ++round) {
     const double r0 = now_s();
     for (int k = 0; k < 4; ++k) {
@@ -122,14 +130,14 @@ Built build_all(const Polygon& poly, int res, unsigned pool, bool quick) {
         case 0: {
           const double t0 = now_s();
           auto idx = std::make_unique<TriStateIndex>(TriStateIndex::build(poly, res, tri_options()));
-          b.t_tri = std::min(b.t_tri, now_s() - t0);
+          v_tri.push_back(now_s() - t0);
           b.tri = std::move(idx);
           break;
         }
         case 3: {
           const double t0 = now_s();
           const TriStateIndex idx = TriStateIndex::build(poly, res, tri_options(pool));
-          b.t_tri_mt = std::min(b.t_tri_mt, now_s() - t0);
+          v_tri_mt.push_back(now_s() - t0);
           break;
         }
         case 1: {
@@ -142,9 +150,9 @@ Built build_all(const Polygon& poly, int res, unsigned pool, bool quick) {
           const double t2 = now_s();
           auto jt = std::make_unique<JuhaszBaseline>(res, cells, JuhaszTable::Tuned);
           const double t3 = now_s();
-          b.t_juh_fill = std::min(b.t_juh_fill, t1 - t0);
-          b.t_juh = std::min(b.t_juh, t2 - t0);
-          b.t_juh_t = std::min(b.t_juh_t, (t1 - t0) + (t3 - t2));  // cùng polygonToCells + dựng bảng tối ưu
+          v_juh_fill.push_back(t1 - t0);
+          v_juh.push_back(t2 - t0);
+          v_juh_t.push_back((t1 - t0) + (t3 - t2));  // cùng polygonToCells + dựng bảng tối ưu
           b.n_cover = cells.size();
           b.juh = std::move(j);
           b.juh_t = std::move(jt);
@@ -156,7 +164,7 @@ Built build_all(const Polygon& poly, int res, unsigned pool, bool quick) {
           const double t0 = now_s();
           auto g = std::make_unique<GeosBaseline>(poly);
           (void)g->contains({poly.rings[0][0].x, poly.rings[0][0].y});  // chỉ mục của PreparedGeometry dựng lười ở truy vấn đầu
-          b.t_geos = std::min(b.t_geos, now_s() - t0);
+          v_geos.push_back(now_s() - t0);
           const std::size_t h1 = heap_in_use();
           b.ram_geos = h1 > h0 ? h1 - h0 : 0;
           b.geos.push_back(std::move(g));
@@ -166,6 +174,8 @@ Built build_all(const Polygon& poly, int res, unsigned pool, bool quick) {
     }
     if (now_s() - r0 > 20.0) break;
   }
+  b.t_tri = median(v_tri), b.t_tri_mt = median(v_tri_mt), b.t_juh = median(v_juh), b.t_juh_fill = median(v_juh_fill);
+  b.t_juh_t = median(v_juh_t), b.t_geos = median(v_geos);
   for (unsigned k = 1; k < pool; ++k) b.geos.push_back(std::make_unique<GeosBaseline>(poly));
   b.ram_tri = b.tri->memory_report().total();
   b.ram_juh = b.juh->bytes();
@@ -273,17 +283,16 @@ void h3_encode(int res, const double* lon, const double* lat, std::size_t n, Cel
   }
 }
 
-// Đo xoay vòng một nhóm hàm (mỗi lượt chạy mọi hàm một lần, thứ tự xoay), trả lần nhanh nhất của từng hàm.
+// Đo xoay vòng một nhóm hàm (mỗi lượt chạy mọi hàm một lần, thứ tự xoay), trả TRUNG VỊ thời gian của từng hàm (§30). Lượt làm nóng không
+// tính.
 std::vector<double> measure_rr(const std::vector<std::function<void()>>& fs) {
   const std::size_t m = fs.size();
-  std::vector<double> best(m, 1e300);
+  std::vector<std::vector<double>> t(m);
   double longest = 0.0;
   for (std::size_t i = 0; i < m; ++i) {  // làm nóng + ước lượng thời gian
     const double t0 = now_s();
     fs[i]();
-    const double dt = now_s() - t0;
-    best[i] = dt;
-    longest = std::max(longest, dt);
+    longest = std::max(longest, now_s() - t0);
   }
   const int reps = reps_for(longest);
   for (int r = 0; r < reps; ++r)
@@ -291,9 +300,11 @@ std::vector<double> measure_rr(const std::vector<std::function<void()>>& fs) {
       const std::size_t i = (k + static_cast<std::size_t>(r)) % m;
       const double t0 = now_s();
       fs[i]();
-      best[i] = std::min(best[i], now_s() - t0);
+      t[i].push_back(now_s() - t0);
     }
-  return best;
+  std::vector<double> med(m);
+  for (std::size_t i = 0; i < m; ++i) med[i] = median(t[i]);
+  return med;
 }
 
 struct Acc {
@@ -765,6 +776,8 @@ int main(int argc, char** argv) {
     std::ofstream f(env);
     f << "juhasz_bench (§15): profile=" << profile << ", luồng phần cứng " << hw << ", canary lúc bắt đầu " << can << " GHz\n";
     f << "lưới thô Tri-State phân cấp (§17): " << (g_coarse ? "BẬT (mặc định)" : "TẮT (--no-coarse, Tri-State phẳng §16)") << "\n";
+    f << "số liệu (§30): mỗi pha (dựng, mã hóa, join, gộp) là TRUNG VỊ của các lượt xoay vòng (dựng: tới 5 vòng; pha khác 7 / 5 / 3 lượt "
+         "theo thời gian ước tính)\n";
     f << "urban: LON_URBAN (ne_10m_urban_areas chứa -0.1276,51.5072), " << urban_n << " điểm hỗn hợp Gaussian 5 cụm (seed 201), res";
     for (int r : urban_res) f << ' ' << r;
     f << "\nglobal: lưới Fibonacci toàn cầu, n =";

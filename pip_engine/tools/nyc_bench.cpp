@@ -1,9 +1,9 @@
 // Join điểm × NHIỀU đa giác trên dữ liệu NYC (spec §26): điểm đón khách taxi × boroughs / neighborhoods / census blocks — bộ dữ liệu mà ACT
 // (Kipf và cộng sự, EDBT 2020) dùng — so với Google S2ShapeIndex, baseline chính xác mà ACT lấy làm mốc.
 //
-//   nyc_bench [--data ~/pip_data/nyc] [--out DIR] [--res 9,10,11] [--n 0] [--truth 1000000] [--reps 3] [--grid 0.005] [--only LAYER]
+//   nyc_bench [--data ~/pip_data/nyc] [--out DIR] [--res 9,10,11] [--n 0] [--truth 1000000] [--reps 7] [--grid 0.005] [--only LAYER]
 //
-// Phương pháp (một luồng, lấy lượt nhanh nhất của --reps):
+// Phương pháp (một luồng; §30: throughput_mpts = TRUNG VỊ của --reps lượt, kèm lượt nhanh nhất và tứ phân vị Q1 / Q3):
 //   tristate         PolygonJoin::join nhận lon/lat thô: lọc hộp bao + mã hóa H3 + truy vấn (chi phí mã hóa NẰM TRONG phép đo)
 //   tristate_cells   như trên nhưng mã ô H3 của điểm đã tính sẵn (kịch bản pre-indexed; cách ACT đo: mã ô tính trước khi đo)
 //   tristate_shared  §28: bảng ô dùng chung cho mọi đa giác (PolygonJoin::Options::shared); tristate / tristate_cells là đường cũ (shared =
@@ -37,13 +37,7 @@
 #include "pip/engine/polygon_join.hpp"
 #include "nyc_io.hpp"
 
-#include "s2/mutable_s2shape_index.h"
-#include "s2/s2builder.h"
-#include "s2/s2builderutil_s2polygon_layer.h"
-#include "s2/s2builderutil_snap_functions.h"
-#include "s2/s2contains_point_query.h"
-#include "s2/s2latlng.h"
-#include "s2/s2polygon.h"
+#include "s2_util.hpp"
 
 using namespace pip;
 
@@ -69,8 +63,21 @@ struct Row {
   std::string layer, method;
   int res = 0;
   std::size_t n_points = 0, pairs = 0, mem = 0, diff = 0, failed = 0, heap = 0;
-  double build_s = 0, mpts = 0;
+  double build_s = 0, mpts = 0, best = 0, q1 = 0, q3 = 0;  // Mpts/s: trung vị, lượt nhanh nhất, tứ phân vị của THÔNG LƯỢNG
 };
+
+// §30: thông lượng từ thời gian của mọi lượt — trung vị (cột chính), lượt nhanh nhất và tứ phân vị (nội suy tuyến tính).
+void set_throughput(Row& r, const std::vector<double>& secs) {
+  std::vector<double> t;
+  for (double s : secs) t.push_back(static_cast<double>(r.n_points) / s / 1e6);
+  std::sort(t.begin(), t.end());
+  auto q = [&](double f) {
+    const double x = f * static_cast<double>(t.size() - 1);
+    const std::size_t i = static_cast<std::size_t>(x);
+    return i + 1 < t.size() ? t[i] + (x - static_cast<double>(i)) * (t[i + 1] - t[i]) : t.back();
+  };
+  r.mpts = q(0.5), r.q1 = q(0.25), r.q3 = q(0.75), r.best = t.back();
+}
 
 Keys keys_of(const PolygonJoin::Pairs& pr, std::size_t n_truth) {
   Keys k;
@@ -86,7 +93,7 @@ int main(int argc, char** argv) {
   std::string data = std::string(std::getenv("HOME") ? std::getenv("HOME") : ".") + "/pip_data/nyc", out_dir = ".", only;
   std::vector<int> ress = {9, 10, 11};
   std::size_t n_limit = 0, n_truth = 1000000;
-  int reps = 3;
+  int reps = 7;
   double grid = 0.005;
   for (int i = 1; i < argc; ++i) {
     const std::string a = argv[i];
@@ -112,7 +119,7 @@ int main(int argc, char** argv) {
   n_truth = std::min(n_truth, n);
   std::printf("%zu điểm; kiểm đúng sai trên %zu điểm đầu\n", n, n_truth);
   std::vector<S2Point> s2pts(n);
-  for (std::size_t k = 0; k < n; ++k) s2pts[k] = S2LatLng::FromDegrees(lat[k], lon[k]).ToPoint();
+  for (std::size_t k = 0; k < n; ++k) s2pts[k] = s2util::to_point(lon[k], lat[k]);
 
   std::vector<Row> rows;
   std::size_t tri_bad = 0;
@@ -163,15 +170,16 @@ int main(int argc, char** argv) {
         const std::string method = std::string(cfg.shared ? "tristate_shared" : "tristate") + (cfg.prefix ? "_prefix" : "") + suffix;
         Row r{layer, method, res, n, 0, join.memory_bytes(), 0, 0, 0, join.build_seconds(), 0};
         r.heap = heap;
-        double best = 1e300;
+        std::vector<double> secs;
         PolygonJoin::Pairs pr;
         for (int rep = 0; rep < reps; ++rep) {
           pr.point.clear(), pr.poly.clear();
           const double t0 = now_s();
           join.join(lon.data(), lat.data(), n, pr, nullptr, 1U, pre ? cells.data() : nullptr);
-          best = std::min(best, now_s() - t0);
+          secs.push_back(now_s() - t0);
         }
-        r.pairs = pr.point.size(), r.mpts = n / best / 1e6, r.diff = sym_diff(keys_of(pr, n_truth), truth);
+        set_throughput(r, secs);
+        r.pairs = pr.point.size(), r.diff = sym_diff(keys_of(pr, n_truth), truth);
         if (in != In::Anc15) tri_bad += r.diff;  // _anc15 trên chỉ mục vùng ô hình học: KHÔNG được bảo đảm đúng — chính là điều cần đo
         rows.push_back(r);
         std::printf("  %-22s res %2d: %7.2f Mpts/s, %9zu cặp, khác exact phẳng %zu, dựng %.2f s, %.1f MB (heap %.1f MB)\n", r.method.c_str(), res,
@@ -189,22 +197,9 @@ int main(int argc, char** argv) {
       std::size_t failed = 0;
       const double tb = now_s();
       for (const Polygon& p : polys) {
-        auto poly = std::make_unique<S2Polygon>();
-        S2Builder builder{S2Builder::Options(s2builderutil::IdentitySnapFunction(S1Angle::Zero()))};
-        builder.StartLayer(std::make_unique<s2builderutil::S2PolygonLayer>(
-            poly.get(), s2builderutil::S2PolygonLayer::Options(S2Builder::EdgeType::UNDIRECTED)));
-        for (const auto& ring : p.rings)
-          for (std::size_t i = 0; i < ring.size(); ++i) {
-            const Point& a = ring[i];
-            const Point& b = ring[(i + 1) % ring.size()];
-            builder.AddEdge(S2LatLng::FromDegrees(a.y, a.x).ToPoint(), S2LatLng::FromDegrees(b.y, b.x).ToPoint());
-          }
-        S2Error err;
-        if (!builder.Build(&err)) {
-          ++failed;
-          poly = std::make_unique<S2Polygon>();  // giữ chỉ số hình = chỉ số đa giác
-        }
-        index.Add(std::make_unique<S2Polygon::OwningShape>(std::move(poly)));
+        bool ok = true;
+        index.Add(std::make_unique<S2Polygon::OwningShape>(s2util::make_polygon(p, ok)));  // lỗi dựng: đa giác rỗng, giữ chỉ số hình
+        failed += ok ? 0 : 1;
       }
       index.ForceBuild();
       const double build_s = now_s() - tb;
@@ -213,7 +208,7 @@ int main(int argc, char** argv) {
       for (int from_latlng = 0; from_latlng < 2; ++from_latlng) {
         Row r{layer, std::string("s2_si") + std::to_string(max_edges) + (from_latlng ? "_latlng" : ""), 0, n, 0, index.SpaceUsed(), 0, failed, 0, build_s, 0};
         r.heap = heap;
-        double best = 1e300;
+        std::vector<double> secs;
         Keys got;
         for (int rep = 0; rep < reps; ++rep) {
           got.clear();
@@ -221,18 +216,19 @@ int main(int argc, char** argv) {
           auto q = MakeS2ContainsPointQuery(&index, S2ContainsPointQueryOptions(S2VertexModel::CLOSED));
           const double t0 = now_s();
           for (std::size_t k = 0; k < n; ++k) {
-            const S2Point p = from_latlng ? S2LatLng::FromDegrees(lat[k], lon[k]).ToPoint() : s2pts[k];
+            const S2Point p = from_latlng ? s2util::to_point(lon[k], lat[k]) : s2pts[k];
             q.VisitContainingShapeIds(p, [&](int id) {
               ++pairs;
               if (k < n_truth) got.push_back((static_cast<std::uint64_t>(k) << 20) | static_cast<std::uint32_t>(id));
               return true;
             });
           }
-          best = std::min(best, now_s() - t0);
+          secs.push_back(now_s() - t0);
           r.pairs = pairs;
         }
         std::sort(got.begin(), got.end());
-        r.mpts = n / best / 1e6, r.diff = sym_diff(got, truth);
+        set_throughput(r, secs);
+        r.diff = sym_diff(got, truth);
         rows.push_back(r);
         std::printf("  %-22s       : %7.2f Mpts/s, %9zu cặp, khác exact phẳng %zu, dựng %.2f s, %.1f MB (heap %.1f MB), %zu đa giác S2 không dựng được\n",
                     r.method.c_str(), r.mpts, r.pairs, r.diff, r.build_s, r.mem / 1e6, r.heap / 1e6, failed);
@@ -241,12 +237,14 @@ int main(int argc, char** argv) {
     }
   }
   std::ofstream f(out_dir + "/results.csv");
-  f << "layer,method,res,n_points,pairs,throughput_mpts,build_seconds,index_bytes,heap_bytes,diff_vs_planar,s2_build_failures\n";
+  f << "layer,method,res,n_points,pairs,throughput_mpts,build_seconds,index_bytes,heap_bytes,diff_vs_planar,s2_build_failures,"
+       "throughput_best,throughput_q1,throughput_q3,reps\n";
   for (const Row& r : rows)
     f << r.layer << ',' << r.method << ',' << r.res << ',' << r.n_points << ',' << r.pairs << ',' << r.mpts << ',' << r.build_s << ',' << r.mem << ','
-      << r.heap << ',' << r.diff << ',' << r.failed << '\n';
+      << r.heap << ',' << r.diff << ',' << r.failed << ',' << r.best << ',' << r.q1 << ',' << r.q3 << ',' << reps << '\n';
   std::ofstream env(out_dir + "/env.txt");
-  env << "nyc_bench (spec §26, §28, §29)\npoints=" << n << " truth_points=" << n_truth << " reps=" << reps << " grid_deg=" << grid
+  env << "nyc_bench (spec §26, §28, §29, §30)\npoints=" << n << " truth_points=" << n_truth << " reps=" << reps << " grid_deg=" << grid
+      << "\nthroughput_mpts = median of the reps (throughput_best / _q1 / _q3: fastest rep and quartiles)"
       << "\nmột luồng; S2: MutableS2ShapeIndex + S2ContainsPointQuery (CLOSED), S2Builder UNDIRECTED, IdentitySnap\n";
   return tri_bad == 0 ? 0 : 1;
 }

@@ -1,5 +1,6 @@
-juhasz_bench (§15): profile=full, luồng phần cứng 12, canary lúc bắt đầu 3.74484 GHz
+juhasz_bench (§15): profile=full, luồng phần cứng 12, canary lúc bắt đầu 3.93687 GHz
 lưới thô Tri-State phân cấp (§17): BẬT (mặc định)
+số liệu (§30): mỗi pha (dựng, mã hóa, join, gộp) là TRUNG VỊ của các lượt xoay vòng (dựng: tới 5 vòng; pha khác 7 / 5 / 3 lượt theo thời gian ước tính)
 urban: LON_URBAN (ne_10m_urban_areas chứa -0.1276,51.5072), 1000000 điểm hỗn hợp Gaussian 5 cụm (seed 201), res 9 10
 global: lưới Fibonacci toàn cầu, n = 100000 1000000 5000000; BRA res 5 6; ZAF res 6 7
 GEOS 3.13.1-CAPI-1.19.2

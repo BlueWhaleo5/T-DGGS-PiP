@@ -3,47 +3,58 @@
 \paragraph*{Platform}
 All measurements run on one laptop: an AMD Ryzen~5 PRO 7530U (Zen~3, 6 cores, 12 threads, AVX2 and FMA, no AVX-512) under WSL2 on
 Windows~11, compiled with g++~13 at \texttt{-O3} with link-time optimisation and \texttt{-ffp-contract=off}. The machine runs on mains
-power, and the operating-system power log is checked after each run for sleep or throttling events. Because laptop clocks vary, every
-measurement records the core clock estimated by a calibrated integer loop immediately around it: the median is \R{canary_ghz}\,GHz for
-single-thread rows and \R{canary_ghz_mt}\,GHz for multi-thread rows. Libraries: H3 4.1.0 and GEOS 3.13.1, built from source.
+power, and the operating-system power log is checked after each run for sleep or throttling events. Laptop clocks vary; disabling
+frequency boost halved the clock (\R{spec.clock.noboost.1t} instead of \R{spec.clock.boost.1t}\,GHz on one thread, measured over
+20\,s) without making it steadier, and under all-core load it varied more (\R{spec.clock.noboost.mt} against
+\R{spec.clock.boost.mt}\,GHz), so we keep the default setting. Instead, methods are measured in rotation, we report medians, and every
+measurement of the national-boundary benchmark records the core clock estimated by a calibrated loop around it (median \R{canary_ghz}\,GHz
+single-threaded, \R{canary_ghz_mt}\,GHz multi-threaded). Libraries: H3 4.1.0, GEOS 3.13.1 and S2 0.12.0, built from source. All
+throughput figures are single-threaded unless stated otherwise.
 
-\paragraph*{Methods}
+\paragraph*{Multi-polygon joins (NYC)}
+Points are the first \R{nyc.points_m}M yellow-taxi pick-ups of January 2010 inside the New York bounding box. Polygons are three layers
+of the NYC Department of City Planning: boroughs (\R{nyc.boroughs.polys} polygons, \R{nyc.boroughs.vertices} vertices), 2010
+neighbourhood tabulation areas (\R{nyc.neighborhoods.polys}, \R{nyc.neighborhoods.vertices}) and 2010 census blocks
+(\R{nyc.census.polys}, \R{nyc.census.vertices}). This is the workload of ACT~\cite{kipf2020act}, but the boundary files differ (ACT's
+boroughs average 662 vertices), so our numbers are not comparable with ACT's paper. Methods:
 \begin{itemize}
-\item \textbf{Tri-State}: the default configuration described in Secs.~\ref{sec:index}--\ref{sec:query}.
-\item \textbf{Tri-State (no coarse)}: the same index with the coarse raster disabled during the run, isolating its contribution.
-\item \textbf{Juhász (paper table)}: the cell join of~\cite{juhasz2026accelerating}. The cover consists of the cells whose centre lies in the
-  polygon, identical to H3 \texttt{polygonToCells} (we checked the cell sets are equal in every configuration), stored in a key--value hash
-  table probed once per point.
-\item \textbf{Juhász (tuned table)}: the same cover in a key-only table (8 bytes per slot, load $\le 0.7$) probed in batches with software
-  prefetching. It returns identical answers and is our best effort at a strong hash join; better tables may exist, so its results are a
-  lower bound for the approach.
-\item \textbf{GEOS prepared}: \texttt{GEOSPreparedIntersectsXY\_r} through the C API, the exact path used by PostGIS and Shapely.
-\item \textbf{x-slab SIMD}: our implementation of an x-partitioned edge index with about $\sqrt{L}$ slabs and the AVX2 kernel of
-  Sec.~\ref{sec:query-kernel}. It is in the spirit of SIMD slab indexes but is not Simba, and the slab count is not tuned.
+\item \textbf{Tri-State (shared)}: the shared cell table of Sec.~\ref{sec:query-shared} at resolutions 10--12, with geometric cell boxes
+  or with prefix boxes, fed with raw coordinates, with cells at the index resolution, or with stored resolution-15 cells.
+\item \textbf{Shortcut}: the geometric index probed with $\mathrm{parent}_r$ of the resolution-15 cell, i.e.\ stored identifiers without
+  prefix classification. It is wrong by design and timed only for reference.
+\item \textbf{Tri-State (per polygon)}: one index per polygon behind a bounding-box grid with $0.001^\circ$ cells, our earlier design.
+\item \textbf{S2ShapeIndex}: S2's mutable shape index queried with its contains-point query (closed vertex model), with at most 10 or 1
+  edges per index cell, ACT's SI10 and SI1 baselines. As in ACT, S2 receives precomputed \texttt{S2Point}s, so its timing excludes the
+  conversion that ours includes for raw coordinates.
 \end{itemize}
-Both hash-join variants use the vectorised encoder of Sec.~\ref{sec:query-encoder}, so they differ from Tri-State only in the data structure;
-with the reference encoder they would be far slower (Sec.~\ref{sec:results-otf}).
+Each configuration is run \R{nyc.reps} times and the median is reported; the interquartile range is a median of \R{disp.nyc.med}\% of
+the median (at most \R{disp.nyc.max}\%). Memory is the heap growth during construction, measured the same way for every method and
+including the polygons. All \R{nyc.truth_m}M points of every configuration are checked against
+Definition~\ref{def:ref}, pair by pair.
 
-\paragraph*{Polygons and resolutions}
-Seven national boundaries from Natural Earth (1:10m, with holes): VNM, NOR, IDN, CHL, USA, RUS and CAN, with 4{,}141 to 67{,}781 vertices
-(Table~\ref{tab:throughput}). Each country uses a fixed H3 resolution (6 to 9) at which the hash join's table fits in memory; the
-resolution trade-off is studied separately on VNM at resolutions 7--10.
+\paragraph*{Nesting probe}
+For every NYC point we compute its resolution-15 cell and, for $r$ from \R{nest.res.min} to \R{nest.res.max}, probe three indexes both
+with $\mathrm{cell}_r(p)$ and with $\mathrm{parent}_r(\mathrm{cell}_{15}(p))$. The indexes differ only in how they classify cells:
+\emph{hex}, the hexagon through the cell's vertices with straight longitude/latitude edges, where cells inside the polygon join without a
+test and overlapping cells are refined exactly (the semantics of H3~4.2's containment modes~\cite{h3lib}, which we emulate with exact
+predicates because H3~4.1 lacks them); \emph{box}, our certified cell boxes; and \emph{prefix}, our prefix boxes. We count pairs that
+differ from Definition~\ref{def:ref}.
 
-\paragraph*{Workloads}
-\begin{itemize}
-\item \textbf{Uniform in bounding box}: 10M points uniform in the polygon's bounding box (median \R{inside_frac.bbox.med}\% inside).
-\item \textbf{Uniform inside polygon}: 10M points uniform inside the polygon, by rejection sampling with the exact predicate.
-\item \textbf{Near boundary}: 1M points displaced by $10^{-3}$ to $10^{-9}$ degrees from the boundary, including points exactly on vertices
-  and edges. This is the adversarial case for any cell approximation.
-\end{itemize}
-All workloads use fixed seeds. The two uniform workloads bracket typical applications: the first lets the coarse raster discard far-away
-points, the second removes them.
+\paragraph*{Single large polygons}
+Seven national boundaries from Natural Earth (1:10m, with holes), VNM, NOR, IDN, CHL, USA, RUS and CAN, with 4{,}141 to 67{,}781 vertices,
+each at a fixed H3 resolution between 6 and 9, are joined with three workloads: 10M points uniform in the bounding box, 10M points uniform
+inside the polygon, and 1M points displaced by $10^{-3}$ to $10^{-9}$ degrees from the boundary, including points on vertices and edges.
+Methods: Tri-State with and without the coarse raster (\emph{flat}); GEOS \texttt{GEOSPreparedIntersectsXY\_r}; S2ShapeIndex SI1 with
+precomputed \texttt{S2Point}s, as on NYC; and Juhász's cell join~\cite{juhasz2026accelerating}, whose cover is identical to
+\texttt{polygonToCells}, with the key--value hash table of the original (\emph{paper table}) and with a key-only table probed in prefetched
+batches (\emph{tuned}). Both hash joins use our vectorised encoder. The tuned table is our best effort and may not be optimal, so its
+results bound the approach from below. Each configuration is measured in \R{rounds} rounds that run every method once in rotated order,
+and the median round is reported; over \R{disp.bench.rows} single-thread rows the interquartile range is a median of
+\R{disp.bench.med}\% of the median (90th percentile \R{disp.bench.p90}\%), and repeating configurations minutes apart gives a median ratio
+of \R{rep.med} (range \R{rep.min}--\R{rep.max}). The estimated clock stayed within \R{canary.min}--\R{canary.max}\,GHz over all
+single-thread measurements and moved by more than fifteen percent during \R{clock.flag.bench} of them (\R{clock.flag.otf} of the on-the-fly
+measurements). Every answer is checked against Definition~\ref{def:ref} and every row of the exact methods against GEOS. We also repeat the on-the-fly scenarios of~\cite{juhasz2026accelerating}: London's urban area
+with 1M clustered points, and Brazil and South Africa against a global Fibonacci lattice.
 
-\paragraph*{Protocol and correctness}
-Each configuration is warmed up and then measured in five rotating rounds; each round runs every method once in a rotated order, and we
-report the fastest round. Dispersion between rounds is not recorded; repeating the single-thread configurations minutes apart in the same
-session gives a median ratio of \R{rep.med} with a range of \R{rep.min}--\R{rep.max} over \R{rep.pairs} pairs, so differences of
-about 10\% for an individual country should not be over-interpreted. Every answer of every method is compared with the reference predicate (Definition~\ref{def:ref}) on all points, and
-every row of the exact methods is cross-checked against GEOS. The complete benchmark is reproduced by one script in about 27 minutes, and
-every benchmark number, table and plot in this paper is generated from its raw output. Numbers from targeted experiments (profiling,
-ablations, cloud runs) are marked as such and documented with their raw data in the accompanying artifact.
+Every benchmark number, table and plot in this paper is generated from raw output; numbers from targeted experiments (profiling,
+ablations) are marked as such and documented with their data in the accompanying artifact.

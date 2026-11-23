@@ -1,16 +1,18 @@
 Môi trường benchmark Pha 5
 model name	: AMD Ryzen 5 PRO 7530U with Radeon Graphics
 flags (avx*): avx avx2 
-TSC (đo): 1.96539 GHz
+TSC (đo): 1.99632 GHz
 lưới thô Tri-State phân cấp (§17): BẬT (mặc định)
-xung nhịp lõi ước lượng lúc bắt đầu (canary imul+add): 3.88551 GHz (mỗi hàng của results.csv có canary_ghz riêng)
+xung nhịp lõi ước lượng lúc bắt đầu (canary imul+add): 4.06122 GHz (mỗi hàng của results.csv có canary_ghz riêng)
 avx2_supported=1 avx512_supported=0
 đường chính xác cho lane không chắc (s2::ExactFallback): adaptive
 bố cục kho ô biên của tristate* (§21): Succinct (bản ghi 32 byte + bảng cạnh dùng chung); tristate_phase5: Fast
 lưới con mặc định (§12.2): G = 4, ô > 64 khe
 tristate_phase5 (e1/e3/e4/e7, cùng chỉ mục): lưới con 0, tầng C = call, kernel quét = skip, đường chính xác = expansion (engine Pha 4–6)
 bench_mt (§14): chia khúc động parallel_chunks, khúc 16384 điểm, cho MỌI phương pháp; GEOS mỗi luồng một bản PreparedGeometry + context riêng
-bench (phiên bản 2, §22): khối lượng uniform (hộp bao, seed 101), inside (đều trong đa giác, lấy mẫu loại bỏ bằng vị từ exact, seed 105), boundary (seed 102); tristate_flat = cùng chỉ mục, lưới thô tắt trong lúc đo; juhasz_tuned = cùng tập ô, bảng chỉ khóa (8 byte/khe, tải <= 0.7) tra theo lô có prefetch; juhasz = bảng băm của bài (12 byte/khe, tra từng điểm)
+bench (phiên bản 3, §30; khối lượng như phiên bản 2, §22): uniform (hộp bao, seed 101), inside (đều trong đa giác, lấy mẫu loại bỏ bằng vị từ exact, seed 105), boundary (seed 102); tristate_flat = cùng chỉ mục, lưới thô tắt trong lúc đo; juhasz_tuned = cùng tập ô, bảng chỉ khóa (8 byte/khe, tải <= 0.7) tra theo lô có prefetch; juhasz = bảng băm của bài (12 byte/khe, tra từng điểm); s2_si1 = MutableS2ShapeIndex (1 cạnh/ô) + S2ContainsPointQuery CLOSED, S2Point tính sẵn ngoài phép đo (chỉ khi PIP_WITH_S2); không còn slab
+số lượt (§30): bench / bench_res / bench_mt 7 lượt xoay vòng (quick: 3); throughput_mpts = TRUNG VỊ, throughput_best = lượt nhanh nhất, throughput_q1 / _q3 = tứ phân vị; bench_mt ở 1 / 6 / 12 luồng
+S2: có (s2geometry, PIP_WITH_S2)
 GEOS 3.13.1-CAPI-1.19.2
 compiler: 13.3.0
 hardware_concurrency (chỉ ground truth đa luồng): 12

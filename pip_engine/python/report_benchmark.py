@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
-"""Báo cáo của BENCHMARK CHUẨN (cố định): Tri-State so với Juhász, GEOS và slab — một README với Bảng 1–4 và Hình 1–8.
+"""Báo cáo của BENCHMARK CHUẨN (cố định): Tri-State so với Juhász, GEOS và S2 — một README với Bảng 1–4 và Hình 1–8.
 
     python python/report_benchmark.py --dir docs/results/benchmark
 
 Đầu vào: <dir>/results.csv (`phase5_bench bench bench_res bench_mt`) và <dir>/phase5_env.txt. Từ phiên bản 2 (§22) có thêm khối lượng
-«inside» (điểm đều trong đa giác) và hai phép kiểm công bằng (tristate_flat, juhasz_tuned → Bảng 1b); lượt phiên bản 1 vẫn đọc được. Đầu ra:
+«inside» (điểm đều trong đa giác) và hai phép kiểm công bằng (tristate_flat, juhasz_tuned → Bảng 1b). Phiên bản 3 (§30): S2ShapeIndex SI1 thay
+slab, throughput_mpts là TRUNG VỊ của 7 lượt (tứ phân vị ở cột throughput_q1 / _q3). Lượt cũ (có slab) nằm trong history.zip. Đầu ra:
     <dir>/README.md                       báo cáo duy nhất: định nghĩa benchmark, Bảng 1–4, biểu đồ, giới hạn
     <dir>/figures/fig_b1_throughput        thông lượng theo quốc gia và khối lượng
-    <dir>/figures/fig_b2_speed_accuracy    tốc độ so với độ chính xác: 3 phương pháp exact (sai 0) và Juhász theo độ sai
+    <dir>/figures/fig_b2_speed_accuracy    tốc độ so với độ chính xác: 2 phương pháp exact (sai 0) và Juhász theo độ sai
     <dir>/figures/fig_b3_tradeoff_vnm      đánh đổi theo res (VNM): độ sai, bộ nhớ, thông lượng
     <dir>/figures/fig_b4_memory            bộ nhớ chỉ mục theo quốc gia (log)
     <dir>/figures/fig_b5_threads           đa luồng (§14): thông lượng theo số luồng, 4 phương pháp cùng sơ đồ chia khúc
@@ -36,18 +37,19 @@ import report_style as rs  # noqa: E402
 import report_juhasz as rj  # noqa: E402  (Bảng 4, Hình 6–8: thước đo của Juhász, §15)
 
 T = "throughput_mpts"
-METHODS = ["tristate", "juhasz", "geos", "slab"]  # bốn phương pháp chính (Juhász = bảng băm như bài)
-FIG_METHODS = ["tristate", "juhasz", "juhasz_tuned", "geos", "slab"]  # hình có thêm Juhász bảng tối ưu (§22)
-EXACT = ["tristate", "geos", "slab"]
+METHODS = ["tristate", "juhasz", "geos", "s2_si1"]  # bốn phương pháp chính (Juhász = bảng băm như bài)
+FIG_METHODS = ["tristate", "juhasz", "juhasz_tuned", "geos", "s2_si1"]  # hình có thêm Juhász bảng tối ưu (§22)
+EXACT = ["tristate", "geos"]  # exact theo vị từ phẳng; S2 exact theo mô hình cầu (cạnh trắc địa) nên khác ở điểm sát biên
 COUNTRIES = ["VNM", "NOR", "IDN", "CHL", "USA", "RUS", "CAN"]
 WORKLOADS = ["uniform", "inside", "boundary"]
 WL = {"uniform": "điểm đều trong hộp bao", "inside": "điểm đều trong đa giác", "boundary": "điểm sát biên (lệch 1e-3…1e-9°)"}
 WL_SHORT = {"uniform": "đều · hộp bao", "inside": "đều · trong đa giác", "boundary": "sát biên"}
 LABEL = {"tristate": "Tri-State (exact)", "juhasz": "Juhász như bài (tâm ô H3 + hash-join, xấp xỉ)", "geos": "GEOS PreparedGeometry (exact)",
-         "slab": "Slab theo x, SIMD (exact)", "juhasz_tuned": "Juhász, bảng băm tối ưu (xấp xỉ)", "tristate_flat": "Tri-State phẳng (tắt lưới thô)"}
-SHORT = {"tristate": "Tri-State", "juhasz": "Juhász", "geos": "GEOS", "slab": "Slab", "juhasz_tuned": "Juhász tối ưu", "tristate_flat": "Tri-State phẳng"}
+         "s2_si1": "S2ShapeIndex SI1 (exact trên cầu, cạnh trắc địa)", "juhasz_tuned": "Juhász, bảng băm tối ưu (xấp xỉ)",
+         "tristate_flat": "Tri-State phẳng (tắt lưới thô)"}
+SHORT = {"tristate": "Tri-State", "juhasz": "Juhász", "geos": "GEOS", "s2_si1": "S2", "juhasz_tuned": "Juhász tối ưu", "tristate_flat": "Tri-State phẳng"}
 HW = "một luồng"
-EXACT_ERR = 0  # tổng điểm sai của Tri-State, GEOS, slab (đặt trong main từ dữ liệu; mong đợi 0)
+EXACT_ERR = 0  # tổng điểm sai của Tri-State và GEOS (đặt trong main từ dữ liệu; mong đợi 0)
 
 
 class BStyle(rs.Style):
@@ -79,19 +81,20 @@ def table1(df: pd.DataFrame) -> pd.DataFrame:
     for code in [c for c in COUNTRIES if c in set(b.polygon)]:
         for wl in [w for w in WORKLOADS if w in set(b.workload)]:
             q = b[(b.polygon == code) & (b.workload == wl)]
-            tri, juh, geos, slab, juht, flat = (one(q, m) for m in METHODS + ["juhasz_tuned", "tristate_flat"])
+            tri, juh, geos, s2, juht, flat = (one(q, m) for m in METHODS + ["juhasz_tuned", "tristate_flat"])
             if tri is None or juh is None:
                 continue
             v = lambda r, col=T: float(r[col]) if r is not None else nan  # noqa: E731
             rows.append(dict(polygon=code, n_vertices=int(tri.n_vertices), res=int(tri.res), workload=wl, n_points=int(tri.n_points),
                              inside=float((tri.tp + tri.fn) / (tri.tp + tri.tn + tri.fp + tri.fn)),
-                             tri=v(tri), juh=v(juh), geos=v(geos), slab=v(slab), juh_t=v(juht), tri_flat=v(flat),
+                             tri=v(tri), juh=v(juh), geos=v(geos), s2=v(s2), juh_t=v(juht), tri_flat=v(flat),
+                             s2_err=float(s2.err) if s2 is not None else nan,
                              juh_err=float(juh.err), juh_fpr=float(juh.fpr), juh_fnr=float(juh.fnr), tri_ram=v(tri, "ram_bytes"),
-                             juh_ram=v(juh, "ram_bytes"), juh_t_ram=v(juht, "ram_bytes"), geos_ram=v(geos, "ram_bytes"), slab_ram=v(slab, "ram_bytes"),
+                             juh_ram=v(juh, "ram_bytes"), juh_t_ram=v(juht, "ram_bytes"), geos_ram=v(geos, "ram_bytes"), s2_ram=v(s2, "ram_bytes"),
                              canary_ghz=float(tri.canary_ghz), clock_note=str(tri.note) if tri.note == tri.note else ""))
     t = pd.DataFrame(rows)
     if len(t):
-        t["tri_div_juh"], t["tri_div_geos"], t["tri_div_slab"] = t.tri / t.juh, t.tri / t.geos, t.tri / t.slab
+        t["tri_div_juh"], t["tri_div_geos"], t["tri_div_s2"] = t.tri / t.juh, t.tri / t.geos, t.tri / t.s2
         t["tri_div_juh_t"], t["flat_div_juh_t"] = t.tri / t.juh_t, t.tri_flat / t.juh_t
         t["tri_div_flat"], t["juh_t_div_juh"] = t.tri / t.tri_flat, t.juh_t / t.juh
     return t
@@ -156,16 +159,16 @@ def fig_b1(t: pd.DataFrame, st: BStyle, out: Path) -> None:
     keys = [k for k in FIG_METHODS if k != "juhasz_tuned" or t.juh_t.notna().any()]
     fig_w = max(9.0, 1.95 * len(order) + 1.4)
     u, bd = t[t.workload == "uniform"], t[t.workload == "boundary"]
-    lines = rs.wrap([f"{HW}. Tri-State, GEOS, slab: {EXACT_ERR} điểm sai. Nhãn trên cột xanh = Tri-State (Mpts/s); dưới tên quốc gia = độ sai của Juhász "
-                      "(hai bảng của Juhász cho cùng kết quả, chỉ khác tốc độ).",
-                      f"Tri-State ÷ GEOS {rng(t.tri_div_geos, '.1f')}, ÷ slab {rng(t.tri_div_slab)}; ÷ Juhász như bài {rng(u.tri_div_juh)} (đều · hộp bao), "
+    lines = rs.wrap([f"{HW}. Tri-State, GEOS: {EXACT_ERR} điểm sai; S2 (cạnh trắc địa) khác vị từ phẳng ở {rng(bd.s2_err * 100, '.0f', '')}% điểm "
+                      "sát biên. Nhãn trên cột xanh = Tri-State (Mpts/s); dưới tên quốc gia = độ sai của Juhász (hai bảng của Juhász cho cùng kết quả).",
+                      f"Tri-State ÷ GEOS {rng(t.tri_div_geos, '.1f')}, ÷ S2 {rng(t.tri_div_s2)}; ÷ Juhász như bài {rng(u.tri_div_juh)} (đều · hộp bao), "
                       f"{rng(bd.tri_div_juh)} (sát biên, nơi Juhász sai {rng(bd.juh_err * 100, '.0f', '')}%)"
                       + (f"; ÷ Juhász tối ưu {rng(t.tri_div_juh_t)} trên mọi khối lượng." if "juhasz_tuned" in keys else ".")], fig_w)
     hd = rs.head_h(len(lines), len(keys), 3)
     fig_h = 3.35 * len(wls) + hd + rs.FOOT_IN + 0.25
     fig, axes = plt.subplots(len(wls), 1, figsize=(fig_w, fig_h), squeeze=False)
     fig.subplots_adjust(left=0.065, right=0.99, top=1 - hd / fig_h, bottom=(rs.FOOT_IN + 0.25) / fig_h, hspace=0.62)
-    col = {"tristate": "tri", "juhasz": "juh", "juhasz_tuned": "juh_t", "geos": "geos", "slab": "slab"}
+    col = {"tristate": "tri", "juhasz": "juh", "juhasz_tuned": "juh_t", "geos": "geos", "s2_si1": "s2"}
     ymax = float(t[[col[k] for k in keys]].max().max())
     for r, wl in enumerate(wls):
         q = t[t.workload == wl].set_index("polygon").reindex(order)
@@ -179,22 +182,22 @@ def fig_b1(t: pd.DataFrame, st: BStyle, out: Path) -> None:
         ax.tick_params(axis="x", labelsize=8.0)
         ax.set_title(f"{WL[wl]} · {int(q.n_points.max()) / 1e6:g}M điểm mỗi quốc gia" + (f" · {q.inside.median() * 100:.0f}% điểm nằm trong (trung vị)"
                      if wl == "uniform" else ""), loc="left", fontsize=9.2, color=st.t["ink2"], pad=6)
-    rs.header2(fig, st, f"Thông lượng một luồng trên {len(order)} quốc gia: Tri-State so với Juhász, GEOS và slab", lines, 3, keys=keys)
+    rs.header2(fig, st, f"Thông lượng một luồng trên {len(order)} quốc gia: Tri-State so với Juhász, GEOS và S2", lines, 3, keys=keys)
     rs.save(fig, st, out, "fig_b1_throughput", t)
 
 
 def fig_b2(t: pd.DataFrame, st: BStyle, out: Path) -> None:
     wls = [w for w in WORKLOADS if w in set(t.workload)]
     fig_w = 6.5 * len(wls)
-    lines = rs.wrap([f"Mỗi điểm = một quốc gia. Trái: ba phương pháp exact (sai 0, gạch ngang = trung vị); phải: Juhász như bài theo độ sai (log). {HW}."],
+    lines = rs.wrap([f"Mỗi điểm = một quốc gia. Trái: hai phương pháp exact (sai 0, gạch ngang = trung vị); phải: Juhász như bài theo độ sai (log). {HW}."],
                      fig_w)
     handles = [Line2D([], [], lw=0, marker="s" if k == "juhasz" else "o", ms=6.5, mfc=st.color(k), mec=st.t["surface"], mew=1.0, label=LABEL[k])
-               for k in METHODS]
+               for k in EXACT + ["juhasz"]]
     hd = rs.head_h(len(lines), len(handles), 4)
     fig_h = 4.1 + hd + rs.FOOT_IN + 0.3
     fig = plt.figure(figsize=(fig_w, fig_h))
     gs = fig.add_gridspec(1, len(wls), left=0.065, right=0.99, top=1 - hd / fig_h, bottom=(rs.FOOT_IN + 0.3) / fig_h, wspace=0.16)
-    ymax = float(t[["tri", "juh", "geos", "slab"]].max().max()) * 1.12
+    ymax = float(t[["tri", "juh", "geos"]].max().max()) * 1.12
     rows_out = []
     rng_ = np.random.default_rng(7)
     for c, wl in enumerate(wls):
@@ -204,7 +207,7 @@ def fig_b2(t: pd.DataFrame, st: BStyle, out: Path) -> None:
         axr = fig.add_subplot(sub[0, 1], sharey=axl)
         rs.style_axes(axl, st, ylabel="Mpts/s (triệu điểm/giây)" if c == 0 else None)
         for x, m in enumerate(EXACT):
-            col = {"tristate": "tri", "geos": "geos", "slab": "slab"}[m]
+            col = {"tristate": "tri", "geos": "geos"}[m]
             ys = q[col].to_numpy(dtype=float)
             xs = x + rng_.uniform(-0.16, 0.16, len(ys))
             axl.scatter(xs, ys, s=34, color=st.color(m), edgecolor=st.t["surface"], linewidth=0.9, zorder=3)
@@ -244,7 +247,7 @@ def fig_b3(t2: pd.DataFrame, st: BStyle, out: Path) -> None:
         return
     tri, juh = t2[t2.method == "tristate"].sort_values("res"), t2[t2.method == "juhasz"].sort_values("res")
     juht = t2[t2.method == "juhasz_tuned"].sort_values("res")
-    refs = {m: t2[t2.method == m] for m in ("geos", "slab")}
+    refs = {m: t2[t2.method == m] for m in ("geos",)}
     fig_w = 12.6
     r0 = tri.iloc[0]
     j_u_ok = juh[juh.uniform_err <= 0.001]
@@ -253,7 +256,7 @@ def fig_b3(t2: pd.DataFrame, st: BStyle, out: Path) -> None:
         f"Tri-State đúng tuyệt đối ở mọi res: ngay res {int(r0.res)} chỉ cần {rs.mb(r0.ram_bytes)} và đạt {r0.uniform_mpts:.1f} Mpts/s trên điểm đều"
         + (f"; Juhász cần res {int(j_u_ok.iloc[0].res)} ({rs.mb(j_u_ok.iloc[0].ram_bytes)}, {j_u_ok.iloc[0].uniform_mpts:.1f} Mpts/s) để sai ≤ 0.1%."
            if len(j_u_ok) else ".")], fig_w)
-    keys = ["tristate", "juhasz"] + (["juhasz_tuned"] if len(juht) else []) + ["geos", "slab"]
+    keys = ["tristate", "juhasz"] + (["juhasz_tuned"] if len(juht) else []) + ["geos"]
     hd = rs.head_h(len(lines), len(keys), 3)
     fig_h = 2 * 2.75 + hd + rs.FOOT_IN + 0.2
     fig, axes = plt.subplots(2, 2, figsize=(fig_w, fig_h), squeeze=False)
@@ -268,7 +271,7 @@ def fig_b3(t2: pd.DataFrame, st: BStyle, out: Path) -> None:
                         annotation_clip=False)
 
     def ref_lines(ax, vals: dict):
-        """Mốc không phụ thuộc res (GEOS, slab): đường đứt; nhãn ở đầu trái (tránh nhãn cuối đường), mốc thấp nhất ghi dưới đường."""
+        """Mốc không phụ thuộc res (GEOS): đường đứt; nhãn ở đầu trái (tránh nhãn cuối đường), mốc thấp nhất ghi dưới đường."""
         lowest = min(vals, key=vals.get) if vals else None
         for m, y in vals.items():
             ax.axhline(y, color=st.color(m), lw=1.1, ls=(0, (3, 2)), zorder=1)
@@ -291,7 +294,7 @@ def fig_b3(t2: pd.DataFrame, st: BStyle, out: Path) -> None:
     line(ax, list(juh.res), list(juh.boundary_err * 100), "juhasz", dashed=True, label="Juhász · sát biên")
     line(ax, list(juh.res), list(juh.uniform_err * 100), "juhasz", label="Juhász · điểm đều")
     finish(ax, "Độ sai (% điểm, log)", "%", logy=True, fmt=lambda v, _p: f"{v:g}")
-    ax.text(0.02, 0.04, "Tri-State, GEOS, slab: sai 0 ở mọi res", transform=ax.transAxes, fontsize=7.8, color=st.color("tristate"), va="bottom")
+    ax.text(0.02, 0.04, "Tri-State, GEOS: sai 0 ở mọi res", transform=ax.transAxes, fontsize=7.8, color=st.color("tristate"), va="bottom")
     ax = axes[0][1]  # bộ nhớ
     line(ax, ress, list(tri.ram_bytes), "tristate", label="Tri-State")
     line(ax, list(juh.res), list(juh.ram_bytes), "juhasz", label="Juhász")
@@ -323,7 +326,7 @@ def fig_b4(t: pd.DataFrame, st: BStyle, out: Path) -> None:
     lines = rs.wrap([f"Byte của cấu trúc truy vấn sau khi dựng (GEOS: mức tăng heap khi dựng hình học + prepare, gồm cả chi phí bộ cấp phát — đo "
                       f"khác cách với các phương pháp còn lại). Juhász tăng theo res và diện tích (tới {rs.mb(m.juh_ram.max())}"
                       + (f"; bảng tối ưu chỉ lưu khóa: tới {rs.mb(m.juh_t_ram.max())}" if "juhasz_tuned" in keys else "")
-                      + f"); Tri-State {rs.mb(m.tri_ram.min())}–{rs.mb(m.tri_ram.max())}; GEOS và slab chỉ lưu cạnh nên nhỏ nhất."], fig_w)
+                      + f"); Tri-State {rs.mb(m.tri_ram.min())}–{rs.mb(m.tri_ram.max())}; GEOS và S2 (heap khi dựng) lưu cạnh nên nhỏ nhất."], fig_w)
     handles = [Line2D([], [], lw=0, marker="o", ms=7, mfc=st.color(k), mec=st.t["surface"], mew=1.0, label=LABEL[k]) for k in keys]
     hd = rs.head_h(len(lines), len(handles), 2)
     fig_h = 0.42 * len(order) + 0.9 + hd + rs.FOOT_IN
@@ -335,7 +338,7 @@ def fig_b4(t: pd.DataFrame, st: BStyle, out: Path) -> None:
     rows_out = []
     for i, c in enumerate(order):
         y = len(order) - 1 - i
-        vals = {k: float(m.loc[c, {"tristate": "tri", "juhasz": "juh", "juhasz_tuned": "juh_t"}.get(k, k) + "_ram"]) for k in keys}
+        vals = {k: float(m.loc[c, {"tristate": "tri", "juhasz": "juh", "juhasz_tuned": "juh_t", "s2_si1": "s2"}.get(k, k) + "_ram"]) for k in keys}
         ax.plot([min(vals.values()), max(vals.values())], [y, y], color=st.t["grid"], lw=2.0, zorder=1, solid_capstyle="round")
         for k, v in vals.items():
             ax.scatter([v], [y], s=52, color=st.color(k), edgecolor=st.t["surface"], linewidth=1.0, zorder=3)
@@ -359,8 +362,8 @@ def fig_b5(t3: pd.DataFrame, st: BStyle, out: Path) -> None:
     fig_w = 10.5
     top = t3[t3.threads == max(ts)]
     tri_u = top[(top.method == "tristate") & (top.workload == "uniform")]
-    lines = rs.wrap([f"Trung vị 7 quốc gia; mọi phương pháp qua CÙNG sơ đồ chia khúc động (16384 điểm/khúc), đo xoay vòng 5 lượt ở mỗi số luồng; "
-                      f"GEOS mỗi luồng một bản riêng. Tri-State, GEOS, slab: {EXACT_ERR} điểm sai. CPU 6 lõi / 12 luồng; trục tung log."]
+    lines = rs.wrap([f"Trung vị 7 quốc gia; mọi phương pháp qua CÙNG sơ đồ chia khúc động (16384 điểm/khúc), đo xoay vòng 7 lượt (trung vị) ở "
+                      f"mỗi số luồng; GEOS mỗi luồng một bản riêng. Tri-State, GEOS: {EXACT_ERR} điểm sai. CPU 6 lõi / 12 luồng; trục tung log."]
                      + ([f"{max(ts)} luồng: Tri-State {tri_u.mpts.iloc[0]:.0f} Mpts/s trên điểm đều (×{tri_u.speedup.iloc[0]:.1f} so với một luồng)."]
                         if len(tri_u) else []), fig_w)
     keys = [k for k in FIG_METHODS if (t3.method == k).any()]
@@ -421,7 +424,7 @@ def point_counts(df: pd.DataFrame) -> tuple[int, int]:
 
 def readme(df: pd.DataFrame, t: pd.DataFrame, t2: pd.DataFrame, t3: pd.DataFrame, d: Path, env: dict, jz: pd.DataFrame | None = None) -> None:
     jz = pd.DataFrame() if jz is None else jz
-    exact = df[~df.method.str.startswith("juhasz")]
+    exact = df[~df.method.str.startswith("juhasz") & ~df.method.str.startswith("s2_")]
     n_err = int((exact.fp + exact.fn).sum())
     checked = exact[(exact.method != "geos") & exact.vs_geos_mismatch.notna()]
     n_geos = int(checked.vs_geos_mismatch.clip(lower=0).sum())
@@ -435,16 +438,18 @@ def readme(df: pd.DataFrame, t: pd.DataFrame, t2: pd.DataFrame, t3: pd.DataFrame
     def med_rng(s: pd.Series, dgt: int = 2) -> str:
         return f"×{s.median():.{dgt}f} ({rng(s, f'.{dgt}f')})"
 
-    L = ["# Benchmark chuẩn: Tri-State so với Juhász, GEOS và slab", "",
-         f"Một benchmark cố định (phiên bản {2 if 'inside' in wls else 1}) trên **{len(u)} quốc gia thật** (Natural Earth), chạy bằng một lệnh. "
+    L = ["# Benchmark chuẩn: Tri-State so với Juhász, GEOS và S2", "",
+         f"Một benchmark cố định (phiên bản {3 if 's2' in t and t.s2.notna().any() else 2}) trên **{len(u)} quốc gia thật** (Natural Earth), chạy bằng một lệnh. "
          f"Máy: {HW}. Thời điểm: {env.get('when', '-')}. Sinh tự động bởi `python/report_benchmark.py` từ `results.csv` trong thư mục này.", "",
          "## Kết quả chính", "",
-         f"1. **Độ chính xác.** Tri-State, GEOS và slab: **{n_err} điểm sai** trên {n_distinct:,} điểm khác nhau (ground truth chính xác, "
+         f"1. **Độ chính xác.** Tri-State và GEOS: **{n_err} điểm sai** trên {n_distinct:,} điểm khác nhau (ground truth chính xác, "
          f"predicate orient2d; Tri-State được đánh giá {n_evals:,} lần vì phần đa luồng và phần theo res đo lại cùng các điểm). "
-         f"{n_geos} điểm khác GEOS trên {len(checked)} hàng có kiểm chéo với GEOS (mọi hàng của Tri-State, slab và Tri-State phẳng). Juhász sai "
+         f"{n_geos} điểm khác GEOS trên {len(checked)} hàng có kiểm chéo với GEOS (mọi hàng của Tri-State và Tri-State phẳng). S2 (cạnh trắc "
+         f"địa) khác vị từ phẳng ở {rng(bd.s2_err * 100, '.0f', '')}% điểm sát biên. Juhász sai "
          + ", ".join(f"{rng(by[w].juh_err * 100, '.3f' if w != 'boundary' else '.0f', '')}% ({WL[w]})" for w in wls) + ".",
-         f"2. **So với các phương pháp exact cùng loại:** Tri-State nhanh hơn GEOS **{rng(t.tri_div_geos, '.1f')}** và slab "
-         f"**{rng(t.tri_div_slab)}** (trung vị ×{t.tri_div_geos.median():.1f} và ×{t.tri_div_slab.median():.2f}, gộp mọi khối lượng).",
+         f"2. **So với các phương pháp exact:** Tri-State nhanh hơn GEOS **{rng(t.tri_div_geos, '.1f')}** và S2 SI1 "
+         f"**{rng(t.tri_div_s2)}** (trung vị ×{t.tri_div_geos.median():.1f} và ×{t.tri_div_s2.median():.2f}, gộp mọi khối lượng; S2 nhận "
+         "S2Point tính sẵn ngoài phép đo).",
          "3. **So với Juhász như bài** (bảng băm tra từng điểm): Tri-State "
          + "; ".join(f"{med_rng(by[w].tri_div_juh)} trên {WL[w]}" for w in wls)
          + ". Trên điểm sát biên "
@@ -457,7 +462,7 @@ def readme(df: pd.DataFrame, t: pd.DataFrame, t2: pd.DataFrame, t3: pd.DataFrame
                  "(a) *Lưới thô:* Tri-State ÷ chính nó khi tắt lưới thô = "
                  + "; ".join(f"{med_rng(by[w].tri_div_flat)} ({WL_SHORT[w]})" for w in wls)
                  + ". Phần lớn lợi thế trên điểm đều đến từ lưới thô, vì nó trả lời điểm ở xa biên mà không cần mã hóa H3; "
-                 "Juhász, GEOS và slab không có thứ bậc ô tương đương. "
+                 "Juhász và GEOS không có thứ bậc ô tương đương. "
                  "(b) *Bảng băm của Juhász:* cùng tập ô và cùng encoder, nhưng bảng chỉ lưu khóa và tra theo lô có prefetch, nhanh hơn bảng như bài "
                  + "; ".join(f"{med_rng(by[w].juh_t_div_juh)} ({WL_SHORT[w]})" for w in wls)
                  + f" và nhỏ hơn ×{(u.juh_ram / u.juh_t_ram).median():.2f}. "
@@ -483,8 +488,8 @@ def readme(df: pd.DataFrame, t: pd.DataFrame, t2: pd.DataFrame, t3: pd.DataFrame
         k += 1
     L.append(f"{k}. **Bộ nhớ:** Juhász {rs.mb(u.juh_ram.min())}–{rs.mb(u.juh_ram.max())}"
              + (f" (bảng tối ưu {rs.mb(u.juh_t_ram.min())}–{rs.mb(u.juh_t_ram.max())})" if fair else "")
-             + f", Tri-State {rs.mb(u.tri_ram.min())}–{rs.mb(u.tri_ram.max())}; GEOS {rs.mb(u.geos_ram.min())}–{rs.mb(u.geos_ram.max())} và slab "
-             f"{rs.mb(u.slab_ram.min())}–{rs.mb(u.slab_ram.max())} nhỏ nhất (chỉ lưu cạnh) nhưng chậm hơn nhiều (hình 4).")
+             + f", Tri-State {rs.mb(u.tri_ram.min())}–{rs.mb(u.tri_ram.max())}; GEOS {rs.mb(u.geos_ram.min())}–{rs.mb(u.geos_ram.max())} và S2 "
+             f"{rs.mb(u.s2_ram.min())}–{rs.mb(u.s2_ram.max())} nhỏ nhất (lưu cạnh) nhưng chậm hơn nhiều (hình 4).")
     k += 1
     if len(t3):
         tm = int(t3.threads.max())
@@ -496,12 +501,12 @@ def readme(df: pd.DataFrame, t: pd.DataFrame, t2: pd.DataFrame, t3: pd.DataFrame
         L.append(f"{k}. **Đa luồng (Bảng 3, Hình 5):** với {tm} luồng, Tri-State đạt **{cell('tristate', 'uniform', 'mpts'):.0f} Mpts/s** trên điểm đều "
                  f"(×{cell('tristate', 'uniform', 'speedup'):.1f} so với một luồng) và {cell('tristate', 'boundary', 'mpts'):.0f} Mpts/s trên điểm sát biên "
                  f"(×{cell('tristate', 'boundary', 'speedup'):.1f}). Ở cùng số luồng, Tri-State ÷ Juhász như bài"
-                 + (" / Juhász tối ưu" if tuned else "") + " / GEOS / slab = "
+                 + (" / Juhász tối ưu" if tuned else "") + " / GEOS = "
                  + " / ".join([x(cell('juhasz', 'uniform', 'tri_div'))] + ([x(cell('juhasz_tuned', 'uniform', 'tri_div'))] if tuned else [])
-                              + [x(cell('geos', 'uniform', 'tri_div'), 1), x(cell('slab', 'uniform', 'tri_div'))])
+                              + [x(cell('geos', 'uniform', 'tri_div'), 1)])
                  + " trên điểm đều và "
                  + " / ".join([x(cell('juhasz', 'boundary', 'tri_div'))] + ([x(cell('juhasz_tuned', 'boundary', 'tri_div'))] if tuned else [])
-                              + [x(cell('geos', 'boundary', 'tri_div'), 1), x(cell('slab', 'boundary', 'tri_div'))])
+                              + [x(cell('geos', 'boundary', 'tri_div'), 1)])
                  + " trên điểm sát biên (trung vị 7 nước).")
         k += 1
     h = rj.headline(jz)
@@ -520,15 +525,15 @@ def readme(df: pd.DataFrame, t: pd.DataFrame, t2: pd.DataFrame, t3: pd.DataFrame
           "| Phương pháp | **Tri-State** (cấu hình mặc định hiện tại, exact; bố cục kho ô biên "
           + ", ".join(f"`{v}`" for v in sorted(df[df.method == "tristate"].layout.dropna().unique())) + ") · **Juhász** (polyfill H3 theo tâm ô + hash-join, xấp xỉ; dùng CÙNG encoder "
           "H3 vector với Tri-State, nên chỉ khác ở cấu trúc dữ liệu; bảng băm khóa → giá trị tra từng điểm như mô tả của bài) · **GEOS 3.13 PreparedGeometry** "
-          f"(thư viện exact chuẩn mà PostGIS / Shapely dùng) · **Slab theo x** ({env.get('simd', 'SIMD')}; cài đặt của dự án theo hướng phân dải, số dải "
-          "cố định ~√số cạnh, không dò tham số — không phải Simba) |",
+          "(thư viện exact chuẩn mà PostGIS / Shapely dùng) · **S2ShapeIndex SI1** (s2geometry 0.12, tối đa 1 cạnh mỗi ô chỉ mục, "
+          "S2ContainsPointQuery CLOSED; exact trên cầu với cạnh trắc địa nối cùng các đỉnh; S2Point tính sẵn ngoài phép đo như ACT) |",
           *(["| Kiểm tra công bằng (§22) | **Tri-State phẳng** = cùng chỉ mục, tắt lưới thô (§17) trong lúc đo: tách phần lợi thế của thứ bậc ô · "
              "**Juhász tối ưu** = cùng tập ô và cùng encoder, bảng chỉ lưu khóa (8 byte/khe, tải ≤ 0.7) tra theo lô có prefetch: kiểm xem tỉ số với "
              "Tri-State có dựa vào một bảng băm chưa tối ưu hay không. Hai bảng của Juhász cho kết quả giống hệt (cùng độ sai) |"] if fair else []),
           "| Độ đúng | so với ground truth chính xác (x-bucket + orient2d) trên **mọi** điểm; GEOS làm oracle độc lập thứ hai cho mọi hàng của các "
           "phương pháp exact (kể cả Bảng 2) |",
-          "| Đo | Bảng 1–2 một luồng; làm nóng rồi **5 lượt xoay vòng** (mỗi lượt chạy mọi phương pháp, thứ tự xoay), lấy lượt nhanh nhất (không ghi "
-          "độ phân tán giữa các lượt); xung nhịp lõi ghi ở mỗi hàng (`canary_ghz`) |",
+          "| Đo | Bảng 1–2 một luồng; làm nóng rồi **7 lượt xoay vòng** (mỗi lượt chạy mọi phương pháp, thứ tự xoay), số báo cáo là **trung vị** "
+          "(lượt nhanh nhất và tứ phân vị ở cột throughput_best / _q1 / _q3 của results.csv); xung nhịp lõi ghi ở mỗi hàng (`canary_ghz`) |",
           f"| Bảng 2 | VNM, res {', '.join(str(int(r)) for r in sorted(t2.res.unique()) if r > 0) if len(t2) else '-'}; 1M điểm đều trong hộp bao "
           "(seed 103) + 1M điểm sát biên (seed 104) |",
           "| Bảng 3 (đa luồng, §14) | cùng dữ liệu như Bảng 1, khối lượng đều trong hộp bao và sát biên; "
@@ -536,27 +541,22 @@ def readme(df: pd.DataFrame, t: pd.DataFrame, t2: pd.DataFrame, t3: pd.DataFrame
           + " luồng; MỌI phương pháp qua cùng sơ đồ chia khúc động (16384 điểm/khúc, bộ đếm nguyên tử); GEOS mỗi luồng một bản hình học riêng "
           "(context GEOS không dùng chung giữa các luồng được) |",
           *rj.definition_rows(jz),
-          "| Tái lập | `bash scripts/run_benchmark.sh` (WSL; ~27 phút ở ~4 GHz, máy cắm sạc và mở nắp) — đo và sinh lại toàn bộ thư mục này |", "",
+          "| Tái lập | `bash scripts/run_benchmark.sh` (WSL; thời gian xem bench_log.txt; máy cắm sạc và mở nắp) — đo và sinh lại toàn bộ thư mục này |", "",
           "## Bảng 1 — Tốc độ (Mpts/s, một luồng) và độ chính xác", "",
-          f"Tri-State, GEOS, slab: tổng {n_err} điểm sai trên mọi dòng. «÷» = thông lượng Tri-State ÷ phương pháp đó (> 1 là Tri-State nhanh hơn). "
+          f"Tri-State, GEOS: tổng {n_err} điểm sai trên mọi dòng; «S2 khác» = % điểm S2 phân khác vị từ phẳng. «÷» = thông lượng Tri-State ÷ "
+          "phương pháp đó (> 1 là Tri-State nhanh hơn). "
           "Juhász ở bảng này là bảng băm như bài; bản tối ưu ở Bảng 1b. «% trong» = tỉ lệ điểm thật sự nằm trong đa giác.", "",
-          "| Quốc gia | res | Khối lượng | % trong | **Tri-State** | Juhász | Juhász sai | GEOS | Slab | Tri ÷ Juhász | Tri ÷ GEOS | Tri ÷ slab |",
-          "|---|---|---|---|---|---|---|---|---|---|---|---|"]
+          "| Quốc gia | res | Khối lượng | % trong | **Tri-State** | Juhász | Juhász sai | GEOS | S2 | S2 khác | Tri ÷ Juhász | Tri ÷ GEOS | Tri ÷ S2 |",
+          "|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
     for _, r in t.iterrows():
         L.append(f"| {r.polygon} ({int(r.n_vertices):,} đỉnh) | {int(r.res)} | {WL_SHORT[r.workload]} | {r.inside * 100:.1f}% | **{r.tri:.1f}** | {r.juh:.1f} | "
-                 f"{rs.pct(r.juh_err)}% | {r.geos:.2f} | {r.slab:.1f} | {x(r.tri_div_juh)} | {x(r.tri_div_geos, 1)} | {x(r.tri_div_slab)} |")
+                 f"{rs.pct(r.juh_err)}% | {r.geos:.2f} | {r.s2:.2f} | {rs.pct(r.s2_err)}% | {x(r.tri_div_juh)} | {x(r.tri_div_geos, 1)} | {x(r.tri_div_s2)} |")
     for wl in wls:
         s = by[wl]
         L.append(f"| **trung vị** | | {WL_SHORT[wl]} | {s.inside.median() * 100:.1f}% | **{s.tri.median():.1f}** | {s.juh.median():.1f} | "
-                 f"{rs.pct(s.juh_err.median())}% | {s.geos.median():.2f} | {s.slab.median():.1f} | {x(s.tri_div_juh.median())} | "
-                 f"{x(s.tri_div_geos.median(), 1)} | {x(s.tri_div_slab.median())} |")
+                 f"{rs.pct(s.juh_err.median())}% | {s.geos.median():.2f} | {s.s2.median():.2f} | {rs.pct(s.s2_err.median())}% | "
+                 f"{x(s.tri_div_juh.median())} | {x(s.tri_div_geos.median(), 1)} | {x(s.tri_div_s2.median())} |")
     L.append("")
-    worst = t.loc[t.tri_div_slab.idxmax()]
-    if worst.tri_div_slab > 6:
-        L += [f"Slab chậm bất thường ở {worst.polygon} {WL_SHORT[worst.workload]} ({worst.slab:.1f} Mpts/s, Tri ÷ slab {x(worst.tri_div_slab)}). "
-              "Phân dải theo x kém khi đa giác hẹp theo kinh độ nhưng dài theo vĩ độ"
-              + (" (Chile dài khoảng 38° vĩ độ)" if worst.polygon == "CHL" else "")
-              + ": mỗi dải chứa rất nhiều cạnh. Con số này lặp lại ở các phiên đo trước (E7 của Pha 5 và §12.5).", ""]
     if fair:
         L += ["## Bảng 1b — Kiểm tra công bằng: lưới thô và bảng băm của Juhász (Mpts/s, một luồng)", "",
               "Cùng lượt đo và cùng vòng xoay với Bảng 1. **Tri-State phẳng** = cùng chỉ mục nhưng tắt lưới thô (§17), tức Tri-State không có thứ bậc ô. "
@@ -576,10 +576,10 @@ def readme(df: pd.DataFrame, t: pd.DataFrame, t2: pd.DataFrame, t3: pd.DataFrame
               "một Juhász tối ưu hoàn toàn, không phải cận trên.", ""]
     if len(t2):
         L += ["## Bảng 2 — Đánh đổi thời gian · độ chính xác · bộ nhớ theo res (VNM)", "",
-              "GEOS và slab không phụ thuộc res (một dòng mỗi phương pháp). Sai = % điểm phân loại sai so với ground truth. Hàng Tri-State còn được "
+              "GEOS không phụ thuộc res (một dòng). Sai = % điểm phân loại sai so với ground truth. Hàng Tri-State còn được "
               "kiểm chéo với đầu ra GEOS trên cùng điểm.", "",
               "| Phương pháp | res | Bộ nhớ chỉ mục | Điểm đều: Mpts/s | Điểm đều: sai | Sát biên: Mpts/s | Sát biên: sai |", "|---|---|---|---|---|---|---|"]
-        for m in METHODS[:2] + ["juhasz_tuned"] + METHODS[2:]:
+        for m in ["tristate", "juhasz", "juhasz_tuned", "geos"]:
             for _, r in t2[t2.method == m].sort_values("res").iterrows():
                 name = f"**{SHORT[m]}**" if m == "tristate" else SHORT[m]
                 L.append(f"| {name} | {int(r.res) if r.res > 0 else '—'} | {rs.mb(r.ram_bytes)} | {r.uniform_mpts:.1f} | {rs.pct(r.uniform_err)}% | "
@@ -588,8 +588,8 @@ def readme(df: pd.DataFrame, t: pd.DataFrame, t2: pd.DataFrame, t3: pd.DataFrame
     if len(t3):
         tm = int(t3.threads.max())
         tuned = (t3.method == "juhasz_tuned").any()
-        mcols = ["tristate", "juhasz"] + (["juhasz_tuned"] if tuned else []) + ["geos", "slab"]
-        dcols = ["juhasz"] + (["juhasz_tuned"] if tuned else []) + ["geos", "slab"]
+        mcols = ["tristate", "juhasz"] + (["juhasz_tuned"] if tuned else []) + ["geos"]
+        dcols = ["juhasz"] + (["juhasz_tuned"] if tuned else []) + ["geos"]
         L += ["## Bảng 3 — Đa luồng: thông lượng theo số luồng (Mpts/s, trung vị 7 nước)", "",
               "Mỗi ô: thông lượng tổng (×so với một luồng của chính phương pháp đó). «Tri ÷» = Tri-State ÷ phương pháp đó ở CÙNG số luồng. "
               f"Laptop hạ xung nhịp khi chạy toàn lõi; {int(t3.flagged.sum())} phép đo nhiều luồng có xung nhịp đổi > 15% trong lúc đo (vẫn giữ: "
@@ -605,7 +605,7 @@ def readme(df: pd.DataFrame, t: pd.DataFrame, t2: pd.DataFrame, t3: pd.DataFrame
             if not len(q):
                 continue
             L += [f"**{WL[wl]}**", "", "| Luồng | " + " | ".join(f"**{SHORT[m]}**" if m == "tristate" else SHORT[m] for m in mcols) + " | "
-                  + " | ".join(f"Tri ÷ {SHORT[m] if m != 'slab' else 'slab'}" for m in dcols) + " |",
+                  + " | ".join(f"Tri ÷ {SHORT[m]}" for m in dcols) + " |",
                   "|" + "---|" * (1 + len(mcols) + len(dcols))]
             for th in sorted(q.threads.unique()):
                 r = {m: q[(q.method == m) & (q.threads == th)] for m in mcols}
@@ -623,9 +623,9 @@ def readme(df: pd.DataFrame, t: pd.DataFrame, t2: pd.DataFrame, t3: pd.DataFrame
     L += rj.readme_section(jz)
     L += ["## Biểu đồ", "",
           "**Hình 1 — Thông lượng theo quốc gia.** Dưới tên mỗi quốc gia là độ sai của Juhász.", "", "![Hình 1](figures/fig_b1_throughput.png)", "",
-          "**Hình 2 — Tốc độ và độ chính xác.** Trái: ba phương pháp exact (sai 0); phải: Juhász theo độ sai.", "",
+          "**Hình 2 — Tốc độ và độ chính xác.** Trái: hai phương pháp exact (sai 0); phải: Juhász theo độ sai.", "",
           "![Hình 2](figures/fig_b2_speed_accuracy.png)", "",
-          "**Hình 3 — Đánh đổi theo res (VNM).** Độ sai, bộ nhớ và thông lượng; GEOS và slab là mốc nằm ngang.", "",
+          "**Hình 3 — Đánh đổi theo res (VNM).** Độ sai, bộ nhớ và thông lượng; GEOS là mốc nằm ngang.", "",
           "![Hình 3](figures/fig_b3_tradeoff_vnm.png)", "",
           "**Hình 4 — Bộ nhớ chỉ mục.**", "", "![Hình 4](figures/fig_b4_memory.png)", "",
           *(["**Hình 5 — Đa luồng.** Thông lượng theo số luồng, mọi phương pháp ở cùng số luồng (trục log).", "",
@@ -635,15 +635,15 @@ def readme(df: pd.DataFrame, t: pd.DataFrame, t2: pd.DataFrame, t3: pd.DataFrame
           "## Giới hạn", "",
           "- Một máy; Bảng 1–2 một luồng, Bảng 3 tới 12 luồng; số tuyệt đối đổi theo máy. Thứ hạng giữa các phương pháp đã được kiểm lại trên Intel "
           "Xeon 8375C (AVX-512, AWS) ở `docs/spec.md` §10 và §12.5 (trước lưới thô §17 và trước Juhász tối ưu §22).",
-          "- Slab là cài đặt của dự án, không phải Simba, và chưa dò số dải. Juhász như bài được cài theo mô tả của bài báo và dùng encoder vector nhanh "
+          "- S2 trả lời theo mô hình cầu (cạnh trắc địa), nên ở điểm sát biên nó trả lời một câu hỏi khác vị từ phẳng; cột «S2 khác» đo phần đó. "
+          "Juhász như bài được cài theo mô tả của bài báo và dùng encoder vector nhanh "
           "của dự án; bản dùng libh3 gốc chỉ đạt 1.05–1.57 Mpts/s, chậm hơn 8–16 lần (E7 trong `rerun_opt/` của `docs/results/history.zip`).",
           "- Mỗi khối lượng có một mục đích riêng: điểm đều trong hộp bao phần lớn nằm ngoài đa giác (RUS, USA có hộp bao gần trọn 360° kinh độ vì "
           "lãnh thổ vắt qua kinh tuyến 180°), nơi lưới thô trả lời rất rẻ; điểm đều trong đa giác bỏ phần đó; điểm sát biên là kịch bản xấu nhất "
           "cho cách xấp xỉ theo ô. Tỉ lệ ba loại điểm trong dữ liệu thật phụ thuộc ứng dụng.",
           "- res của mỗi quốc gia cố định như thí nghiệm E7 (để bảng băm của Juhász vừa bộ nhớ), không chọn riêng cho từng phương pháp; ảnh hưởng "
           "của res thể hiện ở Bảng 2.",
-          "- Mỗi ô là lượt nhanh nhất của 5 lượt; độ phân tán giữa các lượt không được ghi. Nhiễu giữa hai lượt đo cùng điều kiện là 5–10% "
-          "(`docs/spec.md` §14), với tỉ số gần 1 (Tri ÷ Juhász trên điểm sát biên) trung vị 7 nước dao động tới ±15%.",
+          "- Mỗi ô là trung vị của 7 lượt xoay vòng; tứ phân vị của từng hàng ở results.csv (throughput_q1 / _q3).",
           "- Bộ nhớ của GEOS là mức tăng heap khi dựng (gồm chi phí bộ cấp phát); các phương pháp khác tính bằng số byte của cấu trúc."]
     if len(t3):
         tm = int(t3.threads.max())
@@ -693,13 +693,12 @@ def main() -> None:
     dmi = info.get("dmi", "")
     where = f" (AWS {dmi.split()[-1]})" if ("Amazon" in dmi or "EC2" in dmi) else (", WSL2" if "Ryzen" in model else "")
     HW = f"{model}{where}, {info.get('simd', 'SIMD')}"
-    LABEL["slab"] = f"Slab theo x, {info.get('simd', 'SIMD')} (exact)"
     th = pd.to_numeric(df.threads, errors="coerce").fillna(1) if "threads" in df else pd.Series(1, index=df.index)
     parts = [f"{name} {g.median():.2f} GHz ({g.min():.2f}–{g.max():.2f})" for name, g in
              (("hàng một luồng", df.canary_ghz[th == 1].dropna()), ("hàng nhiều luồng", df.canary_ghz[th > 1].dropna())) if len(g)]
     rs.CLOCK_NOTE = f"Xung nhịp lõi ước lượng (canary): {', '.join(parts)}; {HW}" if parts else HW
     global EXACT_ERR
-    ex = df[~df.method.str.startswith("juhasz")]
+    ex = df[~df.method.str.startswith("juhasz") & ~df.method.str.startswith("s2_")]
     EXACT_ERR = int((ex.fp + ex.fn).sum())
     t, t2, t3 = table1(df), table2(df), table3(df)
     jz = rj.load(a.dir)

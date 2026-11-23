@@ -3055,7 +3055,7 @@ thường lưu MỘT mã ô mịn (res 15) cho mỗi điểm rồi lấy ô thô
 Vùng tiền tố của c (res r): tập điểm p mà ô của p ở một res f ≥ r (do libh3 gán) có c làm tổ tiên theo mã. Các vùng tiền tố LỒNG NHAU ĐÚNG
 (vùng của c là hợp rời vùng của 7 con) — khác vùng hình học.
 
-**Bổ đề.** Trong mặt phẳng gnomonic của mặt icosahedron chứa p, |p − tâm(c)| ≤ ρ·R(c), ρ = √3 / (√7 − 1) ≈ 1.0541, R(c) = bán kính ngoại
+**Bổ đề.** Trong mặt phẳng gnomonic của mặt icosahedron chứa p, |p − tâm(c)| ≤ ρ·R(c), ρ = √3 / (√7 − 1) ≈ 1.0524, R(c) = bán kính ngoại
 tiếp của lục giác c trong mặt phẳng đó.
 
 Chứng minh: libh3 tính ô res f của p bằng làm tròn tọa độ hex2d của p về tâm lưới gần nhất (p cách tâm ô res f ≤ R_f), rồi lấy chữ số từ mịn
@@ -3162,3 +3162,111 @@ Tổ tiên ≠ ô của điểm ở 6.5–6.7% điểm (781 664 – 804 499). S�
 - Tiền tố so với vùng ô hình học, trên 9 cấu hình (3 lớp × res 10–12): thông lượng thô ×0.90–1.14, heap ×1.02–1.07, dựng ×1.2–1.6. Với mã
   res 15 lưu sẵn: ×0.9–2.9 so với mã hóa lại (census r10–r11 không lợi: hộp lớn hơn làm thêm việc ô biên), ×0.87–1.03 so với mã ở đúng res,
   ×0.92–1.01 so với cách tắt (sai), ×1.2–6.5 so với S2 SI1.
+
+## 30. Đối chiếu với một bản đánh giá độc lập: bộ dựng, giao thức đo, S2 trên đa giác quốc gia (2026-11-23)
+
+Lý do: một agent khác đọc codebase và nêu sáu điểm yếu. Phần lớn đã lỗi thời (nó đọc bản bài cũ trong `latex/archive/`) hoặc sai về kỹ
+thuật (lưới thô «chữ nhật», đa thức «bậc 5», khối «16 byte», ρ ≈ 1.52, NYC «10 triệu điểm / dựng 52.5 s»). Các điểm đúng mà dự án chưa xử
+lý được làm ở mục này: (1) lập luận «bộ dựng tìm đủ ô biên» chưa chặt; (2) số Stage 1 trong bài đã cũ; (3) 15/70 hàng on-the-fly một
+luồng bị gắn cờ xung nhịp mà bài không nhắc; (4) con số libh3 lệch bản 80-bit ở 30.2% điểm đối kháng sát tâm mặt (res 15) chưa vào bài;
+(5) baseline x-slab yếu (CHL sát biên 1.43 Mpts/s, dưới cả GEOS) — thay bằng S2; (6) Level 2 «chỉ có mã ô» (không bên nào có tọa độ để lọc
+hộp bao) chưa báo; cộng thêm hai đề xuất về phương pháp đo: báo trung vị kèm tứ phân vị và khóa xung nhịp.
+
+### 30.1 Bộ dựng tìm đủ ô biên (test + sửa `cos(vĩ độ giữa)`)
+
+- **Lập luận đúng là theo VÙNG ô, không theo hộp.** Pha 3 gán In / Out cho ô không phải ô biên bằng PiP exact tại TÂM ô rồi lan qua ô kề
+  không phải ô biên; nên tính đúng chỉ cần mọi ô mà cạnh đi qua vùng lồi của nó (lục giác + độ nới số học, hoặc đa giác 12 cạnh bán kính
+  ρR / cos 15° ≈ 1.09 R của vùng tiền tố) được thăm. Ô chỉ có HỘP lon/lat chạm cạnh (góc hộp; hộp rất rộng ở vĩ độ cao — điều agent kia lo)
+  mà bị bỏ sót vẫn cho đáp án đúng. Cạnh vào vùng ô q tại x ⇒ mẫu gần nhất cách x ≤ nửa bước ⇒ tâm ô của mẫu cách tâm q ≤ 1.09 R + nửa bước
+  + R; tâm ô ngoài vòng 1 cách ≥ 3 R ⇒ đủ khi bước < 1.8 R (bước hiện tại 0.25 / 0.125 cạnh trung bình). Chú thích cũ trong
+  `tri_state_grid.cpp` dùng nửa đường chéo HỘP đo trong mặt phẳng mặt — không đúng nguyên văn ở vĩ độ cao — nay viết lại theo vùng.
+- **Điểm yếu thật:** số mẫu mỗi cạnh dùng `cos(vĩ độ giữa)` nên ở cạnh dài vĩ độ cao, khoảng cách thật giữa hai mẫu ở đầu gần xích đạo tới
+  ~1.9 lần bước danh nghĩa (vẫn trong biên dư). Sửa: `include/pip/dggs/edge_sampling.hpp` (`edge_sample_segments`) dùng cos lớn nhất trên
+  đoạn (= 1 nếu cắt xích đạo) ⇒ khoảng cách mẫu ≤ bước trên mặt cầu (111.32 km/độ ≥ 111.195 của bán kính H3). Builder và raster tham chiếu
+  của test dùng chung hàm.
+- **Test mới** `BuilderCompleteness.EveryCellAnEdgeEntersIsBoundaryAtHighLatitude` (`tests/test_builder_exactness.cpp`): 4 đa giác với cạnh
+  dài 60–88.8° (bắc, nam, zig-zag 80–88.8°, cạnh cắt xích đạo trải 145° vĩ độ), res 0–7, cả vùng ô lẫn vùng tiền tố; điểm NẰM TRÊN cạnh ⇒
+  ô khóa phải là ô biên / Fallback (kiểm cấu trúc), điểm lệch 1e-2 … 1e-9° ⇒ đúng vị từ exact. Trên mã CŨ: 0 ô sót, 0 sai — nhận định «sót ô
+  ở vĩ độ cao» của agent kia không xảy ra.
+- **Độ nhạy của test** (đổi bước chỉ trong bản sao WSL): bước 1 và 2 cạnh trung bình vẫn 0 sót; 4 cạnh ⇒ sót ô và SAI đáp án, lần đầu ở
+  đúng các cạnh dài 60 → 88.5° (đầu gần xích đạo bị lấy mẫu thưa). Biên dư thực tế 8–16 lần (vùng ô) / 16–32 lần (vùng tiền tố).
+- **Chỉ mục không đổi:** công cụ chẩn đoán tạm (không vào repo) dựng 16 cấu hình đa giác đơn (7 nước của benchmark chuẩn, VNM res 7–10,
+  BRA, ZAF, LON_URBAN ở res của Bảng 4) và 24 cấu hình NYC (3 lớp × res 9–12 × vùng ô / vùng tiền tố) bằng bộ dựng cũ và mới: mã băm của
+  tập (đa giác, ô trong) và (đa giác, ô biên) TRÙNG Ở CẢ 40 cấu hình; chỉ số mẫu tăng 0–0.018%. Vì vậy probe đối kháng §25 / §27 và
+  nesting_probe §29.5 vẫn đúng cho bộ dựng mới, không cần chạy lại.
+- 150 test qua.
+
+### 30.2 Giao thức đo (benchmark chuẩn phiên bản 3)
+
+- `phase5_bench`: `measure_rr` / `measure` giữ thời gian MỌI lượt; `throughput_mpts` = TRUNG VỊ, thêm cột `throughput_best`,
+  `throughput_q1`, `throughput_q3`, `rounds` (cuối hàng; tệp cũ không có cột `rounds` thì không được nối thêm); `cycles_per_point` lấy tick
+  của lượt trung vị. bench / bench_res / bench_mt: 7 lượt xoay vòng (trước: 5, lấy nhanh nhất). bench_mt chỉ 1 / 6 / 12 luồng (bài chỉ dùng
+  1 và 12). Bỏ slab khỏi lượt chuẩn (lớp `SlabBaseline` vẫn dùng ở e1–e7).
+- **S2 SI1 trên 7 nước** (`tools/s2_util.hpp` dùng chung với nyc_bench; `phase5_bench` liên kết S2 khi `-DPIP_WITH_S2=ON`, macro
+  `PIP_HAVE_S2`): MutableS2ShapeIndex 1 cạnh / ô + S2ContainsPointQuery CLOSED, S2Point tính sẵn ngoài phép đo như ACT (có lợi cho S2). S2
+  dùng cạnh trắc địa nối cùng các đỉnh nên khác vị từ phẳng ở điểm sát biên: lượt thử VNM (quick) 18% điểm sát biên — không tính vào «điểm
+  sai của phương pháp exact», báo riêng (cột «S2 khác» của README, khóa `s2_err.*` của bài). Có ở bench (không ở bench_res, bench_mt).
+- `juhasz_bench`: mọi pha (dựng tới 5 vòng; mã hóa / join / gộp 7 / 5 / 3 lượt theo thời gian ước tính) là trung vị.
+- `nyc_bench`: `--reps` mặc định 7, `throughput_mpts` = trung vị, thêm `throughput_best`, `_q1`, `_q3`, `reps`.
+- `report_benchmark.py` / `report_style.py` / `latex/scripts/sync_results.py`: S2 thay slab; khóa mới `s2_err.*`, `s1.*` (Stage 1 từ lượt
+  chuẩn), `l2fair.pure*` (Level 2 chỉ có mã ô), `disp.*` (IQR / trung vị), `clock.flag.*`, `canary.*`, `rounds`, `nyc.reps`.
+
+### 30.3 Khóa xung nhịp: thử và bỏ
+
+Canary (chuỗi imul + add như phase5_bench), 20 s, đo mỗi 0.5 s, một luồng và khi 11 luồng khác bận (2026-11-23, cắm sạc):
+
+| Cấu hình nguồn Windows | 1 luồng (GHz) | 12 luồng bận (GHz) |
+|---|---|---|
+| mặc định (Balanced, boost mode 2, trạng thái tối đa 100%) | 3.86–4.11, trung vị 4.03 (dao động 6.1%) | 2.79–3.42, trung vị 3.18 (19.9%) |
+| trạng thái tối đa 99% | 3.83–4.14, trung vị 3.98 (7.9%) — boost KHÔNG tắt | 2.89–3.49 (19.3%) |
+| boost mode 0 (PERFBOOSTMODE, ẩn) | 1.86–2.01, trung vị 1.90 (8.2%) | 1.05–1.85, trung vị 1.71 (46.8%) |
+
+Tắt boost làm máy chậm một nửa mà độ dao động một luồng không giảm, đa luồng tệ hơn ⇒ giữ mặc định; độ ổn định dựa vào đo xoay vòng giữa
+các phương pháp, trung vị + tứ phân vị và canary ghi ở mọi hàng. Cấu hình đã trả về như cũ (trạng thái tối đa 100%, boost mode 2 — nay là
+giá trị riêng của scheme Balanced, bằng đúng giá trị mặc định).
+
+### 30.4 Benchmark chuẩn phiên bản 3 (2026-11-23 12:35–13:00 UTC, 25 phút)
+
+Lượt §27 (2026-11-22 15:29) lưu vào `history.zip` `archive/benchmark_2026-11-22_1529_s27/` trước khi chạy. Nghỉ 7 phút sau bộ test, cắm sạc
+suốt, không có sự kiện Kernel-Power 42 / 105 / 506 / 107 / 507 trong 19:28–20:30 giờ VN. Canary một luồng 3.95–4.11 GHz (trung vị 4.04),
+nhiều luồng trung vị 3.87; **0 hàng bị gắn cờ xung nhịp** (lượt §27: 15/70 hàng on-the-fly một luồng). Độ phân tán: IQR / trung vị của 152
+hàng một luồng (bench + bench_res) trung vị 1.8%, p90 5.9%, tối đa 18%; đo lại cùng cấu hình cách vài phút (56 cặp) ×1.00 (0.89–1.08).
+0 điểm sai của Tri-State và GEOS trên 149 triệu điểm khác nhau, 0 điểm Tri-State khác GEOS (92 hàng kiểm chéo).
+
+Trung vị 7 nước, một luồng (đều trong hộp bao / đều trong đa giác / sát biên):
+
+| | Tri-State | phẳng | Juhász tối ưu | GEOS | S2 SI1 |
+|---|---|---|---|---|---|
+| Mpts/s | 84.1 / 55.2 / 14.0 | 28.2 / 28.6 / 14.9 | 24.4 / 30.3 / 27.0 | 3.73 / 3.04 / 1.70 | 12.2 / 8.52 / 3.82 |
+| Tri ÷ phương pháp | — | ×3.16 / ×2.07 / ×0.98 | ×3.09 / ×1.99 / ×0.65 | ×25.0 / ×17.7 / ×8.08 | ×6.42 / ×5.85 / ×4.55 |
+
+- **S2 trên đa giác quốc gia:** Tri-State nhanh hơn ở MỌI nước và khối lượng (×5.41–10.2 / ×5.08–9.74 / ×3.44–5.33) dù S2 nhận S2Point
+  tính sẵn. S2 khác vị từ phẳng ở 0.00015% / 0.00051% / **21%** (14–24%) điểm — mô hình cạnh trắc địa; heap 1.13–18.1 MB.
+- Juhász tối ưu: Tri-State chậm hơn ở 7/7 nước trên điểm sát biên (×0.42–0.79); bỏ lưới thô thì ×1.13 / ×0.93 trên điểm đều.
+- Stage 1 (bố cục Succinct, mặt nạ chỉ ở ô > 2 khe): phân định 1.4–59% điểm vào đường ô biên với điểm đều (USA, RUS res 6: 56–59%; nước
+  khác 1.4–11%), chỉ 0.19–1.6% điểm sát biên. Số cũ của bài (83.9–89.5% / 5.6–7.7%) đo trên bố cục Fast — đã thay.
+- 12 luồng: 373 Mpts/s điểm đều (×4.9), 68 sát biên (×4.6); Tri ÷ Juhász tối ưu ×2.52 / ×0.54.
+- Level 2 (`adaptive.csv`, 5 cấu hình): cả hai cùng lọc hộp bao ×0.58–0.84 (12 luồng ×0.82–1.00); **chỉ có mã ô, không bên nào lọc
+  ×0.71–1.47, chậm hơn ở 1/5 (LON_URBAN)**; gộp từ tọa độ thô ×0.65–1.35. On-the-fly một lệnh: GEOS nhanh hơn Tri-State ở 6/14 cấu hình
+  (một luồng; lượt §27: 5/14), 4/14 ở 12 luồng; tách pha như bài 12/14.
+
+### 30.5 Lượt NYC (2026-11-23 13:07–13:28 UTC, trung vị 7 lượt)
+
+Lượt §29.6 lưu vào `history.zip` `archive/nyc_2026-11-23_1205_s29/`. 12 triệu điểm, kiểm trên cả 12 triệu, res 10–12, lưới lọc 0.001°.
+IQR / trung vị: trung vị 2.6%, tối đa 10%. Mọi hàng Tri-State trừ cách tắt: 0 cặp khác vị từ exact phẳng; S2 khác 128 cặp (census), 16
+(neighborhoods). Cách tắt trên chỉ mục hộp ô: census 127 / 258 / 2 cặp sai ở r10 / r11 / r12 — trùng hàng «box» của nesting_probe §29.5.
+
+- Bảng chung thô ÷ S2 SI1 ở res tốt nhất: ×2.4 (boroughs r11: 28.4 so với 11.9 Mpts/s), ×3.0 (neighborhoods r12: 19.9 so với 6.64),
+  ×3.4 (census r12: 5.9 so với 1.74). Neighborhoods nay tốt nhất ở r12 (lượt §29.6: r11).
+- Vùng tiền tố so với vùng ô: thông lượng thô ×0.88–1.00, heap ×1.02–1.07, dựng ×1.2–1.6. Mã res 15 lưu sẵn: ×0.9–2.8 so với mã hóa lại,
+  ×0.86–1.02 so với mã đúng res, ×0.89–1.02 so với cách tắt (sai), ×1.1–6.7 so với S2 SI1.
+
+### 30.6 Bài báo
+
+- Số đi vào bài qua `sync_results.py` (khóa mới ở 30.2). Abstract giữ nguyên câu chữ; bốn con số đổi theo lượt mới: ×2.3–3.3 → ×2.4–3.4 và
+  tới ×6.5 → ×6.7 (so với S2), ×7.86–24.11 → ×8.08–24.99 (GEOS), ×0.64 → ×0.65 (Juhász tối ưu, sát biên).
+- Mục 3: định nghĩa Cbnd viết lại theo điều bộ dựng thật sự bảo đảm; thêm tiểu mục Construction (lập luận theo vùng ô, biên dư ≥ 8 lần
+  từ test). Mục 5: trường hợp (b) của chứng minh theo vùng lồi; test bộ dựng; con số 30.2% / 0.34%. Mục 6: thử nghiệm xung nhịp, trung vị
+  + IQR, S2 thay x-slab. Mục 7: S2 trên đa giác quốc gia, Level 2 chỉ có mã ô, Stage 1 từ lượt chuẩn, câu «Tri-State nhanh hơn ×0.97»
+  sửa thành «đạt ×0.97 thông lượng». `spec_numbers.tex` bỏ 21 khóa không còn dùng (gồm số Stage 1 cũ). PDF 10 trang (tài liệu tham khảo
+  ở trang 10), 0 dòng tràn lề, lint 0 lỗi.
