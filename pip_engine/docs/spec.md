@@ -2916,7 +2916,7 @@ không chạm tới nguyên nhân (mỗi đa giác một chỉ mục, §26.3). B
 - Mô hình chi phí hiệu chỉnh trên chính tập đa giác của benchmark (27.4): cần kiểm trên dữ liệu ngoài tập (vd. NYC, đa giác tổng hợp).
 - Census NYC vẫn là điểm yếu (cần bảng khối chung cho nhiều đa giác, §26.4).
 
-## 28. Bảng khối dùng chung cho join nhiều đa giác (THIẾT KẾ — chưa cài)
+## 28. Bảng khối dùng chung cho join nhiều đa giác (đã cài: M1, M3 — kết quả ở §28.7)
 
 Mục tiêu (quyết định 2026-11-22, hướng B): sửa điểm yếu §26 — join nhiều đa giác nhỏ (NYC census 38 797 đa giác) — để join của Tri-State
 vượt S2ShapeIndex rõ rệt trên đúng kịch bản cộng đồng dùng (ACT, EDBT'20). Mốc dừng: sau ~4 tuần, census ≥ ~×0.8 của S2 thì viết bài
@@ -3033,3 +3033,132 @@ pháp như nhau:
 - Heap census r11 còn lại (đo riêng từng phần, `heap_parts`): kho Succinct riêng của 38 797 đa giác (nhiều cấp phát nhỏ), AcceleratedPip
   30 MB, bản sao đa giác 10.5 MB, bảng chung ~10 MB. Có thể giảm thêm bằng một kho ô biên liền cho mọi đa giác (chưa làm).
 - res 10 không có lợi cho census (ô ≈ cỡ khối phố: 6.5 kiểm ô biên mỗi điểm, §28.1): chọn res cho nhiều đa giác nhỏ phải theo cỡ đa giác.
+
+## 29. Phân loại ô theo vùng tiền tố: join chính xác trên mã ô H3 lưu sẵn ở mọi res (2026-11-23)
+
+Lý do: đánh giá khả năng nhận bài ở SSTD (tính mới ~2–2.5/5 vì gần ACT) — cần một đóng góp kỹ thuật mà ACT / S2 không có. Dữ liệu dùng H3
+thường lưu MỘT mã ô mịn (res 15) cho mỗi điểm rồi lấy ô thô bằng `cellToParent` (phép bit). Nhưng phân cấp H3 KHÔNG lồng nhau về hình học:
+ô con không nằm gọn trong ô cha.
+
+### 29.1 Hiện tượng (đo)
+
+- `cellToParent(latLngToCell(p, f), r) ≠ latLngToCell(p, r)` ở **6.2–7.5% điểm** với mọi r = 0..14 và f > r (test `PrefixBox.*`, 65 000 điểm
+  mỗi res, gồm biên mặt / đỉnh / dải cực); 6.4% ở res 9/11/12 với điểm đều toàn cầu và quanh NYC (h3-py 4.1.2, 100 000 điểm mỗi res).
+- Hệ quả: một chỉ mục phân loại theo vùng ô hình học (§19: hộp của `cellToBoundary(c)`) KHÔNG được bảo đảm đúng khi tra bằng tổ tiên của mã
+  mịn. Census r11, 3 triệu điểm taxi đầu: bảng chung §28 tra bằng tổ tiên của mã res 15 cho **75 cặp khác vị từ exact phẳng** (73 cặp mất);
+  tra bằng mã ở đúng res: 0. Boroughs: 0 cặp sai (ít ranh giới). Test sao 2 km, 13 000 điểm sát cạnh có tổ tiên ≠ ô hình học: 1 sai ở r11.
+  Lỗi hiếm vì hộp lon/lat của lục giác rộng hơn lục giác; một hệ phân loại theo đúng hình lục giác (ô «lõi» nằm trọn trong đa giác) sai
+  nhiều hơn 4.6–112 lần trên census (29 lần ở r11) — đo ở §29.5.
+
+### 29.2 Bổ đề vùng tiền tố
+
+Vùng tiền tố của c (res r): tập điểm p mà ô của p ở một res f ≥ r (do libh3 gán) có c làm tổ tiên theo mã. Các vùng tiền tố LỒNG NHAU ĐÚNG
+(vùng của c là hợp rời vùng của 7 con) — khác vùng hình học.
+
+**Bổ đề.** Trong mặt phẳng gnomonic của mặt icosahedron chứa p, |p − tâm(c)| ≤ ρ·R(c), ρ = √3 / (√7 − 1) ≈ 1.0541, R(c) = bán kính ngoại
+tiếp của lục giác c trong mặt phẳng đó.
+
+Chứng minh: libh3 tính ô res f của p bằng làm tròn tọa độ hex2d của p về tâm lưới gần nhất (p cách tâm ô res f ≤ R_f), rồi lấy chữ số từ mịn
+lên thô bằng `_upAp7`/`_upAp7r` trên CÙNG mặt phẳng; chữ số k là hiệu (đã chuẩn hóa) giữa tâm ô res k và tâm con-giữa của cha — luôn là 0 hoặc
+một vectơ đơn vị lưới (nếu không, libh3 trả chữ số không hợp lệ). Vectơ đơn vị lưới ở res k dài √3·R_k, và R_k = R_r·7^{−(k−r)/2} (lưới
+mọi res đều trong cùng mặt phẳng, khẩu độ 7). Vậy |p − tâm(c)| ≤ Σ_{k=r+1}^{f} √3 R_k + R_f = ρR_r(1 − s^n) + R_r s^n < ρR_r với
+s = 7^{−1/2}, n = f − r (vì ρ = √3·s/(1 − s) > 1). Đo được: tối đa 1.047 (h3-py, 300 000 điểm).
+
+Giới hạn: lập luận chỉ dùng một mặt phẳng. Điểm của mặt g khác có thể nhận c làm tổ tiên chỉ khi tâm của c (biểu diễn trên g) cách tam giác của
+g ≤ ρR; nên đòi tâm c cách mọi đường phân giác (tâm f, tâm g) quá 2.5·ρ·R, ngược lại ô đi Fallback (exact toàn đa giác). Ngũ giác và ô có đỉnh
+méo (cắt cạnh mặt) cũng Fallback. Sai số số học của latLngToCell (§25, quanh tâm mặt) vẫn nằm trong độ nới acos.
+
+### 29.3 Cài đặt
+
+- `prefix_box_deg(c)` (`src/delta_bound.cpp`): chiếu tâm và 6 đỉnh của c lên mặt phẳng tiếp xúc tại tâm mặt gần nhất (x = v / (v·F)), lấy R,
+  dựng đa giác 12 cạnh ngoại tiếp đĩa ρR (bán kính đỉnh ρR / cos 15° · (1 + 1e-9)), đưa về cầu (cạnh thẳng ↔ cung tròn lớn), lấy hộp cung như
+  §19 (tách thành `arc_polygon_box_deg`, dùng chung với `cell_box_deg`), hợp với hộp ô hình học. Hộp chứa cả vùng ô hình học nên MỘT chỉ mục
+  trả lời đúng cho cả `latLngToCell(p, r)` lẫn tổ tiên của mã mịn hơn.
+- `TriStateOptions::prefix_cells` / `PolygonJoin::Options::prefix_cells` (mặc định false). Bộ dựng: hộp tiền tố; bước lấy mẫu cạnh 0.125 cạnh
+  (thay 0.25) để vòng 1 quanh ô của mẫu vẫn đủ (1.54R + nửa bước + R ≤ 2.63R < 3R — tâm gần nhất ngoài vòng 1; vòng 2 cho đúng cùng chỉ mục
+  nhưng dựng chậm hơn 1.5 lần). Loang vùng trong không đổi (hộp hai ô kề nhau chồng lên nhau).
+- `PolygonJoin::join(..., cells)`: khi prefix_cells, `cells` ở mọi res ≥ res() — tổ tiên lấy bằng `CellBlockCodec::ancestor` (ghi đè trường res,
+  đặt chữ số mịn hơn thành 7), ở cả bảng chung lẫn đường cũ.
+- Test: `PrefixBox.ContainsEveryPointWhoseFineCellDescendsFromTheCell` (res 0..14, mọi điểm nằm trong hộp tiền tố của tổ tiên, hộp tiền tố ⊇
+  hộp ô), `PrefixBox.IndexExactWhenQueriedWithAncestorsOfFineCells`, `PolygonJoin.PrefixCellsExactWithFineCellIds` (mã res 15 và res + 3, bảng
+  chung và đường cũ). 149 test qua.
+- `tools/nyc_bench`: thêm `tristate_shared_anc15` (cách tắt trên chỉ mục vùng ô hình học — đo số cặp sai), `tristate_shared_prefix` (tọa độ
+  thô) và `tristate_shared_prefix_h3_15` (mã res 15 nguyên, lấy tổ tiên trong phép đo).
+
+### 29.4 Đo thăm dò (3 triệu điểm, 1 lượt, máy đang chậm hơn lượt §28.7 — chỉ so trong cùng lượt)
+
+| Lớp, res | bảng chung thô | mã đúng res | tổ tiên res 15, chỉ mục hình học | vùng tiền tố thô | vùng tiền tố, mã res 15 | S2 SI1 |
+|---|---|---|---|---|---|---|
+| census r11 | 3.79 | 3.94 | 3.84 (**75 cặp sai**) | 3.20 | **3.77** | 1.49 |
+| boroughs r11 | 19.98 | 45.33 | 38.08 (0 sai) | 19.73 | **43.81** | 9.85 |
+| boroughs r12 | 18.67 | 42.25 | 35.05 (0 sai) | 18.93 | **41.11** | 9.85 |
+| census r12 | 4.29 | 4.68 | 4.99 (0 sai) | 4.61 | **5.24** | 1.42 |
+| census r13 | 4.69 | 6.14 | 5.22 (**16 cặp sai**) | 4.60 | **5.86** | 1.42 |
+| neighborhoods r11 | 14.10 | 21.35 | 18.20 (0 sai) | 13.31 | **19.95** | 5.50 |
+| neighborhoods r12 | 13.79 | 21.32 | 17.16 (0 sai) | 14.06 | **21.44** | 5.50 |
+
+Ba lượt riêng (census r11 + boroughs; census r12/r13 + neighborhoods), S2 SI1 đo trong từng lượt. Số tuyệt đối thấp hơn lượt §28.7 (census r12
+bảng chung 4.29 so với 6.03): máy chậm hơn trong phiên này — chỉ so trong cùng lượt.
+
+- **Không phải kỹ thuật tăng tốc.** Cùng đầu vào tọa độ thô, vùng tiền tố so với vùng ô hình học: −16% … +7% (trung vị ≈ −1%; lượt một lần
+  nhiễu cỡ ±10%); heap +4–11%; dựng chậm 1.2–1.7×.
+- Với mã res 15 lưu sẵn: ×1.0–2.2 so với mã hóa lại từ tọa độ (boroughs ×2.2, neighborhoods ×1.4–1.6, census ×1.0–1.25); trong khoảng
+  −7% … +12% của mã ở ĐÚNG res chỉ mục (trường hợp tốt nhất, cần một cột mã cho mỗi res chỉ mục); lượt thăm dò thấy nhanh hơn cách tắt ở 6/7
+  cấu hình, nhưng lượt chuẩn §29.6 KHÔNG xác nhận (chậm hơn cách tắt 0–8%) — đó là nhiễu của lượt một lần. So với S2 SI1: ×2.5–4.4 (mã res
+  15), ×2.0–3.2 (tọa độ thô).
+- Cận trên của phân cấp nhiều mức kiểu ACT: census r13 một mức chỉ hơn r12 +9% (thô) / +31% (mã sẵn), heap ×1.9 (374 / 194 MB). Chỉ mục
+  nhiều mức không nhanh hơn mức mịn nhất của nó ⇒ trên census chỉ có thể tiết kiệm bộ nhớ so với r13, không thêm tốc độ đáng kể. Không làm
+  trước hạn nộp 06/12.
+- Chưa làm: lượt chuẩn 12 triệu điểm × 3 lượt.
+
+### 29.5 Cách tắt sai bao nhiêu khi chỉ mục phân loại theo đúng hình lục giác (`tools/nesting_probe`, 12 triệu điểm)
+
+`nesting_probe` (2026-11-23; `docs/results/nesting/`: nesting.csv, log.txt, env.txt) đếm cặp khác vị từ exact phẳng trên toàn bộ 12 triệu
+điểm taxi, ba lớp NYC, res 9–12, cho ba cách phân loại ô của chỉ mục, mỗi cách tra bằng ô của điểm ở đúng res (đối chứng) và bằng tổ tiên
+của mã res 15 (cách tắt):
+- `hex`: «ô lõi» theo ĐÚNG hình lục giác — đa giác cellToBoundary cạnh thẳng trong lon/lat (như phép đa giác của libh3 và chế độ
+  CONTAINMENT_FULL / OVERLAPPING của `polygonToCellsExperimental` ở H3 ≥ 4.2; bản libh3 4.1.0 của dự án chưa có nên mô phỏng, quan hệ lục
+  giác–đa giác tính exact bằng orient2d) nằm trọn trong đa giác → nhận cặp ngay; giao biên → kiểm exact; không giao → bỏ.
+- `box`: Tri-State vùng ô hình học (§19). `prefix`: Tri-State vùng tiền tố (§29). Cả hai qua PolygonJoin bảng chung.
+
+Tổ tiên ≠ ô của điểm ở 6.5–6.7% điểm (781 664 – 804 499). Số cặp sai khi tra bằng tổ tiên (tổng 11.94 triệu cặp đúng mỗi lớp; thừa / thiếu):
+
+| Lớp | res 9 | res 10 | res 11 | res 12 |
+|---|---|---|---|---|
+| census, hex | **66 675** (2 / 66 673) | **14 206** (26 / 14 180) | **7 585** (2 153 / 5 432) | **1 111** (358 / 753) |
+| census, box | 14 636 | 127 | 258 | 2 |
+| neighborhoods, hex | **6 471** (2 696 / 3 775) | **798** | **844** | **116** |
+| neighborhoods, box | 5 | 0 | 0 | 0 |
+| boroughs, hex | 2 | 1 | 1 | 1 |
+| boroughs, box | 1 | 0 | 0 | 0 |
+| mọi lớp, prefix | 0 | 0 | 0 | 0 |
+
+- Đối chứng (tra bằng ô của điểm ở đúng res): **0 cặp sai ở mọi lớp, mọi res, cả ba cách** — lỗi hoàn toàn do phân cấp không lồng nhau.
+- Phân loại theo đúng lục giác sai nhiều hơn phân loại theo hộp ô 29× (census r11), 112× (census r10), 4.6× (census r9): hộp lon/lat rộng
+  hơn lục giác nên vô tình che phần lớn độ lệch. Census r11: 7 585 cặp sai = 0.064% số cặp; r9 (ô lớn hơn khối phố): 0.56%. Sai cả hai chiều
+  (thừa và thiếu), nên không thể sửa bằng một phép lọc sau.
+- Phần cặp nhận thẳng từ ô lõi (hex): census 1.5 / 2.0 / 10.6 / 36.5% (r9–r12), neighborhoods 39 / 73 / 83 / 90%, boroughs 95–100%.
+- Kết luận cho bài: một pipeline exact «tự nhiên» trên H3 (ô lõi + kiểm exact ô biên) mất tính chính xác khi điểm được khóa bằng mã mịn lưu
+  sẵn; phân loại theo vùng tiền tố (Bổ đề §29.2) cho 0 cặp sai ở mọi cấu hình (3 lớp × 4 res, tra bằng ô của điểm và bằng tổ tiên; thêm 9
+  cấu hình mã res 15 ở §29.6).
+
+### 29.6 Lượt NYC chuẩn (2026-11-23 12:05; `docs/results/nyc/`)
+
+12 triệu điểm, kiểm đúng sai trên CẢ 12 triệu điểm (lượt §28.7 cũ: 5 triệu điểm, kiểm 1 triệu — đã lưu `history.zip`
+`archive/nyc_2026-11-23_s28/`), 3 lượt lấy nhanh nhất, một luồng, res 10/11/12, lưới lọc 0.001°. Cắm điện suốt, không có sự kiện Kernel-Power
+42/105/506; nghỉ ~28 phút sau lượt đa luồng trước. Số đi vào bài qua `latex/scripts/sync_results.py` (khóa `nyc.*`, `nest.*`).
+
+| Lớp, res | bảng chung thô | mã đúng res | cách tắt (sai) | tiền tố thô | tiền tố, mã res 15 | S2 SI1 | heap chung / tiền tố MB |
+|---|---|---|---|---|---|---|---|
+| boroughs r11 | **26.25** | 77.37 | 78.81 (0) | 28.84 | **75.61** | 11.58 | 13.8 / 14.4 |
+| neighborhoods r11 | **18.50** | 31.59 | 29.99 (0) | 17.89 | 27.45 | 6.76 | 20.5 / 21.8 |
+| neighborhoods r12 | 18.08 | 33.40 | 34.02 (0) | 20.70 | **34.34** | 6.76 | 31.1 / 32.6 |
+| census r11 | 4.32 | 4.85 | 4.36 (**258**) | 3.88 | 4.26 | 1.74 | 130.5 / 140.0 |
+| census r12 | **5.81** | 6.83 | 6.78 (**2**) | 5.49 | **6.48** | 1.74 | 194.4 / 205.1 |
+
+- Mọi hàng Tri-State trừ cách tắt: 0 cặp khác vị từ exact phẳng trên 12 triệu điểm. S2 SI1 / SI10 khác 128 cặp (census) và 16 cặp
+  (neighborhoods) — mô hình cạnh trắc địa (§26).
+- Bảng chung thô ÷ S2 SI1 ở res tốt nhất của mỗi lớp: ×2.3 (boroughs r11), ×2.7 (neighborhoods r11), ×3.3 (census r12).
+- Tiền tố so với vùng ô hình học, trên 9 cấu hình (3 lớp × res 10–12): thông lượng thô ×0.90–1.14, heap ×1.02–1.07, dựng ×1.2–1.6. Với mã
+  res 15 lưu sẵn: ×0.9–2.9 so với mã hóa lại (census r10–r11 không lợi: hộp lớn hơn làm thêm việc ô biên), ×0.87–1.03 so với mã ở đúng res,
+  ×0.92–1.01 so với cách tắt (sai), ×1.2–6.5 so với S2 SI1.

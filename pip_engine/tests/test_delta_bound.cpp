@@ -16,6 +16,8 @@
 #include <vector>
 
 #include "coarse_util.hpp"
+#include "data_generator.hpp"
+#include "pip/core/accelerated_pip.hpp"
 #include "pip/core/exact_predicates.hpp"
 #include "pip/dggs/delta_bound.hpp"
 #include "pip/dggs/tri_state_grid.hpp"
@@ -361,6 +363,95 @@ TEST(CellBox, IndexExactWherePolygonEdgeSeparatesMisplacedPointFromItsCell) {
   EXPECT_GT(cases, 0u) << "không tìm được điểm bị libh3 gán nhầm ô: test không còn kiểm §25";
   EXPECT_EQ(wrong, 0u) << wrong << " / " << cases << " điểm bị gán nhầm ô cho kết quả sai";
   std::printf("[cellbox-centre] đầu-cuối res %d: %zu điểm bị gán nhầm ô có cạnh đa giác chen giữa, %zu kết quả sai\n", res, cases, wrong);
+}
+
+// §29: hộp vùng tiền tố chứa mọi điểm mà ô của nó ở một res mịn hơn bất kỳ có c làm tổ tiên theo mã, và chứa hộp ô hình học. Đếm cả phần
+// điểm mà tổ tiên theo mã khác ô hình học (phân cấp H3 không lồng nhau) — đó là các điểm làm sai một chỉ mục dựng theo vùng ô hình học.
+TEST(PrefixBox, ContainsEveryPointWhoseFineCellDescendsFromTheCell) {
+  std::mt19937_64 rng(29);
+  const int n = pip_test::scaled(40000);
+  for (int res = 0; res <= 14; ++res) {
+    const coarse_test::Pts p = test_points(rng, n);
+    std::uniform_int_distribution<int> fine(res + 1, 15);
+    std::size_t checked = 0, outside = 0, fb = 0, differ = 0, not_superset = 0;
+    double worst = 0.0;
+    for (std::size_t i = 0; i < p.size(); ++i) {
+      LatLng ll{p.lat[i] / kR2D, p.lon[i] / kR2D};
+      const int f = fine(rng);
+      CellId cf = 0, c = 0, geo = 0;
+      ASSERT_EQ(latLngToCell(&ll, f, &cf), E_SUCCESS);
+      ASSERT_EQ(cellToParent(cf, res, &c), E_SUCCESS);
+      ASSERT_EQ(latLngToCell(&ll, res, &geo), E_SUCCESS);
+      differ += c != geo;
+      BBox b, bc;
+      if (!prefix_box_deg(c, b)) {
+        ++fb;
+        continue;
+      }
+      ++checked;
+      if (cell_box_deg(c, bc) && (bc.xmin < b.xmin || bc.ymin < b.ymin || bc.xmax > b.xmax || bc.ymax > b.ymax)) ++not_superset;
+      if (!inside(b, p.lon[i], p.lat[i])) {
+        ++outside;
+        worst = std::max({worst, b.xmin - p.lon[i], p.lon[i] - b.xmax, b.ymin - p.lat[i], p.lat[i] - b.ymax});
+      }
+    }
+    EXPECT_EQ(outside, 0u) << "res " << res << ": " << outside << " điểm nằm ngoài hộp tiền tố của tổ tiên (vượt " << worst << "°)";
+    EXPECT_EQ(not_superset, 0u) << "res " << res;
+    // Ô sát cạnh mặt (≤ 2.5ρR) đi Fallback: ở res 0–2 đó là phần lớn mặt cầu (và 40% điểm thử nằm ở biên mặt / đỉnh / dải cực theo chủ đích).
+    if (res >= 3) {
+      EXPECT_GT(checked, p.size() / 2) << "res " << res << ": quá nhiều ô Fallback";
+    }
+    std::printf("[prefixbox] res %2d: %zu điểm trong hộp tiền tố, %zu ở ô Fallback; tổ tiên theo mã ≠ ô hình học ở %.2f%% điểm\n", res,
+                checked, fb, 100.0 * static_cast<double>(differ) / static_cast<double>(p.size()));
+  }
+}
+
+// §29: ca đầu-cuối. Chỉ mục dựng theo vùng tiền tố trả đúng vị từ exact khi tra bằng tổ tiên của ô res 15; chỉ mục dựng theo vùng ô hình
+// học thì sai ở một số điểm (đó là cách làm phổ biến: lưu mã res 15 rồi cellToParent).
+TEST(PrefixBox, IndexExactWhenQueriedWithAncestorsOfFineCells) {
+  const Polygon poly = pip::gen::make_star_polygon(400, 7, 106.0, 16.0, 0.02, 0.4);  // ~2 km, cạnh ~30–300 m
+  const AcceleratedPip gt(poly);
+  std::mt19937_64 rng(291);
+  std::normal_distribution<double> jitter(0.0, 1e-4);  // ~10 m quanh cạnh: ô biên và ô kề ô biên ở res 9..12
+  for (int res : {9, 11, 12}) {
+    TriStateOptions o_pref, o_geo;
+    o_pref.prefix_cells = true;
+    const TriStateIndex ip = TriStateIndex::build(poly, res, o_pref), ig = TriStateIndex::build(poly, res, o_geo);
+    std::size_t n = 0, wrong_pref = 0, wrong_geo = 0, differ = 0;
+    std::vector<double> lon, lat;
+    std::vector<CellId> anc;
+    const auto& ring = poly.rings[0];
+    std::uniform_real_distribution<double> t01(0.0, 1.0);
+    for (int k = 0; k < pip_test::scaled(200000); ++k) {
+      const Point& a = ring[k % ring.size()];
+      const Point& b = ring[(k + 1) % ring.size()];
+      const double t = t01(rng);
+      const double x = a.x + t * (b.x - a.x) + jitter(rng), y = a.y + t * (b.y - a.y) + jitter(rng);
+      LatLng ll{y / kR2D, x / kR2D};
+      CellId c15 = 0, c = 0, geo = 0;
+      ASSERT_EQ(latLngToCell(&ll, 15, &c15), E_SUCCESS);
+      ASSERT_EQ(cellToParent(c15, res, &c), E_SUCCESS);
+      ASSERT_EQ(latLngToCell(&ll, res, &geo), E_SUCCESS);
+      if (c == geo) continue;  // chỉ giữ điểm mà phân cấp không lồng nhau
+      ++differ;
+      lon.push_back(x);
+      lat.push_back(y);
+      anc.push_back(c);
+    }
+    n = lon.size();
+    std::vector<std::uint8_t> out_p(n), out_g(n);
+    ip.contains_batch_cells(lon.data(), lat.data(), anc.data(), n, out_p.data());
+    ig.contains_batch_cells(lon.data(), lat.data(), anc.data(), n, out_g.data());
+    for (std::size_t i = 0; i < n; ++i) {
+      const bool want = gt.contains({lon[i], lat[i]});
+      wrong_pref += (out_p[i] != 0) != want;
+      wrong_geo += (out_g[i] != 0) != want;
+    }
+    EXPECT_GT(differ, 100u) << "res " << res;
+    EXPECT_EQ(wrong_pref, 0u) << "res " << res << ": chỉ mục vùng tiền tố sai " << wrong_pref << " / " << n;
+    std::printf("[prefixbox-e2e] res %d: %zu điểm có tổ tiên ≠ ô hình học; sai: vùng tiền tố %zu, vùng ô hình học %zu\n", res, n,
+                wrong_pref, wrong_geo);
+  }
 }
 
 TEST(DeltaBound, PositiveAndShrinksWithResolution) {

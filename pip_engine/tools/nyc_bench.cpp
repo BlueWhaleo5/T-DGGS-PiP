@@ -8,6 +8,10 @@
 //   tristate_cells   như trên nhưng mã ô H3 của điểm đã tính sẵn (kịch bản pre-indexed; cách ACT đo: mã ô tính trước khi đo)
 //   tristate_shared  §28: bảng ô dùng chung cho mọi đa giác (PolygonJoin::Options::shared); tristate / tristate_cells là đường cũ (shared =
 //                    false: chỉ mục riêng từng đa giác + lưới lọc hộp bao --grid). Hậu tố _cells: mã ô sẵn.
+//   tristate_shared_anc15   bảng chung (vùng ô hình học) tra bằng cellToParent(mã res 15, res) — cách tắt phổ biến khi dữ liệu lưu mã res 15;
+//                    phân cấp H3 không lồng nhau nên KHÔNG được bảo đảm đúng: diff_vs_planar đo số cặp sai.
+//   tristate_shared_prefix[_h3_15]  §29: bảng chung phân loại theo vùng tiền tố (Options::prefix_cells). Hậu tố _h3_15: nhận mã res 15 nguyên,
+//                    lấy tổ tiên bằng phép bit trong phép đo — đúng với mọi res lưu trữ ≥ res chỉ mục.
 //   s2_si10, s2_si1  MutableS2ShapeIndex (tối đa 10 / 1 cạnh mỗi ô, như SI10 / SI1 của ACT) + S2ContainsPointQuery, mô hình đỉnh CLOSED;
 //                    nhận S2Point tính sẵn. Hậu tố _latlng: đổi lat/lng → S2Point nằm trong phép đo.
 // Ngữ nghĩa KHÁC nhau: Tri-State dùng cạnh thẳng trong (kinh độ, vĩ độ) như GEOS; S2 dùng cạnh trắc địa trên cầu. Ở cỡ khối phố NYC hai
@@ -31,6 +35,7 @@
 #include "pip/core/accelerated_pip.hpp"
 #include "pip/dggs/h3_encoder.hpp"
 #include "pip/engine/polygon_join.hpp"
+#include "nyc_io.hpp"
 
 #include "s2/mutable_s2shape_index.h"
 #include "s2/s2builder.h"
@@ -54,76 +59,11 @@ std::size_t heap_in_use() {
   return m.uordblks + m.hblkhd;
 }
 
-std::vector<Polygon> load_polys(const std::string& path) {
-  std::ifstream in(path);
-  if (!in) throw std::runtime_error("không mở được " + path);
-  std::size_t np = 0;
-  in >> np;
-  std::vector<Polygon> polys(np);
-  for (Polygon& p : polys) {
-    std::size_t nr = 0;
-    in >> nr;
-    p.rings.resize(nr);
-    for (auto& ring : p.rings) {
-      std::size_t n = 0;
-      in >> n;
-      ring.resize(n);
-      for (Point& v : ring) in >> v.x >> v.y;
-    }
-  }
-  if (!in) throw std::runtime_error("tệp đa giác lỗi: " + path);
-  return polys;
-}
-
-void load_points(const std::string& path, std::size_t limit, std::vector<double>& lon, std::vector<double>& lat) {
-  std::ifstream in(path, std::ios::binary);
-  if (!in) throw std::runtime_error("không mở được " + path);
-  std::uint64_t n = 0;
-  in.read(reinterpret_cast<char*>(&n), 8);
-  const std::size_t m = limit ? std::min<std::size_t>(limit, n) : n;
-  lon.resize(m), lat.resize(m);
-  in.read(reinterpret_cast<char*>(lon.data()), static_cast<std::streamsize>(8 * m));
-  in.seekg(static_cast<std::streamoff>(8 + 8 * n));
-  in.read(reinterpret_cast<char*>(lat.data()), static_cast<std::streamsize>(8 * m));
-  if (!in) throw std::runtime_error("tệp điểm lỗi: " + path);
-}
-
-using Keys = std::vector<std::uint64_t>;  // (chỉ số điểm << 20) | chỉ số đa giác, đã sắp
-
-// Vị từ exact phẳng cho n điểm đầu: lưới đều lọc hộp bao rồi AcceleratedPip từng ứng viên.
-Keys planar_truth(const std::vector<Polygon>& polys, const double* lon, const double* lat, std::size_t n) {
-  std::vector<std::unique_ptr<AcceleratedPip>> pip(polys.size());
-  std::vector<BBox> box(polys.size());
-  BBox all{1e300, 1e300, -1e300, -1e300};
-  for (std::size_t i = 0; i < polys.size(); ++i) {
-    pip[i] = std::make_unique<AcceleratedPip>(polys[i]);
-    box[i] = polys[i].bbox();
-    all = {std::min(all.xmin, box[i].xmin), std::min(all.ymin, box[i].ymin), std::max(all.xmax, box[i].xmax), std::max(all.ymax, box[i].ymax)};
-  }
-  constexpr double kCell = 0.002;
-  const std::size_t nx = static_cast<std::size_t>((all.xmax - all.xmin) / kCell) + 1, ny = static_cast<std::size_t>((all.ymax - all.ymin) / kCell) + 1;
-  std::vector<std::vector<std::uint32_t>> grid(nx * ny);
-  for (std::size_t i = 0; i < polys.size(); ++i)
-    for (std::size_t iy = static_cast<std::size_t>((box[i].ymin - all.ymin) / kCell); iy <= static_cast<std::size_t>((box[i].ymax - all.ymin) / kCell); ++iy)
-      for (std::size_t ix = static_cast<std::size_t>((box[i].xmin - all.xmin) / kCell); ix <= static_cast<std::size_t>((box[i].xmax - all.xmin) / kCell); ++ix)
-        grid[iy * nx + ix].push_back(static_cast<std::uint32_t>(i));
-  Keys keys;
-  for (std::size_t k = 0; k < n; ++k) {
-    const Point p{lon[k], lat[k]};
-    if (!all.contains(p)) continue;
-    const std::size_t ix = static_cast<std::size_t>((p.x - all.xmin) / kCell), iy = static_cast<std::size_t>((p.y - all.ymin) / kCell);
-    for (std::uint32_t i : grid[iy * nx + ix])
-      if (box[i].contains(p) && pip[i]->contains(p)) keys.push_back((static_cast<std::uint64_t>(k) << 20) | i);
-  }
-  std::sort(keys.begin(), keys.end());
-  return keys;
-}
-
-std::size_t sym_diff(const Keys& a, const Keys& b) {
-  Keys d;
-  std::set_symmetric_difference(a.begin(), a.end(), b.begin(), b.end(), std::back_inserter(d));
-  return d.size();
-}
+using nyc::Keys;
+using nyc::load_points;
+using nyc::load_polys;
+using nyc::planar_truth;
+using nyc::sym_diff;
 
 struct Row {
   std::string layer, method;
@@ -184,23 +124,43 @@ int main(int argc, char** argv) {
     const Keys truth = planar_truth(polys, lon.data(), lat.data(), n_truth);
     std::printf("== %s: %zu đa giác, %zu đỉnh; %zu cặp đúng trên %zu điểm\n", layer, polys.size(), nv, truth.size(), n_truth);
 
+    // Cấu hình: đường cũ (chỉ mục riêng từng đa giác + lưới lọc), bảng ô dùng chung §28, bảng chung phân loại theo vùng tiền tố §29.
+    struct Cfg {
+      bool shared, prefix;
+    };
     for (int res : ress)
-      for (int shared = 0; shared < 2; ++shared) {  // §28: đường cũ (chỉ mục riêng từng đa giác + lưới lọc) và bảng ô dùng chung
+      for (const Cfg cfg : {Cfg{false, false}, Cfg{true, false}, Cfg{true, true}}) {
       PolygonJoin::Options opt;
       opt.grid_deg = grid;
       opt.stats_sample_every = 0;
       opt.query_threads = 1;
-      opt.shared = shared != 0;
+      opt.shared = cfg.shared;
+      opt.prefix_cells = cfg.prefix;
       malloc_trim(0);
       const std::size_t h0 = heap_in_use();
       const PolygonJoin join(polys, res, opt);
       malloc_trim(0);
       const std::size_t heap = heap_in_use() - std::min(heap_in_use(), h0);
-      const H3VecEncoder enc(res);
-      std::vector<CellId> cells(n);
-      enc.encode(lon.data(), lat.data(), n, cells.data());
-      for (int pre = 0; pre < 2; ++pre) {
-        const std::string method = std::string(shared ? "tristate_shared" : "tristate") + (pre ? "_cells" : "");
+      // Đầu vào của từng phương pháp: lon/lat thô; mã ô ở đúng res; tổ tiên ở res của mã res 15 (cellToParent, tính trước — cách tắt phổ
+      // biến khi dữ liệu lưu mã res 15); mã res 15 nguyên (chỉ với vùng tiền tố: join tự lấy tổ tiên bằng phép bit, NẰM TRONG phép đo).
+      enum class In { Raw, Cells, Anc15, Fine15 };
+      std::vector<In> inputs = {In::Raw};
+      if (!cfg.prefix) inputs.push_back(In::Cells);
+      if (cfg.shared && !cfg.prefix) inputs.push_back(In::Anc15);
+      if (cfg.prefix) inputs.push_back(In::Fine15);
+      for (const In in : inputs) {
+        std::vector<CellId> cells;
+        if (in != In::Raw) {
+          cells.resize(n);
+          H3VecEncoder(in == In::Cells ? res : 15).encode(lon.data(), lat.data(), n, cells.data());
+          if (in == In::Anc15) {
+            const CellBlockCodec codec(res);
+            for (CellId& c : cells) c = c == 0 ? 0 : codec.ancestor(c);
+          }
+        }
+        const bool pre = in != In::Raw;
+        const char* suffix = in == In::Cells ? "_cells" : in == In::Anc15 ? "_anc15" : in == In::Fine15 ? "_h3_15" : "";
+        const std::string method = std::string(cfg.shared ? "tristate_shared" : "tristate") + (cfg.prefix ? "_prefix" : "") + suffix;
         Row r{layer, method, res, n, 0, join.memory_bytes(), 0, 0, 0, join.build_seconds(), 0};
         r.heap = heap;
         double best = 1e300;
@@ -212,7 +172,7 @@ int main(int argc, char** argv) {
           best = std::min(best, now_s() - t0);
         }
         r.pairs = pr.point.size(), r.mpts = n / best / 1e6, r.diff = sym_diff(keys_of(pr, n_truth), truth);
-        tri_bad += r.diff;
+        if (in != In::Anc15) tri_bad += r.diff;  // _anc15 trên chỉ mục vùng ô hình học: KHÔNG được bảo đảm đúng — chính là điều cần đo
         rows.push_back(r);
         std::printf("  %-22s res %2d: %7.2f Mpts/s, %9zu cặp, khác exact phẳng %zu, dựng %.2f s, %.1f MB (heap %.1f MB)\n", r.method.c_str(), res,
                     r.mpts, r.pairs, r.diff, r.build_s, r.mem / 1e6, r.heap / 1e6);
@@ -286,7 +246,7 @@ int main(int argc, char** argv) {
     f << r.layer << ',' << r.method << ',' << r.res << ',' << r.n_points << ',' << r.pairs << ',' << r.mpts << ',' << r.build_s << ',' << r.mem << ','
       << r.heap << ',' << r.diff << ',' << r.failed << '\n';
   std::ofstream env(out_dir + "/env.txt");
-  env << "nyc_bench (spec §26, §28)\npoints=" << n << " truth_points=" << n_truth << " reps=" << reps << " grid_deg=" << grid
+  env << "nyc_bench (spec §26, §28, §29)\npoints=" << n << " truth_points=" << n_truth << " reps=" << reps << " grid_deg=" << grid
       << "\nmột luồng; S2: MutableS2ShapeIndex + S2ContainsPointQuery (CLOSED), S2Builder UNDIRECTED, IdentitySnap\n";
   return tri_bad == 0 ? 0 : 1;
 }

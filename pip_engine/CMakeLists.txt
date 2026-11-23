@@ -176,6 +176,11 @@ add_executable(exactness_probe tools/exactness_probe.cpp)
 target_include_directories(exactness_probe PRIVATE tools)
 target_link_libraries(exactness_probe PRIVATE pip_core pip_options)
 
+# ---- Lỗi của cách tắt «tổ tiên của mã res 15» theo cách phân loại ô (lục giác / hộp ô / vùng tiền tố) trên dữ liệu NYC (spec §29) ----
+add_executable(nesting_probe tools/nesting_probe.cpp)
+target_include_directories(nesting_probe PRIVATE tools)
+target_link_libraries(nesting_probe PRIVATE pip_core pip_options)
+
 # ---- Join nhiều đa giác trên dữ liệu NYC so với Google S2ShapeIndex (spec §26) ----
 # Tùy chọn: cần abseil + s2geometry đã cài vào PIP_S2_ROOT (vd. ~/local; không có trong FetchContent vì dựng lâu và cần OpenSSL).
 option(PIP_WITH_S2 "Dựng tools/nyc_bench với baseline S2ShapeIndex (cần PIP_S2_ROOT)" OFF)

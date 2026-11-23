@@ -60,6 +60,7 @@ PolygonJoin::PolygonJoin(std::vector<Polygon> polygons, int res, const Options& 
     res_ = shapes.empty() ? 7 : advise_resolution(shapes, ao).res;
   }
 
+  codec_ = CellBlockCodec(res_);  // cả hai đường: §29 lấy tổ tiên của `cells` bằng codec_.ancestor
   TriStateOptions to;
   to.layout = opt_.layout;
   to.fast.simd = opt_.simd;
@@ -69,6 +70,7 @@ PolygonJoin::PolygonJoin(std::vector<Polygon> polygons, int res, const Options& 
   to.succinct.simd = opt_.simd;
   to.succinct.stage1 = opt_.stage1 != Stage1Mode::Off;
   to.bbox_filter = false;  // join / contains đã lọc theo hộp bao từng đa giác trước khi gọi chỉ mục (§27)
+  to.prefix_cells = opt_.prefix_cells;
   const bool want_shared = opt_.shared && opt_.layout == StoreLayout::Succinct;
   if (want_shared) to.coarse = false;  // §28: truy vấn đi qua bảng chung, lưới thô riêng từng đa giác không bao giờ được dùng
 
@@ -366,7 +368,8 @@ void PolygonJoin::join_chunk(const double* lon, const double* lat, const CellId*
   // Mã hóa H3 một lần cho mỗi điểm cần (gom liên tục để encoder vector chạy đủ lane); có `pre` (mã sẵn) thì chỉ chép ra.
   const std::size_t ne = s.enc_list.size();
   if (pre != nullptr) {
-    for (std::size_t k = 0; k < ne; ++k) s.cell_of[s.enc_list[k]] = pre[b + s.enc_list[k]];
+    for (std::size_t k = 0; k < ne; ++k)
+      s.cell_of[s.enc_list[k]] = opt_.prefix_cells ? codec_.ancestor(pre[b + s.enc_list[k]]) : pre[b + s.enc_list[k]];
   }
   s.elon.resize(ne);
   s.elat.resize(ne);
@@ -479,7 +482,9 @@ void PolygonJoin::join_chunk_shared(const double* lon, const double* lat, const 
     const double* x = lon + b + base;
     const double* y = lat + b + base;
     const double t0 = now_s();
-    if (pre != nullptr) {
+    if (pre != nullptr && opt_.prefix_cells) {
+      for (std::size_t j = 0; j < n; ++j) cells[j] = codec_.ancestor(pre[b + base + j]);  // §29: mã ở res mịn hơn → tổ tiên
+    } else if (pre != nullptr) {
       for (std::size_t j = 0; j < n; ++j) cells[j] = pre[b + base + j];
     } else {
       EncodeStats es;

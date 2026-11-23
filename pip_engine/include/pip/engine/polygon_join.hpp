@@ -48,6 +48,9 @@ class PolygonJoin {
     // §28: bảng ô dùng chung cho mọi đa giác (một lần mã hóa + một lần tra bảng mỗi điểm, rồi chỉ kiểm các ô biên của những đa giác có
     // mặt ở ô đó). Chỉ với layout Succinct; false = đường cũ (lọc hộp bao theo lưới, rồi chỉ mục riêng của từng đa giác) để đo A/B.
     bool shared = true;
+    // §29: phân loại ô theo vùng tiền tố (TriStateOptions::prefix_cells). Khi bật, `cells` của join / contains có thể ở MỌI res ≥ res() (ví dụ
+    // mã res 15 lưu sẵn trong dữ liệu): tổ tiên được lấy bằng phép bit, kết quả vẫn chính xác. Khi tắt, `cells` phải đúng ở res().
+    bool prefix_cells = false;
   };
 
   struct Pairs {

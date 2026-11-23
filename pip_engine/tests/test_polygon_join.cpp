@@ -121,6 +121,34 @@ TEST(PolygonJoin, MatchesExactGroundTruthAcrossChunksAndLayouts) {
     }
 }
 
+// §29: với prefix_cells, mã ô của điểm cho ở res mịn hơn chỉ mục (res 15 như dữ liệu lưu sẵn, hoặc res + 3) vẫn cho đúng ground truth, ở cả
+// bảng chung lẫn đường cũ; join theo tọa độ cũng vẫn đúng (hộp tiền tố chứa vùng ô hình học).
+TEST(PolygonJoin, PrefixCellsExactWithFineCellIds) {
+  const std::vector<Polygon> polys = sample_polygons();
+  const Pts p = sample_points(polys, static_cast<std::size_t>(scaled(100000)), static_cast<std::size_t>(scaled(20000)));
+  const PairVec expect = ground_truth(polys, p);
+  for (bool shared : {true, false})
+    for (int res : {7, 9}) {
+      PolygonJoin::Options opt;
+      opt.shared = shared;
+      opt.prefix_cells = true;
+      opt.stats_sample_every = 1;
+      const PolygonJoin j(polys, res, opt);
+      PolygonJoin::Pairs got;
+      j.join(p.lon.data(), p.lat.data(), p.lon.size(), got);
+      EXPECT_EQ(sorted_pairs(got), expect) << "shared=" << shared << " res=" << res << " (tọa độ)";
+      for (int fine : {15, res + 3}) {
+        std::vector<CellId> cells(p.lon.size(), 0);
+        H3VecEncoder(fine).encode(p.lon.data(), p.lat.data(), p.lon.size(), cells.data());
+        PolygonJoin::Pairs pre;
+        JoinMetrics m;
+        j.join(p.lon.data(), p.lat.data(), p.lon.size(), pre, &m, std::nullopt, cells.data());
+        EXPECT_EQ(sorted_pairs(pre), expect) << "shared=" << shared << " res=" << res << " mã ô res " << fine;
+        EXPECT_EQ(m.sample_mismatch, 0U);
+      }
+    }
+}
+
 TEST(PolygonJoin, ParallelBuildAndConcurrentJoinsAgree) {
   const std::vector<Polygon> polys = sample_polygons();
   const Pts p = sample_points(polys, static_cast<std::size_t>(scaled(100000)), static_cast<std::size_t>(scaled(5000)));

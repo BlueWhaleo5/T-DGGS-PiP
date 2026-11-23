@@ -1,0 +1,100 @@
+12000000 điểm
+== boroughs: 5 đa giác, 11943623 cặp đúng
+  res  9 hex    cell : 95.2% cặp nhận thẳng từ ô lõi
+  res  9 hex    cell :        0 cặp sai (thừa 0, thiếu 0); 804499 điểm có tổ tiên ≠ ô của điểm
+  res  9 hex    anc15: 95.2% cặp nhận thẳng từ ô lõi
+  res  9 hex    anc15:        2 cặp sai (thừa 1, thiếu 1); 804499 điểm có tổ tiên ≠ ô của điểm
+  res  9 box    cell :        0 cặp sai (thừa 0, thiếu 0); 804499 điểm có tổ tiên ≠ ô của điểm
+  res  9 box    anc15:        1 cặp sai (thừa 0, thiếu 1); 804499 điểm có tổ tiên ≠ ô của điểm
+  res  9 prefix cell :        0 cặp sai (thừa 0, thiếu 0); 804499 điểm có tổ tiên ≠ ô của điểm
+  res  9 prefix anc15:        0 cặp sai (thừa 0, thiếu 0); 804499 điểm có tổ tiên ≠ ô của điểm
+  res 10 hex    cell : 99.3% cặp nhận thẳng từ ô lõi
+  res 10 hex    cell :        0 cặp sai (thừa 0, thiếu 0); 792531 điểm có tổ tiên ≠ ô của điểm
+  res 10 hex    anc15: 99.3% cặp nhận thẳng từ ô lõi
+  res 10 hex    anc15:        1 cặp sai (thừa 1, thiếu 0); 792531 điểm có tổ tiên ≠ ô của điểm
+  res 10 box    cell :        0 cặp sai (thừa 0, thiếu 0); 792531 điểm có tổ tiên ≠ ô của điểm
+  res 10 box    anc15:        0 cặp sai (thừa 0, thiếu 0); 792531 điểm có tổ tiên ≠ ô của điểm
+  res 10 prefix cell :        0 cặp sai (thừa 0, thiếu 0); 792531 điểm có tổ tiên ≠ ô của điểm
+  res 10 prefix anc15:        0 cặp sai (thừa 0, thiếu 0); 792531 điểm có tổ tiên ≠ ô của điểm
+  res 11 hex    cell : 99.9% cặp nhận thẳng từ ô lõi
+  res 11 hex    cell :        0 cặp sai (thừa 0, thiếu 0); 781664 điểm có tổ tiên ≠ ô của điểm
+  res 11 hex    anc15: 99.9% cặp nhận thẳng từ ô lõi
+  res 11 hex    anc15:        1 cặp sai (thừa 0, thiếu 1); 781664 điểm có tổ tiên ≠ ô của điểm
+  res 11 box    cell :        0 cặp sai (thừa 0, thiếu 0); 781664 điểm có tổ tiên ≠ ô của điểm
+  res 11 box    anc15:        0 cặp sai (thừa 0, thiếu 0); 781664 điểm có tổ tiên ≠ ô của điểm
+  res 11 prefix cell :        0 cặp sai (thừa 0, thiếu 0); 781664 điểm có tổ tiên ≠ ô của điểm
+  res 11 prefix anc15:        0 cặp sai (thừa 0, thiếu 0); 781664 điểm có tổ tiên ≠ ô của điểm
+  res 12 hex    cell : 100.0% cặp nhận thẳng từ ô lõi
+  res 12 hex    cell :        0 cặp sai (thừa 0, thiếu 0); 786535 điểm có tổ tiên ≠ ô của điểm
+  res 12 hex    anc15: 100.0% cặp nhận thẳng từ ô lõi
+  res 12 hex    anc15:        1 cặp sai (thừa 1, thiếu 0); 786535 điểm có tổ tiên ≠ ô của điểm
+  res 12 box    cell :        0 cặp sai (thừa 0, thiếu 0); 786535 điểm có tổ tiên ≠ ô của điểm
+  res 12 box    anc15:        0 cặp sai (thừa 0, thiếu 0); 786535 điểm có tổ tiên ≠ ô của điểm
+  res 12 prefix cell :        0 cặp sai (thừa 0, thiếu 0); 786535 điểm có tổ tiên ≠ ô của điểm
+  res 12 prefix anc15:        0 cặp sai (thừa 0, thiếu 0); 786535 điểm có tổ tiên ≠ ô của điểm
+== neighborhoods: 195 đa giác, 11943625 cặp đúng
+  res  9 hex    cell : 38.6% cặp nhận thẳng từ ô lõi
+  res  9 hex    cell :        0 cặp sai (thừa 0, thiếu 0); 804499 điểm có tổ tiên ≠ ô của điểm
+  res  9 hex    anc15: 38.7% cặp nhận thẳng từ ô lõi
+  res  9 hex    anc15:     6471 cặp sai (thừa 2696, thiếu 3775); 804499 điểm có tổ tiên ≠ ô của điểm
+  res  9 box    cell :        0 cặp sai (thừa 0, thiếu 0); 804499 điểm có tổ tiên ≠ ô của điểm
+  res  9 box    anc15:        5 cặp sai (thừa 1, thiếu 4); 804499 điểm có tổ tiên ≠ ô của điểm
+  res  9 prefix cell :        0 cặp sai (thừa 0, thiếu 0); 804499 điểm có tổ tiên ≠ ô của điểm
+  res  9 prefix anc15:        0 cặp sai (thừa 0, thiếu 0); 804499 điểm có tổ tiên ≠ ô của điểm
+  res 10 hex    cell : 72.7% cặp nhận thẳng từ ô lõi
+  res 10 hex    cell :        0 cặp sai (thừa 0, thiếu 0); 792531 điểm có tổ tiên ≠ ô của điểm
+  res 10 hex    anc15: 72.8% cặp nhận thẳng từ ô lõi
+  res 10 hex    anc15:      798 cặp sai (thừa 394, thiếu 404); 792531 điểm có tổ tiên ≠ ô của điểm
+  res 10 box    cell :        0 cặp sai (thừa 0, thiếu 0); 792531 điểm có tổ tiên ≠ ô của điểm
+  res 10 box    anc15:        0 cặp sai (thừa 0, thiếu 0); 792531 điểm có tổ tiên ≠ ô của điểm
+  res 10 prefix cell :        0 cặp sai (thừa 0, thiếu 0); 792531 điểm có tổ tiên ≠ ô của điểm
+  res 10 prefix anc15:        0 cặp sai (thừa 0, thiếu 0); 792531 điểm có tổ tiên ≠ ô của điểm
+  res 11 hex    cell : 83.0% cặp nhận thẳng từ ô lõi
+  res 11 hex    cell :        0 cặp sai (thừa 0, thiếu 0); 781664 điểm có tổ tiên ≠ ô của điểm
+  res 11 hex    anc15: 83.1% cặp nhận thẳng từ ô lõi
+  res 11 hex    anc15:      844 cặp sai (thừa 395, thiếu 449); 781664 điểm có tổ tiên ≠ ô của điểm
+  res 11 box    cell :        0 cặp sai (thừa 0, thiếu 0); 781664 điểm có tổ tiên ≠ ô của điểm
+  res 11 box    anc15:        0 cặp sai (thừa 0, thiếu 0); 781664 điểm có tổ tiên ≠ ô của điểm
+  res 11 prefix cell :        0 cặp sai (thừa 0, thiếu 0); 781664 điểm có tổ tiên ≠ ô của điểm
+  res 11 prefix anc15:        0 cặp sai (thừa 0, thiếu 0); 781664 điểm có tổ tiên ≠ ô của điểm
+  res 12 hex    cell : 89.8% cặp nhận thẳng từ ô lõi
+  res 12 hex    cell :        0 cặp sai (thừa 0, thiếu 0); 786535 điểm có tổ tiên ≠ ô của điểm
+  res 12 hex    anc15: 89.9% cặp nhận thẳng từ ô lõi
+  res 12 hex    anc15:      116 cặp sai (thừa 58, thiếu 58); 786535 điểm có tổ tiên ≠ ô của điểm
+  res 12 box    cell :        0 cặp sai (thừa 0, thiếu 0); 786535 điểm có tổ tiên ≠ ô của điểm
+  res 12 box    anc15:        0 cặp sai (thừa 0, thiếu 0); 786535 điểm có tổ tiên ≠ ô của điểm
+  res 12 prefix cell :        0 cặp sai (thừa 0, thiếu 0); 786535 điểm có tổ tiên ≠ ô của điểm
+  res 12 prefix anc15:        0 cặp sai (thừa 0, thiếu 0); 786535 điểm có tổ tiên ≠ ô của điểm
+== census: 38797 đa giác, 11943623 cặp đúng
+  res  9 hex    cell : 1.5% cặp nhận thẳng từ ô lõi
+  res  9 hex    cell :        0 cặp sai (thừa 0, thiếu 0); 804499 điểm có tổ tiên ≠ ô của điểm
+  res  9 hex    anc15: 1.5% cặp nhận thẳng từ ô lõi
+  res  9 hex    anc15:    66675 cặp sai (thừa 2, thiếu 66673); 804499 điểm có tổ tiên ≠ ô của điểm
+  res  9 box    cell :        0 cặp sai (thừa 0, thiếu 0); 804499 điểm có tổ tiên ≠ ô của điểm
+  res  9 box    anc15:    14636 cặp sai (thừa 0, thiếu 14636); 804499 điểm có tổ tiên ≠ ô của điểm
+  res  9 prefix cell :        0 cặp sai (thừa 0, thiếu 0); 804499 điểm có tổ tiên ≠ ô của điểm
+  res  9 prefix anc15:        0 cặp sai (thừa 0, thiếu 0); 804499 điểm có tổ tiên ≠ ô của điểm
+  res 10 hex    cell : 2.0% cặp nhận thẳng từ ô lõi
+  res 10 hex    cell :        0 cặp sai (thừa 0, thiếu 0); 792531 điểm có tổ tiên ≠ ô của điểm
+  res 10 hex    anc15: 2.0% cặp nhận thẳng từ ô lõi
+  res 10 hex    anc15:    14206 cặp sai (thừa 26, thiếu 14180); 792531 điểm có tổ tiên ≠ ô của điểm
+  res 10 box    cell :        0 cặp sai (thừa 0, thiếu 0); 792531 điểm có tổ tiên ≠ ô của điểm
+  res 10 box    anc15:      127 cặp sai (thừa 0, thiếu 127); 792531 điểm có tổ tiên ≠ ô của điểm
+  res 10 prefix cell :        0 cặp sai (thừa 0, thiếu 0); 792531 điểm có tổ tiên ≠ ô của điểm
+  res 10 prefix anc15:        0 cặp sai (thừa 0, thiếu 0); 792531 điểm có tổ tiên ≠ ô của điểm
+  res 11 hex    cell : 10.5% cặp nhận thẳng từ ô lõi
+  res 11 hex    cell :        0 cặp sai (thừa 0, thiếu 0); 781664 điểm có tổ tiên ≠ ô của điểm
+  res 11 hex    anc15: 10.6% cặp nhận thẳng từ ô lõi
+  res 11 hex    anc15:     7585 cặp sai (thừa 2153, thiếu 5432); 781664 điểm có tổ tiên ≠ ô của điểm
+  res 11 box    cell :        0 cặp sai (thừa 0, thiếu 0); 781664 điểm có tổ tiên ≠ ô của điểm
+  res 11 box    anc15:      258 cặp sai (thừa 3, thiếu 255); 781664 điểm có tổ tiên ≠ ô của điểm
+  res 11 prefix cell :        0 cặp sai (thừa 0, thiếu 0); 781664 điểm có tổ tiên ≠ ô của điểm
+  res 11 prefix anc15:        0 cặp sai (thừa 0, thiếu 0); 781664 điểm có tổ tiên ≠ ô của điểm
+  res 12 hex    cell : 36.4% cặp nhận thẳng từ ô lõi
+  res 12 hex    cell :        0 cặp sai (thừa 0, thiếu 0); 786535 điểm có tổ tiên ≠ ô của điểm
+  res 12 hex    anc15: 36.5% cặp nhận thẳng từ ô lõi
+  res 12 hex    anc15:     1111 cặp sai (thừa 358, thiếu 753); 786535 điểm có tổ tiên ≠ ô của điểm
+  res 12 box    cell :        0 cặp sai (thừa 0, thiếu 0); 786535 điểm có tổ tiên ≠ ô của điểm
+  res 12 box    anc15:        2 cặp sai (thừa 0, thiếu 2); 786535 điểm có tổ tiên ≠ ô của điểm
+  res 12 prefix cell :        0 cặp sai (thừa 0, thiếu 0); 786535 điểm có tổ tiên ≠ ô của điểm
+  res 12 prefix anc15:        0 cặp sai (thừa 0, thiếu 0); 786535 điểm có tổ tiên ≠ ô của điểm

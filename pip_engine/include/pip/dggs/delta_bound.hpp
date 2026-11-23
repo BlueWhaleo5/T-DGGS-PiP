@@ -33,6 +33,17 @@ inline constexpr double kCellBoxAcosK = 16.0;  // hằng số đo được ≤ 1
 // ô cắt antimeridian (khoảng kinh độ > 180°) hoặc cạnh ô có thể chạm quá 89° vĩ độ — các ô này đi đường Fallback (exact toàn đa giác).
 bool cell_box_deg(CellId c, BBox& out, double* pad_deg = nullptr);
 
+// §29. Hộp (đã nới) của VÙNG TIỀN TỐ của c: tập điểm p mà ô H3 của p ở MỘT res bất kỳ ≥ res(c) (do libh3 gán) có c là tổ tiên theo mã
+// (cellToParent). Phân cấp H3 không lồng nhau về hình học — với ~6.4% điểm, cellToParent(latLngToCell(p, 15), r) ≠ latLngToCell(p, r) — nhưng
+// vùng tiền tố thì lồng nhau đúng: vùng của c là hợp rời của vùng 7 con. Bổ đề: trong mặt phẳng gnomonic của mặt icosahedron chứa p, tâm con
+// lệch tâm cha đúng một vectơ lưới (√3 lần bán kính ngoại tiếp ở res con, bán kính giảm √7 mỗi res), nên p cách tâm c không quá
+// ρ·R(c), ρ = √3 / (√7 − 1) ≈ 1.0541 (đo được tới 1.047). Hộp = hộp cung của đa giác 12 cạnh ngoại tiếp đĩa ρR, hợp với cell_box_deg(c), cùng
+// các độ nới như trên (sai số của latLngToCell ở res mịn nằm trong độ nới acos). Vì hộp chứa cả vùng ô hình học, một chỉ mục dựng bằng hộp
+// này trả lời đúng cho cả latLngToCell(p, r) lẫn tổ tiên ở res r của ô mịn hơn.
+// Trả false (→ Fallback) cho ngũ giác, ô có đỉnh méo, và ô có tâm cách cạnh mặt icosahedron ≤ 2.5·ρ·R (khi đó điểm của mặt khác có thể nhận
+// c làm tổ tiên và lập luận một mặt phẳng không áp dụng).
+bool prefix_box_deg(CellId c, BBox& out, double* pad_deg = nullptr);
+
 // δ(res) thực nghiệm của §1–§18 (chỉ còn để đối chứng: TriStateOptions::delta_deg >= 0 dựng theo cách cũ). Độ lệch lớn nhất giữa cạnh ô H3
 // (cung tròn lớn) và dây cung nối hai đỉnh liền kề trong (lon, lat), trên `n_cells` ô ngẫu nhiên đều trên cầu (bỏ ô cắt antimeridian),
 // nhân safety_factor. Không phải cận chứng minh được.

@@ -34,6 +34,12 @@ class CellBlockCodec {
   unsigned block_size() const { return digits_ == 2 ? 49U : (digits_ == 1 ? 7U : 1U); }
 
   CellId key(CellId c) const { return c & ~mask_; }
+  // Tổ tiên ở res của codec của một ô H3 hợp lệ ở res ≥ res() (bằng cellToParent): ghi đè trường res, đặt các chữ số mịn hơn thành 7.
+  CellId ancestor(CellId c) const {
+    constexpr CellId kResField = CellId{0xF} << 52;
+    const CellId below = low_ == 0 ? 0 : ((CellId{1} << low_) - 1);
+    return (c & ~kResField) | (static_cast<CellId>(res_) << 52) | below;
+  }
   // Chỉ số ô con trong khối: 7*chữ_số(res-1) + chữ_số(res) (res >= 2); chữ_số(res) (res = 1); 0 (res = 0).
   unsigned local(CellId c) const {
     if (digits_ == 2) return static_cast<unsigned>((c >> (low_ + 3)) & 7U) * 7U + static_cast<unsigned>((c >> low_) & 7U);

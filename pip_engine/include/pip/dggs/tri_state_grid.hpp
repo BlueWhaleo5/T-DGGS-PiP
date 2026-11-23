@@ -71,6 +71,10 @@ struct TriStateOptions {
   DigitAssembly encoder_digits = DigitAssembly::Vector;      // cách ghép chữ số (Libh3 / Fast = Pha 2 / Vector = Pha 4)
   bool retain_reference = false;    // giữ BoundaryCell dạng AoS (kiểm thử, chẩn đoán, reflatten)
   unsigned build_threads = 1;       // §18: số luồng cho pha raster cạnh và pha ô biên (0 = mọi luồng phần cứng); chỉ mục thu được giống hệt mọi giá trị
+  // §29: phân loại ô theo VÙNG TIỀN TỐ (prefix_box_deg) thay cho vùng hình học (cell_box_deg). Chỉ mục khi đó đúng cả khi ô của điểm là tổ tiên
+  // (cellToParent) của ô ở res mịn hơn — mã ô lưu sẵn ở res 15 tra thẳng bằng phép bit, không mã hóa lại. Hộp lớn hơn (~1.2 lần bán kính) nên
+  // có thêm ô biên. Cần delta_deg < 0 (hộp chứng minh được).
+  bool prefix_cells = false;
 };
 
 struct TriStateMemory {
